@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { load as loadYaml } from 'js-yaml'
+import { loadYaml } from '@/lib/yamlText'
 import OxidnsNativeEditor from '@/components/generate/OxidnsNativeEditor.vue'
 import OxidnsConfigNavigation from '@/components/generate/OxidnsConfigNavigation.vue'
 import { agentApi, profileApi, oxidnsApi } from '@/api'

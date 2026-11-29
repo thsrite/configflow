@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { dump, JSON_SCHEMA, load } from 'js-yaml'
+import { dumpYaml as dump, loadYaml as load, loadOxidnsYaml } from '@/lib/yamlText'
 import OxidnsNativeEditor from '@/components/generate/OxidnsNativeEditor.vue'
 import OxidnsSchemaValueEditor from '@/components/generate/OxidnsSchemaValueEditor.vue'
 import OxidnsParameterPicker from '@/components/generate/OxidnsParameterPicker.vue'
@@ -85,7 +85,7 @@ async function navigate(wrapper: VueWrapper, path: string) {
   return item!
 }
 function selectedId(wrapper: VueWrapper) { return wrapper.getComponent(OxidnsConfigNavigation).props('selectedId') }
-function model(wrapper: VueWrapper): any { return load(wrapper.emitted('update:modelValue')!.at(-1)![0] as string, { schema: JSON_SCHEMA }) }
+function model(wrapper: VueWrapper): any { return loadOxidnsYaml(wrapper.emitted('update:modelValue')!.at(-1)![0] as string) }
 function error(wrapper: VueWrapper): string { return wrapper.emitted('error')!.at(-1)![0] as string }
 
 function backupDocument() {
@@ -493,13 +493,13 @@ describe('complete OxiDNS editor', () => {
     await navigate(wrapper, 'api.http')
     expect(wrapper.get('[aria-label="全局参数.api.http.listen 值"]').exists()).toBe(true)
     await wrapper.get('[aria-label="全局参数.api.http.listen 值"]').setValue('127.0.0.1:9199')
-    const expected = load(original, { schema: JSON_SCHEMA }) as any
+    const expected = loadOxidnsYaml(original) as any
     expected.api.http.listen = '127.0.0.1:9199'
     expect(model(wrapper)).toEqual(expected)
     await navigate(wrapper, 'api.http.auth')
     expect(wrapper.get('[aria-label="全局参数.api.http.auth.password 值"]').attributes('type')).toBe('password')
     await click(wrapper, 'YAML')
-    expect(load((wrapper.get('[aria-label="OxiDNS 完整配置 YAML"]').element as HTMLTextAreaElement).value, { schema: JSON_SCHEMA })).toEqual(expected)
+    expect(loadOxidnsYaml((wrapper.get('[aria-label="OxiDNS 完整配置 YAML"]').element as HTMLTextAreaElement).value)).toEqual(expected)
     await click(wrapper, '完整参数')
     expect(wrapper.get('[aria-label="全局参数.api.http.auth.password 值"]').exists()).toBe(true)
   })

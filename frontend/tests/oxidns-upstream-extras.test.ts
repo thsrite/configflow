@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, ref } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { load } from 'js-yaml'
+import { loadYaml as load } from '@/lib/yamlText'
 import OxidnsEntryEditor from '@/components/generate/OxidnsEntryEditor.vue'
 
 const wrappers: VueWrapper[] = []

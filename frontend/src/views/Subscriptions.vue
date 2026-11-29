@@ -585,7 +585,7 @@ import { cn } from '@/lib/utils'
 import { subscriptionApi } from '@/api'
 import type { Subscription } from '@/types'
 import api from '@/api'
-import yaml from 'js-yaml'
+import { dumpYaml } from '@/lib/yamlText'
 import PageHeader from '@/components/common/PageHeader.vue'
 import AnimatedNumber from '@/components/common/AnimatedNumber.vue'
 import {
@@ -737,7 +737,7 @@ const formatNodeToYaml = (node: any) => {
     port: rest.port,
     ...rest.params
   }
-  return yaml.dump(proxy, { indent: 2, lineWidth: -1 }).trim()
+  return dumpYaml(proxy).trim()
 }
 
 const loadSubscriptions = async (keepStatus = false) => {

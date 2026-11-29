@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { load } from 'js-yaml'
+import { loadYaml as load } from '@/lib/yamlText'
 import OxidnsMatchEditor from '@/components/generate/OxidnsMatchEditor.vue'
 import { Select } from '@/components/ui/select'
 

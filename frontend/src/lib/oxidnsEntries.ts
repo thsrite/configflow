@@ -1,4 +1,4 @@
-import { dump, JSON_SCHEMA, load } from 'js-yaml'
+import { dumpYaml, loadOxidnsYaml } from '@/lib/yamlText'
 
 export type EntryKind = 'upstreams' | 'strings' | 'numbers' | 'lines'
 export type EntryValue = string | number | Record<string, any>
@@ -18,7 +18,7 @@ export function assertPlainData(value: unknown, ancestors = new Set<object>(), d
   ancestors.delete(value)
 }
 
-export const entryYaml = (value: unknown) => dump(value, { schema: JSON_SCHEMA, noRefs: true, lineWidth: -1 })
+export const entryYaml = dumpYaml
 
 export function validateEntries(value: unknown, kind: EntryKind): asserts value is EntryValue[] {
   assertPlainData(value)
@@ -38,7 +38,7 @@ export function validateEntries(value: unknown, kind: EntryKind): asserts value 
 export function parseUpstreams(text: string): EntryValue[] {
   if (!text.trim()) return []
   let parsed: unknown
-  try { parsed = load(text, { schema: JSON_SCHEMA }) } catch {
+  try { parsed = loadOxidnsYaml(text) } catch {
     if (/^\s*(?:-\s|\{|addr\s*:)/m.test(text) || (text.trim().startsWith('[') && !/^\[[0-9a-fA-F:]+\](?::\d+)?$/.test(text.trim()))) throw new Error('上游 YAML 格式有误，请修正后再切换。')
   }
   if (parsed && typeof parsed === 'object') {
@@ -71,7 +71,7 @@ export function parseEntryModel(value: unknown, kind: EntryKind): EntryValue[] {
 }
 
 export function parseEntryYaml(text: string, kind: EntryKind): EntryValue[] {
-  const value = load(text, { schema: JSON_SCHEMA }) ?? []
+  const value = loadOxidnsYaml(text) ?? []
   validateEntries(value, kind)
   return value
 }

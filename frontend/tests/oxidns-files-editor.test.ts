@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, ref } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { JSON_SCHEMA, load } from 'js-yaml'
+import { loadOxidnsYaml } from '@/lib/yamlText'
 import OxidnsFilesEditor from '@/components/generate/OxidnsFilesEditor.vue'
 
 const wrappers: VueWrapper[] = []
@@ -36,12 +36,12 @@ describe('OxiDNS managed file editor', () => {
     const draft = '# keep formatting until a form edit\n- path: rules/a.txt\n  encoding: text\n  content: "false\\n0\\n"\n'
     await wrapper.get('[aria-label="附加文件 YAML"]').setValue(draft)
     expect((wrapper.get('[aria-label="附加文件 YAML"]').element as HTMLTextAreaElement).value).toBe(draft)
-    expect((wrapper.vm as any).value).toEqual(load(draft, { schema: JSON_SCHEMA }))
+    expect((wrapper.vm as any).value).toEqual(loadOxidnsYaml(draft))
     await wrapper.get('[aria-label="附加文件 YAML"]').setValue('- path: [broken')
     expect((wrapper.vm as any).error).not.toBe('')
     await click(wrapper, '文件')
     expect((wrapper.get('[aria-label="附加文件 YAML"]').element as HTMLTextAreaElement).value).toBe('- path: [broken')
-    expect((wrapper.vm as any).value).toEqual(load(draft, { schema: JSON_SCHEMA }))
+    expect((wrapper.vm as any).value).toEqual(loadOxidnsYaml(draft))
     await wrapper.get('[aria-label="附加文件 YAML"]').setValue('[]')
     await click(wrapper, '文件')
     expect((wrapper.vm as any).value).toEqual([])

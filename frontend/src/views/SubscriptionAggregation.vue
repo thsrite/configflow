@@ -415,7 +415,7 @@ import { confirmDanger, notify } from '@/lib/feedback'
 import { referencedProfileNames } from '@/lib/subscriptionRefresh'
 import { listItemStyle } from '@/lib/motion'
 import api from '@/api'
-import * as yaml from 'js-yaml'
+import { dumpYaml } from '@/lib/yamlText'
 
 
 interface Subscription {
@@ -671,7 +671,7 @@ const togglePreviewExpand = (index: number) => {
 }
 
 const formatNodeToYaml = (node: any) => {
-  return yaml.dump(node, { indent: 2, lineWidth: -1 }).trim()
+  return dumpYaml(node).trim()
 }
 
 const handlePreviewNodes = async (aggregation: Aggregation) => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { JSON_SCHEMA, load } from 'js-yaml'
+import { loadOxidnsYaml } from '@/lib/yamlText'
 import OxidnsConfigEditor from '@/components/generate/OxidnsConfigEditor.vue'
 import OxidnsValueEditor from '@/components/generate/OxidnsValueEditor.vue'
 import { Select } from '@/components/ui/select'
@@ -26,7 +26,7 @@ function lastValidity(wrapper: VueWrapper): boolean {
   return wrapper.emitted('validity')!.at(-1)![0] as boolean
 }
 function parsedModel(wrapper: VueWrapper) {
-  return load(lastModel(wrapper), { schema: JSON_SCHEMA })
+  return loadOxidnsYaml(lastModel(wrapper))
 }
 async function changeType(wrapper: VueWrapper, label: string, type: string) {
   const editor = wrapper.findAllComponents(OxidnsValueEditor).find(item => item.props('label') === label)

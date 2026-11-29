@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
-import { load } from 'js-yaml'
+import { loadYaml as load } from '@/lib/yamlText'
 import OxidnsEntryEditor from '@/components/generate/OxidnsEntryEditor.vue'
 import { encodeEntries, entryYaml, parseEntryModel, parseEntryYaml, parseUpstreams } from '@/lib/oxidnsEntries'
 

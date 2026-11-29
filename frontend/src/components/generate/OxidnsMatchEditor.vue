@@ -82,7 +82,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { dump, JSON_SCHEMA, load } from 'js-yaml'
+import { dumpYaml, loadOxidnsYaml } from '@/lib/yamlText'
 import { ChevronDown, ChevronUp, Plus, Trash2 } from '@lucide/vue'
 import FormField from '@/components/common/FormField.vue'
 import FieldHelp from '@/components/common/FieldHelp.vue'
@@ -123,7 +123,6 @@ const yamlTargetWarnings = computed(() => items.value.flatMap((item, index) => {
   return warning ? [`匹配项 ${index + 1}：${warning}`] : []
 }))
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
-const serialize = (value: unknown) => dump(value, { schema: JSON_SCHEMA, noRefs: true, lineWidth: -1 })
 const makeItems = (value: Match[]) => value.map(data => ({
   key: `oxi-match-${++sequence}`, data: clone(data), action: oxidnsMatchAction(data.exec, props.targets),
 }))
@@ -181,11 +180,11 @@ watch(() => props.modelValue, value => {
   try {
     validate(value)
     items.value = makeItems(value)
-    yamlDraft.value = serialize(value)
+    yamlDraft.value = dumpYaml(value)
     report('')
   } catch (reason) {
     mode.value = 'yaml'
-    yamlDraft.value = serialize(value)
+    yamlDraft.value = dumpYaml(value)
     report(reason instanceof Error ? reason.message : '自定义匹配格式错误。')
   }
 }, { immediate: true, deep: true })
@@ -193,7 +192,7 @@ watch(() => props.modelValue, value => {
 function updateYaml(text: string) {
   yamlDraft.value = text
   try {
-    const value = load(text, { schema: JSON_SCHEMA })
+    const value = loadOxidnsYaml(text)
     if (publish(value)) items.value = makeItems(value)
   } catch (reason) {
     report(reason instanceof Error ? reason.message : 'YAML 语法错误。')
@@ -205,7 +204,7 @@ function changeMode(next: 'entries' | 'yaml') {
     updateYaml(yamlDraft.value)
     if (error.value) return
   } else {
-    yamlDraft.value = serialize(items.value.map(item => item.data))
+    yamlDraft.value = dumpYaml(items.value.map(item => item.data))
   }
   mode.value = next
 }

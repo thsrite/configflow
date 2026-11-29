@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
-import { load as loadYaml, dump as dumpYaml } from 'js-yaml'
+import { dumpYaml, loadYaml } from '@/lib/yamlText'
 import OxidnsCommonSettings from '@/components/generate/OxidnsCommonSettings.vue'
 import OxidnsMatchEditor from '@/components/generate/OxidnsMatchEditor.vue'
 import OxidnsNativeEditor from '@/components/generate/OxidnsNativeEditor.vue'

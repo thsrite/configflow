@@ -1,4 +1,4 @@
-import { dump, JSON_SCHEMA, load } from 'js-yaml'
+import { dumpYaml, loadOxidnsYaml } from '@/lib/yamlText'
 
 export type ConfigValueType = 'string' | 'number' | 'boolean' | 'null' | 'array' | 'object'
 export interface ConfigEntry { id: string; key: string; value: ConfigValueNode }
@@ -93,7 +93,7 @@ export function configNodeToValue(node: ConfigValueNode): any {
 
 export function parseConfigDocument(text: string): ConfigValueNode {
   if (text.split('\n').every(line => !line.trim() || line.trim().startsWith('#'))) return valueToConfigNode({})
-  const value = text.trim() ? load(text, { schema: JSON_SCHEMA }) : {}
+  const value = text.trim() ? loadOxidnsYaml(text) : {}
   if (value === undefined) return valueToConfigNode({})
   if (value === null || !value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('基础配置扩展必须是 YAML 对象；可清空文本表示不扩展。')
@@ -102,7 +102,7 @@ export function parseConfigDocument(text: string): ConfigValueNode {
 }
 
 export function serializeConfigDocument(node: ConfigValueNode) {
-  return dump(configNodeToValue(node), { schema: JSON_SCHEMA, noRefs: true, lineWidth: -1, sortKeys: false })
+  return dumpYaml(configNodeToValue(node))
 }
 
 /** Apply server-side linked edits without replacing unchanged input identities. */
