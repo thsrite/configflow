@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { load as loadYaml, dump as dumpYaml } from 'js-yaml'
+import { dumpYaml, loadYaml } from '@/lib/yamlText'
 import OxidnsSettings from '@/components/generate/OxidnsSettings.vue'
 import OxidnsNativeEditor from '@/components/generate/OxidnsNativeEditor.vue'
 import OxidnsConfigNavigation from '@/components/generate/OxidnsConfigNavigation.vue'

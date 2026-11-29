@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { load, dump, JSON_SCHEMA } from 'js-yaml'
+import { dumpYaml as dump, loadYaml as load, loadOxidnsYaml } from '@/lib/yamlText'
 import OxidnsNativeEditor from '@/components/generate/OxidnsNativeEditor.vue'
 import OxidnsConfigNavigation from '@/components/generate/OxidnsConfigNavigation.vue'
 import OxidnsSchemaValueEditor from '@/components/generate/OxidnsSchemaValueEditor.vue'
@@ -29,7 +29,7 @@ async function click(wrapper: VueWrapper, text: string) {
   expect(button, text).toBeDefined()
   await button!.trigger('click'); await flushPromises()
 }
-function lastModel(wrapper: VueWrapper): any { return load(wrapper.emitted('update:modelValue')!.at(-1)![0] as string, { schema: JSON_SCHEMA }) }
+function lastModel(wrapper: VueWrapper): any { return loadOxidnsYaml(wrapper.emitted('update:modelValue')!.at(-1)![0] as string) }
 function lastError(wrapper: VueWrapper) { return wrapper.emitted('error')!.at(-1)![0] as string }
 function findNavigation(wrapper: VueWrapper, code: string) {
   const flatten = (items: any[]): any[] => items.flatMap(item => [item, ...flatten(item.children ?? [])])

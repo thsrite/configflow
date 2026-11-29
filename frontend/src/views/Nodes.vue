@@ -611,7 +611,7 @@ import { listItemStyle } from '@/lib/motion'
 import { nodeApi } from '@/api'
 import type { ProxyNode } from '@/types'
 import api from '@/api'
-import * as yaml from 'js-yaml'
+import { dumpYaml, loadYaml } from '@/lib/yamlText'
 
 
 const nodes = ref<ProxyNode[]>([])
@@ -1034,7 +1034,7 @@ const CLIENT_PROXY_LINE = /^[^=]+?=\s*[A-Za-z][\w-]*\s*,/
 const isClientProxyLine = (line: string) =>
   CLIENT_PROXY_LINE.test(line) && !line.slice(0, line.indexOf('=')).includes('://')
 
-const proxyToYaml = (proxy: Record<string, any>) => yaml.dump(proxy, { indent: 2, lineWidth: -1 }).trim()
+const proxyToYaml = (proxy: Record<string, any>) => dumpYaml(proxy).trim()
 
 // 从节点链接中提取名称（通常在#后面）
 const extractNodeName = (proxyString: string): string | undefined => {
@@ -1096,7 +1096,7 @@ const saveBatchNodes = async () => {
       console.log('[批量添加] 检测到 YAML 格式，开始解析')
       try {
         // 尝试解析为 YAML
-        const parsed = yaml.load(text)
+        const parsed = loadYaml(text)
         console.log('[批量添加] YAML 解析结果:', parsed)
         let proxies: any[] = []
 
@@ -1122,7 +1122,7 @@ const saveBatchNodes = async () => {
           const proxy = proxies[i]
           try {
             // 将节点对象转换为 YAML 字符串
-            const proxyYaml = yaml.dump(proxy, { indent: 2, lineWidth: -1 })
+            const proxyYaml = dumpYaml(proxy)
 
             // 使用节点中的 name 字段作为名称
             const nodeName = proxy.name || `节点_${autoNameCounter++}`
@@ -1424,7 +1424,7 @@ const loadLatency = async () => {
 const requiresProxyConversion = (node: any): boolean => {
   if (!node.proxy_string) return false
   try {
-    const parsed = yaml.load(node.proxy_string)
+    const parsed = loadYaml(node.proxy_string)
     return !(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'type' in parsed && parsed.type)
   } catch {
     return true

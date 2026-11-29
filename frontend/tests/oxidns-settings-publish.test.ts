@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { load as loadYaml } from 'js-yaml'
+import { loadYaml } from '@/lib/yamlText'
 import { agentApi, profileApi, oxidnsApi } from '@/api'
 import { confirmState, notify, settleConfirm } from '@/lib/feedback'
 import SettingsWorkspace from '@/components/generate/SettingsWorkspace.vue'

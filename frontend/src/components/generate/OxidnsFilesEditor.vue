@@ -38,7 +38,7 @@
 
 <script setup lang="ts">
 import { onUnmounted, ref, toRaw, watch } from 'vue'
-import { dump, load, JSON_SCHEMA } from 'js-yaml'
+import { dumpYaml, loadOxidnsYaml } from '@/lib/yamlText'
 import { ChevronDown, Plus, Trash2, Upload } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -95,13 +95,13 @@ function commit() {
 }
 function editYaml(text: string) {
   draft.value = text
-  try { const value = load(text, { schema: JSON_SCHEMA }); validate(value); files.value = value; publish(); report() }
+  try { const value = loadOxidnsYaml(text); validate(value); files.value = value; publish(); report() }
   catch (failure: any) { report(failure.message || '无法读取附加文件 YAML。') }
 }
 function switchMode(next: 'form' | 'yaml') {
   if (disabledOrBusy() || next === mode.value) return
   if (next === 'form' && error.value) return
-  if (next === 'yaml') draft.value = dump(files.value, { schema: JSON_SCHEMA, noRefs: true, lineWidth: -1 })
+  if (next === 'yaml') draft.value = dumpYaml(files.value)
   mode.value = next
 }
 function add() { files.value.push({ path: '', content: '', encoding: 'text' }); commit() }
@@ -143,7 +143,7 @@ watch(() => props.modelValue, value => {
   importing.value = false
   uploadError.value = ''
   files.value = (value || []).map(file => ({ ...file }))
-  draft.value = dump(files.value, { schema: JSON_SCHEMA, noRefs: true, lineWidth: -1 })
+  draft.value = dumpYaml(files.value)
   try { validate(files.value); report() } catch (failure: any) { report(failure.message) }
 }, { immediate: true })
 </script>

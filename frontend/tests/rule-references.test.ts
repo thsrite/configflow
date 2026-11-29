@@ -691,8 +691,8 @@ describe('shared rule library', () => {
 
   it.each([
     ['source: { url: https://example.test/rules, format: typo }', '不支持的格式 typo'],
-    ['source: [', 'unexpected end'],
-    ['source: { url: https://example.test/rules, format: yaml, behavior: ipcidr }\nsource: { url: https://example.test/other }', 'duplicated mapping key']
+    ['source: [', 'Flow sequence'],
+    ['source: { url: https://example.test/rules, format: yaml, behavior: ipcidr }\nsource: { url: https://example.test/other }', 'Map keys must be unique']
   ])('preserves invalid YAML imports with actionable feedback: %s', async (original, reason) => {
     await render(RuleLibrary); await menuAction('批量导入')
     const input = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!

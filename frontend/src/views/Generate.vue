@@ -740,7 +740,7 @@ import api from '@/api'
 import type { RuleDnsSnapshot, RuleSet } from '@/types'
 import { activeProfileId } from '@/profileContext'
 import type { AgentSettingsContext } from '@/lib/agentSettings'
-import * as yaml from 'js-yaml'
+import { loadYaml } from '@/lib/yamlText'
 import Sortable from 'sortablejs'
 
 // DNS 条目接口定义
@@ -852,7 +852,7 @@ const validateYaml = (entry: DnsEntry): void => {
 
   try {
     // 尝试解析 YAML
-    const parsed = yaml.load(entry.yaml_config)
+    const parsed = loadYaml(entry.yaml_config)
 
     // 验证格式：必须是对象（单个DNS条目）或数组（多个DNS条目）
     if (typeof parsed === 'object' && parsed !== null) {

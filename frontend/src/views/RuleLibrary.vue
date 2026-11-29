@@ -766,7 +766,7 @@ import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { useSettingLink, queryText, focusSetting } from '@/lib/settingLink'
-import { load as loadYaml } from 'js-yaml'
+import { loadYaml } from '@/lib/yamlText'
 import {
   ArrowUpDown,
   ChevronDown,
