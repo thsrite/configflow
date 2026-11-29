@@ -18,6 +18,10 @@
 /* 本项目主题写在 <html data-theme>，而非 shadcn 默认的 .dark 类 */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
+/* 矮屏桌面（高 DPI 笔记本、低分辨率屏）：宽度够、高度不足、用鼠标或触控板。
+ * 只收紧大标题、统计大数字和卡片留白；手机、平板（触屏）和正文、点击区不变。 */
+@custom-variant short (@media (width >= 1024px) and (height < 900px) and (pointer: fine));
+
 /* ---------- 语义色板 ----------
  * Claude 暖色系：炭黑 / 象牙底 + 陶土橙主色，状态色取橄榄、牛皮纸、天空蓝，
  * 全部低饱和、偏暖，保证与主色同属一个色温。
