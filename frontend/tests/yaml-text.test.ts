@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { dumpYaml, loadOxidnsYaml, loadYaml } from '@/lib/yamlText'
 import baseline from './fixtures/yaml-text-baseline.json'
 
+it.each([
+  '0b10', '1_000', '+0x1F', '-0o17', '0o17', '017', '0x1F', '1e3', '.inf',
+  'on', 'off', 'yes', 'no', 'y', 'n', 'True', '~', 'null', '2026-01-01',
+  '1:20', '=', '<<', '', '8443', '000017',
+])('节点和 OxiDNS 保存的字符串 %j 可原样读回', text => {
+  const proxy = { type: 'trojan', password: text, 'reality-opts': { 'short-id': text } }
+  const config = { api: { http: { auth: { password: text } } } }
+  expect(loadYaml(dumpYaml(proxy))).toStrictEqual(proxy)
+  expect(loadOxidnsYaml(dumpYaml(config))).toStrictEqual(config)
+})
+
 describe.each([
   { name: '普通 YAML', read: loadYaml, cases: baseline.plain },
   { name: 'OxiDNS', read: loadOxidnsYaml, cases: baseline.oxidns },

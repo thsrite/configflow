@@ -50,6 +50,13 @@ function rows(value: { native_config: string }): Match[] {
   const doc = loadYaml(value.native_config) as any
   return doc.plugins.find((plugin: any) => plugin.tag === 'main')?.args.filter((entry: Match) => 'matches' in entry) ?? []
 }
+function renamePluginTag(text: string, from: string, to: string) {
+  const doc = loadYaml(text) as { plugins: { tag: string }[] }
+  const plugin = doc.plugins.find(plugin => plugin.tag === from)
+  expect(plugin, from).toBeDefined()
+  plugin!.tag = to
+  return dumpYaml(doc)
+}
 function projected(value: { native_config: string }, options = targets, tags = targetTags) {
   return {
     values: { worker_threads: 8, custom_matches: rows(value), custom_match_position: 'head' },
@@ -139,7 +146,7 @@ describe('custom match actions in unified OxiDNS settings', () => {
   it('uses refreshed targets and the preserved action returned by native reconciliation', async () => {
     const original = mockSource()
     const updated = source([{ ...existing(), exec: 'goto office_dns' }])
-    updated.native_config = updated.native_config.replace('tag: local_dns\n', 'tag: office_dns\n')
+    updated.native_config = renamePluginTag(updated.native_config, 'local_dns', 'office_dns')
     const updatedTargets = targets.map(target => target.tag === 'local_dns' ? { ...target, tag: 'office_dns', exec: 'goto office_dns' } : target)
     const updatedTags = targetTags.map(tag => tag === 'local_dns' ? 'office_dns' : tag)
     vi.mocked(oxidnsApi.applyNativeSettings).mockResolvedValueOnce({ data: { settings: updated, ...projected(updated, updatedTargets, updatedTags), notices: [] } } as any)
@@ -165,7 +172,7 @@ describe('custom match actions in unified OxiDNS settings', () => {
 
   it('refreshes targets after editing an attached include without changing the main YAML or replacing its existing action', async () => {
     const original = mockSource(source([{ ...existing(), exec: 'goto local_dns_backup' }]))
-    const changedContent = original.additional_files[0].content.replace('tag: local_dns_backup\n', 'tag: replacement_dns\n')
+    const changedContent = renamePluginTag(original.additional_files[0].content, 'local_dns_backup', 'replacement_dns')
     const changedTargets = targets.map(target => target.tag === 'local_dns_backup'
       ? { ...target, tag: 'replacement_dns', exec: 'goto replacement_dns' } : target)
     const changedTags = targetTags.map(tag => tag === 'local_dns_backup' ? 'replacement_dns' : tag)
@@ -206,7 +213,7 @@ describe('custom match actions in unified OxiDNS settings', () => {
     await click('高级')
     expect(wrapper.getComponent(OxidnsMatchEditor).props('targets')).toEqual(targets)
     const next = source([{ matches: ['qtype 1'], exec: 'goto branch_dns' }])
-    next.native_config = next.native_config.replace('tag: local_dns\n', 'tag: branch_dns\n')
+    next.native_config = renamePluginTag(next.native_config, 'local_dns', 'branch_dns')
     const nextTargets = [{ tag: 'branch_dns', type: 'sequence', exec: 'goto branch_dns', source: 'config.yaml' }]
     vi.mocked(oxidnsApi.getSettings).mockResolvedValue({ data: next } as any)
     vi.mocked(oxidnsApi.readCommonSettings).mockResolvedValue({ data: projected(next, nextTargets, ['main', 'branch_dns']) } as any)

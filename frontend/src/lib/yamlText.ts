@@ -11,5 +11,12 @@ export function loadOxidnsYaml(text: string): unknown {
 }
 
 export function dumpYaml(value: unknown): string {
-  return stringify(value, { indent: 2, lineWidth: 0, aliasDuplicateObjects: false })
+  return stringify(value, {
+    indent: 2,
+    lineWidth: 0,
+    aliasDuplicateObjects: false,
+    // Go 会把裸写的 -0o17 等字符串解析成数字。
+    defaultStringType: 'QUOTE_DOUBLE',
+    defaultKeyType: 'PLAIN',
+  })
 }
