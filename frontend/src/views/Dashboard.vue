@@ -1,12 +1,12 @@
 <template>
   <div>
-    <header class="relative mb-5 flex flex-wrap items-end gap-4 max-md:mb-4 max-sm:mb-3 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-2">
+    <header class="relative mb-5 flex flex-wrap items-end gap-4 short:mb-3 max-md:mb-4 max-sm:mb-3 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-2">
       <div class="min-w-0 flex-[1_1_260px]">
         <div class="mb-2 flex min-w-0 items-center gap-2 font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase max-sm:mb-0 max-sm:min-h-11">
           <span class="live-dot" aria-hidden="true" />
           <span class="shrink-0">实时流向 ·</span> <span class="truncate normal-case" :title="profileName">{{ profileName }}</span>
         </div>
-        <h1 class="font-display m-0 text-[34px] leading-[1.12] text-foreground max-md:text-[26px] max-sm:sr-only">数据统计</h1>
+        <h1 class="font-display m-0 text-[34px] leading-[1.12] text-foreground short:text-[28px] max-md:text-[26px] max-sm:sr-only">数据统计</h1>
       </div>
       <!-- 实时吞吐：来自已绑定且在线的 Agent 心跳上报的网卡速率；没有上报时不显示 -->
       <div v-if="throughputItems.length" class="flex items-end gap-7 max-md:w-full max-md:gap-5 max-sm:col-span-2 max-sm:row-start-2">
@@ -19,7 +19,7 @@
           :class="cn('text-right max-md:text-left', item.route && 'group min-h-11 min-w-11 rounded-md transition-colors hover:text-primary-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50')"
         >
           <div class="font-mono text-[10.5px] tracking-[0.12em] text-muted-foreground uppercase group-hover:text-primary-accent group-focus-visible:text-primary-accent">{{ item.label }}</div>
-          <div :class="cn('font-display text-[40px] leading-none max-md:text-[28px]', item.accent && 'text-primary-accent')">
+          <div :class="cn('font-display text-[40px] leading-none short:text-[32px] max-md:text-[28px]', item.accent && 'text-primary-accent')">
             {{ item.value }}<span class="ml-1 font-mono text-[12px] tracking-normal text-muted-foreground">{{ item.unit }}</span>
           </div>
         </component>
@@ -124,7 +124,7 @@
         v-for="kpi in kpis"
         :key="kpi.label"
         type="button"
-        class="group relative overflow-hidden rounded-[18px] border border-border bg-card/90 px-[18px] pt-4 pb-3 text-left shadow-surface transition-[transform,border-color] duration-350 ease-(--ease-flow) hover:-translate-y-[3px] hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:p-3"
+        class="group relative overflow-hidden rounded-[18px] border border-border bg-card/90 px-[18px] pt-4 pb-3 short:px-4 short:pt-3 short:pb-2.5 text-left shadow-surface transition-[transform,border-color] duration-350 ease-(--ease-flow) hover:-translate-y-[3px] hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:p-3"
         @click="router.push(kpi.route)"
       >
         <span class="flex items-center gap-2 text-[12.5px] text-muted-foreground">
@@ -143,8 +143,8 @@
             {{ SCOPE_LABEL[kpi.scope] }}
           </span>
         </span>
-        <span class="mt-2.5 flex items-baseline gap-2">
-          <b class="font-display text-[42px] leading-none font-medium tracking-[-0.03em] text-foreground max-md:text-[32px]">
+        <span class="mt-2.5 short:mt-1.5 flex items-baseline gap-2">
+          <b class="font-display text-[42px] leading-none font-medium tracking-[-0.03em] text-foreground short:text-[34px] max-md:text-[32px]">
             <AnimatedNumber :value="kpi.value" />
           </b>
           <span class="truncate font-mono text-[11.5px] text-muted-foreground">{{ kpi.delta }}</span>

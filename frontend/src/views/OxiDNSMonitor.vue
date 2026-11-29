@@ -47,7 +47,7 @@
       </EmptyState>
     </SectionCard>
     <template v-else>
-      <div v-if="currentDevice || overview" class="cf-monitor-status oxidns-monitor-status mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-muted-foreground">
+      <div v-if="currentDevice || overview" class="cf-monitor-status oxidns-monitor-status mb-5 short:mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-muted-foreground">
         <StatusDot v-if="currentDevice?.status === 'offline'" tone="muted" label="Agent 离线" />
         <StatusDot v-if="overview" :tone="coreRunning ? 'success' : 'warning'" :label="coreRunning ? '核心运行中' : '核心状态：' + overview.core.status" />
         <span v-if="currentDevice?.host" class="min-w-0 break-all font-mono" aria-label="当前设备 IP">{{ currentDevice.host }}</span>

@@ -1,7 +1,7 @@
 <template>
-  <header class="cf-page-header relative mb-6 flex flex-wrap items-end gap-4 max-md:mb-4" :class="hideTitle && 'cf-page-header--untitled max-sm:mb-3'">
+  <header class="cf-page-header relative mb-6 flex flex-wrap items-end gap-4 short:mb-4 max-md:mb-4" :class="hideTitle && 'cf-page-header--untitled max-sm:mb-3'">
     <div v-if="$slots['title-extra'] || (mobile && mobileHelp && !hideTitle)" class="cf-page-heading flex min-w-0 flex-[1_1_240px] items-center gap-3">
-      <h1 :class="cn('font-display m-0 shrink-0 text-[34px] leading-[1.12] text-foreground max-md:text-[26px]', hideTitle && 'sr-only')">
+      <h1 :class="cn('font-display m-0 shrink-0 text-[34px] leading-[1.12] text-foreground short:text-[28px] max-md:text-[26px]', hideTitle && 'sr-only')">
         {{ title }}
       </h1>
       <span v-if="mobile && mobileHelp && !hideTitle" class="cf-compact-help"><FieldHelp :label="title" :text="mobileHelp" /></span>
@@ -9,7 +9,7 @@
     </div>
     <h1
       v-else
-      :class="cn('font-display m-0 min-w-0 flex-[1_1_240px] text-[34px] leading-[1.12] text-foreground max-md:text-[26px]', hideTitle && 'sr-only')"
+      :class="cn('font-display m-0 min-w-0 flex-[1_1_240px] text-[34px] leading-[1.12] text-foreground short:text-[28px] max-md:text-[26px]', hideTitle && 'sr-only')"
     >
       {{ title }}
     </h1>
