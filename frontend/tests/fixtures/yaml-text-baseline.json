@@ -1,0 +1,235 @@
+{
+  "plain": {
+    "批量节点": {
+      "input": "endpoint: &endpoint\n  server: example.com\n  port: 443\nproxies:\n  - name: \"示例 \\U0001F1ED🇰\"\n    type: ss\n    server: 192.0.2.1\n    port: 443\n    cipher: aes-128-gcm\n    password: '00123'\n    udp: true\n  - name: 'WS: #1'\n    type: vmess\n    server: example.com\n    port: '8443'\n    uuid: '00000000-0000-4000-8000-000000000001'\n    network: ws\n    ws-opts:\n      path: /example#ws\n      headers: {Host: example.com}\n  - name: 'trojan''s demo'\n    type: trojan\n    server: '2001:db8::1'\n    port: 443\n    password: 'on'\n    reality-opts: {public-key: example, short-id: '000017'}\n  - name: '2026-01-01'\n    type: anytls\n    <<: *endpoint\n    alpn: &alpn [h2, http/1.1]\n    password: '*example'\n  - name: hy2\n    type: hysteria2\n    <<: *endpoint\n    port: 8443\n    alpn: *alpn\n    up: 100\n    ports: '20000-20100'\n    obfs-opts: {password: \"a: b # c\"}\n",
+      "value": {
+        "endpoint": {
+          "server": "example.com",
+          "port": 443
+        },
+        "proxies": [
+          {
+            "name": "示例 🇭🇰",
+            "type": "ss",
+            "server": "192.0.2.1",
+            "port": 443,
+            "cipher": "aes-128-gcm",
+            "password": "00123",
+            "udp": true
+          },
+          {
+            "name": "WS: #1",
+            "type": "vmess",
+            "server": "example.com",
+            "port": "8443",
+            "uuid": "00000000-0000-4000-8000-000000000001",
+            "network": "ws",
+            "ws-opts": {
+              "path": "/example#ws",
+              "headers": {
+                "Host": "example.com"
+              }
+            }
+          },
+          {
+            "name": "trojan's demo",
+            "type": "trojan",
+            "server": "2001:db8::1",
+            "port": 443,
+            "password": "on",
+            "reality-opts": {
+              "public-key": "example",
+              "short-id": "000017"
+            }
+          },
+          {
+            "name": "2026-01-01",
+            "type": "anytls",
+            "server": "example.com",
+            "port": 443,
+            "alpn": [
+              "h2",
+              "http/1.1"
+            ],
+            "password": "*example"
+          },
+          {
+            "name": "hy2",
+            "type": "hysteria2",
+            "server": "example.com",
+            "port": 8443,
+            "alpn": [
+              "h2",
+              "http/1.1"
+            ],
+            "up": 100,
+            "ports": "20000-20100",
+            "obfs-opts": {
+              "password": "a: b # c"
+            }
+          }
+        ]
+      }
+    },
+    "规则集": {
+      "input": "rule-providers:\n  first: &domain\n    type: http\n    behavior: domain\n    format: text\n    url: https://example.com/rules/domain\n  second:\n    <<: *domain\n    format: mrs\n    url: https://example.com/rules/classical\n",
+      "value": {
+        "rule-providers": {
+          "first": {
+            "type": "http",
+            "behavior": "domain",
+            "format": "text",
+            "url": "https://example.com/rules/domain"
+          },
+          "second": {
+            "type": "http",
+            "behavior": "domain",
+            "format": "mrs",
+            "url": "https://example.com/rules/classical"
+          }
+        }
+      }
+    },
+    "DNS 单项": {
+      "input": "addr: \"udp://[2001:db8::53]:53\"\nbootstrap: 192.0.2.53\nenable_pipeline: false\n",
+      "value": {
+        "addr": "udp://[2001:db8::53]:53",
+        "bootstrap": "192.0.2.53",
+        "enable_pipeline": false
+      }
+    },
+    "DNS 列表": {
+      "input": "- {addr: tls://example.com:853, bootstrap: 192.0.2.53}\n- addr: 2001:db8::53\n",
+      "value": [
+        {
+          "addr": "tls://example.com:853",
+          "bootstrap": "192.0.2.53"
+        },
+        {
+          "addr": "2001:db8::53"
+        }
+      ]
+    }
+  },
+  "oxidns": {
+    "OxiDNS 配置": {
+      "input": "log: {level: info}\napi:\n  http: {listen: ':5353'}\nplugins:\n  - tag: local\n    type: forward\n    args:\n      upstreams:\n        - addr: tls://example.com:853\n          bootstrap: 192.0.2.53\n  - tag: main\n    type: sequence\n    args: [{matches: ['qname full:example.com'], exec: $local}]\nextras: {since: 2026-01-01, disabled: false, empty: '', overrides: {}, absent: null}\n",
+      "value": {
+        "log": {
+          "level": "info"
+        },
+        "api": {
+          "http": {
+            "listen": ":5353"
+          }
+        },
+        "plugins": [
+          {
+            "tag": "local",
+            "type": "forward",
+            "args": {
+              "upstreams": [
+                {
+                  "addr": "tls://example.com:853",
+                  "bootstrap": "192.0.2.53"
+                }
+              ]
+            }
+          },
+          {
+            "tag": "main",
+            "type": "sequence",
+            "args": [
+              {
+                "matches": [
+                  "qname full:example.com"
+                ],
+                "exec": "$local"
+              }
+            ]
+          }
+        ],
+        "extras": {
+          "since": "2026-01-01",
+          "disabled": false,
+          "empty": "",
+          "overrides": {},
+          "absent": null
+        }
+      }
+    },
+    "OxiDNS 上游条目": {
+      "input": "- {addr: \"udp://[2001:db8::53]:53\", enable_pipeline: true}\n- addr: tls://example.com:853\n",
+      "value": [
+        {
+          "addr": "udp://[2001:db8::53]:53",
+          "enable_pipeline": true
+        },
+        {
+          "addr": "tls://example.com:853"
+        }
+      ]
+    },
+    "OxiDNS 数字条目": {
+      "input": "[1, 28, 65]\n",
+      "value": [
+        1,
+        28,
+        65
+      ]
+    },
+    "OxiDNS 文本条目": {
+      "input": "[\"017\", \"yes\", \"1e3\", \"192.0.2.0/24\", \"2001:db8::/32\", \"a: b # c\", \"*example\"]",
+      "value": [
+        "017",
+        "yes",
+        "1e3",
+        "192.0.2.0/24",
+        "2001:db8::/32",
+        "a: b # c",
+        "*example"
+      ]
+    },
+    "OxiDNS 匹配规则": {
+      "input": "- matches: [qtype 1, \"qname full:example.com\"]\n  exec: goto local\n  enabled: true\n- matches: |-\n    qtype 28\n    qname full:example.com\n  exec: accept\n  extra: {date: 2026-01-01, mode: 'off'}\n",
+      "value": [
+        {
+          "matches": [
+            "qtype 1",
+            "qname full:example.com"
+          ],
+          "exec": "goto local",
+          "enabled": true
+        },
+        {
+          "matches": "qtype 28\nqname full:example.com",
+          "exec": "accept",
+          "extra": {
+            "date": "2026-01-01",
+            "mode": "off"
+          }
+        }
+      ]
+    },
+    "OxiDNS 附加文件": {
+      "input": "- path: rules/domains.txt\n  encoding: text\n  content: |\n    # example\n    example.com\n- path: rules/note.txt\n  encoding: text\n  content: >-\n    one line\n    then another\n- path: rules/data.bin\n  encoding: base64\n  content: AQID\n",
+      "value": [
+        {
+          "path": "rules/domains.txt",
+          "encoding": "text",
+          "content": "# example\nexample.com\n"
+        },
+        {
+          "path": "rules/note.txt",
+          "encoding": "text",
+          "content": "one line then another"
+        },
+        {
+          "path": "rules/data.bin",
+          "encoding": "base64",
+          "content": "AQID"
+        }
+      ]
+    }
+  }
+}
