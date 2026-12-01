@@ -30,8 +30,13 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
-		os.Exit(runResetPassword(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "reset-password":
+			os.Exit(runResetPassword(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		case "reset-username":
+			os.Exit(runResetUsername(os.Args[2:], os.Stdout, os.Stderr))
+		}
 	}
 	frontend := flag.String("frontend", os.Getenv("CONFIGFLOW_FRONTEND_DIR"),
 		"frontend build directory served on the web port (empty: API only)")

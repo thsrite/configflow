@@ -41,12 +41,28 @@ func storedAccount(t *testing.T, dir string) authstore.Account {
 func TestResetPassword(t *testing.T) {
 	dir := resetDataDir(t)
 	var out, errs bytes.Buffer
-	if code := runResetPassword([]string{"--password-stdin", "--username", "owner"}, strings.NewReader("typed-password\n"), &out, &errs); code != 0 {
+	// No account yet: reset-username refuses, reset-password creates "admin".
+	if code := runResetUsername([]string{"owner"}, &out, &errs); code != 1 || storedAccount(t, dir).Set() {
+		t.Fatalf("username set without an account: %d", code)
+	}
+	if code := runResetPassword([]string{"--password-stdin"}, strings.NewReader("typed-password\n"), &out, &errs); code != 0 {
 		t.Fatalf("code %d: %s", code, errs.String())
 	}
 	a := storedAccount(t, dir)
-	if a.Username != "owner" || !auth.CheckPassword("typed-password", a.PasswordHash) || strings.Contains(out.String(), "typed-password") {
+	if a.Username != "admin" || !auth.CheckPassword("typed-password", a.PasswordHash) || strings.Contains(out.String(), "typed-password") {
 		t.Fatalf("account %+v, output %q", a, out.String())
+	}
+	// reset-username keeps the password and ends the sessions.
+	if code := runResetUsername([]string{"owner"}, &out, &errs); code != 0 {
+		t.Fatalf("code %d: %s", code, errs.String())
+	}
+	if a = storedAccount(t, dir); a.Username != "owner" || !auth.CheckPassword("typed-password", a.PasswordHash) || a.SessionVersion != 2 {
+		t.Fatalf("renamed account %+v", a)
+	}
+	for _, bad := range [][]string{{}, {"two", "names"}, {"has space"}, {"--username"}} {
+		if code := runResetUsername(bad, &out, &errs); code == 0 || storedAccount(t, dir).Username != "owner" {
+			t.Fatalf("bad username %q accepted", bad)
+		}
 	}
 
 	// Without a password, one is generated and shown once; the name is kept.
@@ -57,7 +73,7 @@ func TestResetPassword(t *testing.T) {
 	_, generated, _ := strings.Cut(out.String(), "新密码：")
 	generated, _, _ = strings.Cut(generated, "\n")
 	a = storedAccount(t, dir)
-	if a.Username != "owner" || len(generated) != 16 || !auth.CheckPassword(generated, a.PasswordHash) || a.SessionVersion != 2 {
+	if a.Username != "owner" || len(generated) != 16 || !auth.CheckPassword(generated, a.PasswordHash) || a.SessionVersion != 3 {
 		t.Fatalf("account %+v, generated %q", a, generated)
 	}
 
@@ -80,5 +96,9 @@ func TestResetPasswordRefusesEnvironmentLoginAndBadInput(t *testing.T) {
 	errs.Reset()
 	if code := runResetPassword([]string{}, nil, &out, &errs); code != 1 || !strings.Contains(errs.String(), "环境变量") || storedAccount(t, dir).Set() {
 		t.Fatalf("environment login changed: %d %s", code, errs.String())
+	}
+	errs.Reset()
+	if code := runResetUsername([]string{"owner"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "环境变量") {
+		t.Fatalf("environment login renamed: %d %s", code, errs.String())
 	}
 }

@@ -65,7 +65,7 @@ Host 模式的后端或 Sub-Store 被其他应用占用时，只修改本页 Web
 - **未开启登录**：填写用户名和两次密码，点「开启登录」。之后打开面板需要登录。
 - **已开启登录**：修改用户名或密码时先输入当前密码，点「保存修改」；当前浏览器保持登录，其他浏览器需要重新登录。点「关闭登录」并输入当前密码可关闭登录，关闭后能打开面板的人都可以直接使用。
 - **由环境变量管理**：容器配置里设置了 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 时，这里只显示说明，账号需在容器配置中修改。
-- **忘记密码**：在运行面板的机器上执行 `docker exec -it config-flow configflow reset-password`，会生成新密码并显示出来。完整说明见 [登录账号与找回密码](../guide/install.md#login-account)。
+- **忘记密码**：在运行面板的机器上执行 `docker exec -it config-flow configflow reset-password`，会生成新密码并显示出来；改用户名用 `configflow reset-username 新用户名`。完整说明见 [登录账号与找回密码](../guide/install.md#login-account)。
 
 同一来源 15 分钟内连续输错 5 次密码，会暂停登录 1 分钟。
 

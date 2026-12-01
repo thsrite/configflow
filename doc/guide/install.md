@@ -314,7 +314,15 @@ npm run dev -- --host 127.0.0.1 --port 15800 --strictPort
 docker exec -it config-flow configflow reset-password
 ```
 
-命令会生成一个新密码并显示出来，几秒后生效。可加 `--username 新名字` 同时改用户名，加 `--password-stdin` 从标准输入读取自己的新密码，加 `--disable` 直接关闭登录。容器名不是 `config-flow` 时换成实际名称。
+命令保留原用户名，生成一个新密码并显示出来，几秒后生效。加 `--password-stdin` 可从标准输入读取自己定的新密码（`echo '新密码' | docker exec -i config-flow configflow reset-password --password-stdin`），加 `--disable` 直接关闭登录。
+
+忘记用户名，或者想改用户名（密码不变）：
+
+```bash
+docker exec -it config-flow configflow reset-username 新用户名
+```
+
+两条命令执行后，所有已登录的浏览器都需要重新登录。容器名不是 `config-flow` 时换成实际名称。
 
 在容器配置里设置了 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 的安装，仍以环境变量为准：网页只显示说明，重置命令也不生效，需要修改容器配置后重建容器。想改为在网页管理，删除这两项并重建容器，再到「系统设置 → 登录与安全」设置账号。
 
