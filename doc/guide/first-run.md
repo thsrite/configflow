@@ -32,7 +32,7 @@ outline: 2
 <a id="account"></a>
 ### 先设置登录账号
 
-面板还没有登录账号时，向导先要求设置用户名和密码，设置后才能继续，之后打开面板需要登录。账号以后可在「系统设置 → 登录与安全」修改；忘记密码时在运行面板的机器上执行 `docker exec -it config-flow configflow reset-password`，详见 [登录账号与找回密码](install.md#login-account)。已在容器配置里用 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 开启登录时，不会出现这一步。
+面板还没有登录账号时，向导先要求设置用户名和密码，设置后才能继续，之后打开面板需要登录。账号以后可在「系统设置 → 登录与安全」修改；忘记密码时在运行面板的机器上执行 `docker exec -it config-flow configflow reset-password`，改用户名执行 `configflow reset-username 新用户名`，详见 [登录账号与找回密码](install.md#login-account)。已在容器配置里用 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 开启登录时，不会出现这一步。
 
 ![首次向导先设置登录账号](../img/guide/first-run-account.jpg)
 

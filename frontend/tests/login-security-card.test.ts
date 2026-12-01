@@ -62,6 +62,7 @@ describe('登录与安全', () => {
     expect(authApi.saveAccount).toHaveBeenCalledWith({ username: 'owner', password: 'second-password', current_password: 'first-password' })
     expect(localStorage.getItem('token')).toBe('t2')
     expect(view.text()).toContain('configflow reset-password')
+    expect(view.text()).toContain('configflow reset-username')
   })
 
   it('关闭登录需要当前密码，关闭后退出会话', async () => {

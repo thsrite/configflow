@@ -17,6 +17,7 @@ const currentForDisable = ref('')
 const turningOff = ref(false)
 const disableError = ref('')
 const resetCommand = 'docker exec -it config-flow configflow reset-password'
+const renameCommand = 'docker exec -it config-flow configflow reset-username 新用户名'
 
 async function load() {
   failed.value = ''
@@ -84,7 +85,7 @@ onMounted(load)
           </div>
         </form>
       </div>
-      <p class="m-0 text-xs leading-relaxed text-muted-foreground">忘记密码：在运行面板的机器上执行 <code class="font-mono break-all">{{ resetCommand }}</code>，会生成新密码并显示出来。</p>
+      <p class="m-0 text-xs leading-relaxed text-muted-foreground">忘记密码：在运行面板的机器上执行 <code class="font-mono break-all">{{ resetCommand }}</code>，会生成新密码并显示出来；忘记或想改用户名：执行 <code class="font-mono break-all">{{ renameCommand }}</code>。</p>
     </div>
   </SectionCard>
 </template>

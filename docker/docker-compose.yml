@@ -28,7 +28,8 @@ services:
       # - CONFIGFLOW_BACKEND_PORT=15801
       # - SUB_STORE_BACKEND_API_PORT=15802
       # 登录账号：首次打开面板时在向导里设置，以后在「系统设置 → 登录与安全」修改；
-      # 忘记密码执行 docker exec -it config-flow configflow reset-password。
+      # 忘记密码执行 docker exec -it config-flow configflow reset-password，
+      # 改用户名执行 docker exec -it config-flow configflow reset-username 新用户名。
       # 也可以用下面两项统一管理账号（两项都填才生效，此时网页里不能修改账号）：
       # - ADMIN_USERNAME=admin
       # - ADMIN_PASSWORD=your-secure-password
