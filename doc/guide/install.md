@@ -311,7 +311,7 @@ npm run dev -- --host 127.0.0.1 --port 15800 --strictPort
 忘记密码时，在运行面板的机器上执行：
 
 ```bash
-docker exec -it config-flow configflow admin reset-password
+docker exec -it config-flow configflow reset-password
 ```
 
 命令会生成一个新密码并显示出来，几秒后生效。可加 `--username 新名字` 同时改用户名，加 `--password-stdin` 从标准输入读取自己的新密码，加 `--disable` 直接关闭登录。容器名不是 `config-flow` 时换成实际名称。

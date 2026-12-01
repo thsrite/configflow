@@ -16,7 +16,7 @@ const disabling = ref(false)
 const currentForDisable = ref('')
 const turningOff = ref(false)
 const disableError = ref('')
-const resetCommand = 'docker exec -it config-flow configflow admin reset-password'
+const resetCommand = 'docker exec -it config-flow configflow reset-password'
 
 async function load() {
   failed.value = ''

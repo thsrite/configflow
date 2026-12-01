@@ -19,10 +19,10 @@ import (
 	"configflow/internal/store"
 )
 
-const adminUsage = `用法：configflow admin reset-password [选项]
+const resetUsage = `用法：configflow reset-password [选项]
 
 重置面板登录账号，在运行面板的机器或容器里执行，例如：
-  docker exec -it config-flow configflow admin reset-password
+  docker exec -it config-flow configflow reset-password
 
 选项：
   --username 名称    同时改用户名（默认保留原用户名，没有账号时为 admin）
@@ -33,19 +33,20 @@ const adminUsage = `用法：configflow admin reset-password [选项]
 ADMIN_PASSWORD 管理时，请修改容器配置，这条命令不会生效。
 `
 
-// runAdmin runs "configflow admin ..." and returns the exit code.
-func runAdmin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "reset-password" {
-		fmt.Fprint(stderr, adminUsage)
-		return 2
-	}
+// runResetPassword runs "configflow reset-password [options]" (args are the
+// options) and returns the exit code.
+func runResetPassword(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("reset-password", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.Usage = func() { fmt.Fprint(stderr, adminUsage) }
+	flags.Usage = func() { fmt.Fprint(stderr, resetUsage) }
 	username := flags.String("username", "", "")
 	fromStdin := flags.Bool("password-stdin", false, "")
 	disable := flags.Bool("disable", false, "")
-	if err := flags.Parse(args[1:]); err != nil {
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprint(stderr, resetUsage)
 		return 2
 	}
 	if os.Getenv("ADMIN_USERNAME") != "" && os.Getenv("ADMIN_PASSWORD") != "" {

@@ -12,7 +12,7 @@ import (
 	"configflow/internal/store"
 )
 
-func adminDataDir(t *testing.T) string {
+func resetDataDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, store.Filename), nil, 0o600); err != nil {
@@ -38,10 +38,10 @@ func storedAccount(t *testing.T, dir string) authstore.Account {
 	return a
 }
 
-func TestAdminResetPassword(t *testing.T) {
-	dir := adminDataDir(t)
+func TestResetPassword(t *testing.T) {
+	dir := resetDataDir(t)
 	var out, errs bytes.Buffer
-	if code := runAdmin([]string{"reset-password", "--password-stdin", "--username", "owner"}, strings.NewReader("typed-password\n"), &out, &errs); code != 0 {
+	if code := runResetPassword([]string{"--password-stdin", "--username", "owner"}, strings.NewReader("typed-password\n"), &out, &errs); code != 0 {
 		t.Fatalf("code %d: %s", code, errs.String())
 	}
 	a := storedAccount(t, dir)
@@ -51,7 +51,7 @@ func TestAdminResetPassword(t *testing.T) {
 
 	// Without a password, one is generated and shown once; the name is kept.
 	out.Reset()
-	if code := runAdmin([]string{"reset-password"}, strings.NewReader(""), &out, &errs); code != 0 {
+	if code := runResetPassword([]string{}, strings.NewReader(""), &out, &errs); code != 0 {
 		t.Fatalf("code %d: %s", code, errs.String())
 	}
 	_, generated, _ := strings.Cut(out.String(), "新密码：")
@@ -61,24 +61,24 @@ func TestAdminResetPassword(t *testing.T) {
 		t.Fatalf("account %+v, generated %q", a, generated)
 	}
 
-	if code := runAdmin([]string{"reset-password", "--disable"}, nil, &out, &errs); code != 0 || storedAccount(t, dir).Set() {
+	if code := runResetPassword([]string{"--disable"}, nil, &out, &errs); code != 0 || storedAccount(t, dir).Set() {
 		t.Fatalf("disable failed: %d %s", code, errs.String())
 	}
 }
 
-func TestAdminResetPasswordRefusesEnvironmentLoginAndBadInput(t *testing.T) {
-	dir := adminDataDir(t)
+func TestResetPasswordRefusesEnvironmentLoginAndBadInput(t *testing.T) {
+	dir := resetDataDir(t)
 	var out, errs bytes.Buffer
-	if code := runAdmin([]string{"reset-password", "--password-stdin"}, strings.NewReader("short\n"), &out, &errs); code != 1 || storedAccount(t, dir).Set() {
+	if code := runResetPassword([]string{"--password-stdin"}, strings.NewReader("short\n"), &out, &errs); code != 1 || storedAccount(t, dir).Set() {
 		t.Fatalf("short password accepted: %d", code)
 	}
-	if code := runAdmin([]string{"oops"}, nil, &out, &errs); code != 2 {
+	if code := runResetPassword([]string{"oops"}, nil, &out, &errs); code != 2 {
 		t.Fatalf("unknown command code %d", code)
 	}
 	t.Setenv("ADMIN_USERNAME", "env-admin")
 	t.Setenv("ADMIN_PASSWORD", "env-password")
 	errs.Reset()
-	if code := runAdmin([]string{"reset-password"}, nil, &out, &errs); code != 1 || !strings.Contains(errs.String(), "环境变量") || storedAccount(t, dir).Set() {
+	if code := runResetPassword([]string{}, nil, &out, &errs); code != 1 || !strings.Contains(errs.String(), "环境变量") || storedAccount(t, dir).Set() {
 		t.Fatalf("environment login changed: %d %s", code, errs.String())
 	}
 }
