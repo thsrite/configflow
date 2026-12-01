@@ -197,21 +197,35 @@ func (s *Service) RunAutoTask(ctx context.Context, id, trigger string) (*AutoOut
 		_, err := store.SaveResult(ctx, "domain_discovery:"+id, taskstatus.Result{OK: ok, Skipped: skipped, Error: msg, StartedAt: started, DurationMs: float64(time.Since(clock).Milliseconds()), Trigger: trigger})
 		return err
 	}
+	// skip records a round that could not start. A scheduled round skipped for
+	// the reason already on record has nothing new to report, so the receipt
+	// (and the notification built from it) is left as it is.
+	skip := func(msg string) error {
+		if trigger == "schedule" {
+			if snapshot, err := store.Read(); err == nil {
+				last := snapshot.Entry("domain_discovery:" + id)
+				if last.LastStatus != nil && *last.LastStatus == "skipped" && last.LastError != nil && *last.LastError == msg {
+					return nil
+				}
+			}
+		}
+		return record(false, true, msg)
+	}
 	if proxyPath(c) == nil {
-		return nil, record(false, true, msgAutoPath)
+		return nil, skip(msgAutoPath)
 	}
 	as, err := s.profileAgents(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if len(capable(as, minProbeVersion)) == 0 {
-		return nil, record(false, true, msgAutoAgents)
+		return nil, skip(msgAutoAgents)
 	}
 	out, err := s.autoRound(ctx, id)
 	if err != nil {
 		var busy *Busy
 		if errors.As(err, &busy) {
-			return nil, record(false, true, msgAutoBusy)
+			return nil, skip(msgAutoBusy)
 		}
 		if recErr := record(false, false, err.Error()); recErr != nil {
 			logger.Exception("Record domain task failed", recErr)

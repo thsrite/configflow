@@ -55,8 +55,11 @@ func (s *Service) domainRows(ctx context.Context, statuses taskstatus.Snapshot) 
 			continue
 		}
 		e := statuses.Entry(key)
+		// A skipped round is recorded once per reason (see RunAutoTask), so its
+		// time does not tell when the next attempt is.
+		skipped := e.LastStatus != nil && *e.LastStatus == "skipped"
 		var due *time.Time
-		if e.LastRunAt != nil {
+		if e.LastRunAt != nil && !skipped {
 			if last, ok := taskstatus.ParseTimestamp(*e.LastRunAt); ok && p.autoProbe {
 				due = new(last.Add(600 * time.Second))
 			}
