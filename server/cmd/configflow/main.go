@@ -30,6 +30,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "admin" {
+		os.Exit(runAdmin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	frontend := flag.String("frontend", os.Getenv("CONFIGFLOW_FRONTEND_DIR"),
 		"frontend build directory served on the web port (empty: API only)")
 	check := flag.Bool("check", false,
@@ -65,10 +68,10 @@ func reportStartupError(err error) {
 	logx.Get("configflow").Error(err.Error())
 }
 
-// printNoAuthBanner is validate_required_env_vars().
+// printNoAuthBanner tells that login is off and how to turn it on.
 func printNoAuthBanner() {
 	line := strings.Repeat("=", 80)
-	fmt.Printf("\n%s\nINFO: Running WITHOUT authentication\n%s\n⚠️  Authentication is DISABLED. Anyone can access the application.\n\nTo enable authentication, set:\n  ADMIN_USERNAME=admin\n  ADMIN_PASSWORD=your-password\n  JWT_SECRET_KEY=your-secret-key\n%s\n\n",
+	fmt.Printf("\n%s\nINFO: Running WITHOUT authentication\n%s\n⚠️  Authentication is DISABLED. Anyone can access the application.\n\nTo enable it, set a login account in the first-run wizard or in\nSystem settings → Login, or set ADMIN_USERNAME and ADMIN_PASSWORD.\n%s\n\n",
 		line, line, line)
 }
 

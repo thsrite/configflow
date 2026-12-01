@@ -53,21 +53,16 @@ func TestO9FromEnvReplacesUnsafeSigningKeys(t *testing.T) {
 			if len(first.SecretKey) < 32 || first.SecretKey == test.value || first.SecretKey == second.SecretKey {
 				t.Error("unsafe key was reused")
 			}
-			for _, want := range []string{"WARNING", test.reason, "JWT_SECRET_KEY"} {
-				if !strings.Contains(output.String(), want) {
-					t.Errorf("missing %q in %s", want, output.String())
-				}
-			}
-			for _, secret := range []string{test.value, first.SecretKey, second.SecretKey} {
-				if secret != "" && strings.Contains(output.String(), secret) {
-					t.Error("warning disclosed key")
-				}
+			// The stored key replaces it at startup (UsePanelAccounts); only a
+			// key that cannot be stored is warned about, by TemporarySecretWarning.
+			if first.UnsafeSecretReason != test.reason || output.Len() != 0 {
+				t.Errorf("reason %q, output %q", first.UnsafeSecretReason, output.String())
 			}
 		})
 	}
 }
 
-func TestO9SigningKeyWarningOnlyWhenLoginEnabled(t *testing.T) {
+func TestO9TemporarySigningKeyWarningOnlyWhenLoginEnabled(t *testing.T) {
 	for _, credentials := range []struct {
 		name, username, password string
 		warning                  bool
@@ -94,9 +89,15 @@ func TestO9SigningKeyWarningOnlyWhenLoginEnabled(t *testing.T) {
 				if len(first.SecretKey) < 32 || first.SecretKey == key.value || first.SecretKey == second.SecretKey {
 					t.Fatal("unsafe key policy changed when logging was disabled")
 				}
+				first.TemporarySecretWarning()
 				if credentials.warning {
-					if !strings.Contains(output.String(), "WARNING") {
-						t.Fatal("enabled login must warn about a temporary signing key")
+					for _, want := range []string{"WARNING", first.UnsafeSecretReason, "JWT_SECRET_KEY"} {
+						if !strings.Contains(output.String(), want) {
+							t.Fatalf("missing %q in %s", want, output.String())
+						}
+					}
+					if strings.Contains(output.String(), first.SecretKey) {
+						t.Fatal("warning disclosed key")
 					}
 				} else if output.Len() != 0 {
 					t.Fatalf("disabled login emitted a misleading login warning: %s", output.String())

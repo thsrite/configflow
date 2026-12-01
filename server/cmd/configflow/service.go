@@ -104,13 +104,19 @@ func run(ctx context.Context, frontendDir string, signals <-chan os.Signal, opts
 	if err != nil {
 		return err
 	}
-	auth.Configure(auth.FromEnv())
-	if !auth.IsAuthEnabled() {
-		printNoAuthBanner()
-	}
+	authConfig := auth.FromEnv()
+	auth.Configure(authConfig)
 	repository, err := repo.OpenDefaultWithOptions(dataDir, server.RepoOptions())
 	if err != nil {
 		return err
+	}
+	accounts, err := usePanelAccounts(ctx, dataDir, authConfig)
+	if err != nil {
+		return err
+	}
+	defer accounts.Close()
+	if !auth.IsAuthEnabled() {
+		printNoAuthBanner()
 	}
 	work := context.WithoutCancel(ctx)
 	backend := newHTTPServer(nil)

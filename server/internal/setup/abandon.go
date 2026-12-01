@@ -102,6 +102,19 @@ func (s *Service) abandonPlan(ctx context.Context, record *Record) (abandonPlan,
 	}
 	return out, nil
 }
+
+// DismissSuggestion records that the wizard is no longer suggested, as
+// abandoning a session does.
+func (s *Service) DismissSuggestion(ctx context.Context) error {
+	return s.repository.UpdateSystem(ctx, func(commit context.Context, system *model.System) error {
+		if err := commit.Err(); err != nil {
+			return err
+		}
+		system.SystemConfig.SetupSuggestionDismissed = pointer(true)
+		return commit.Err()
+	})
+}
+
 func (s *Service) abandon(ctx context.Context, record *Record, out *abandonPlan) error {
 	if err := ctx.Err(); err != nil {
 		return err

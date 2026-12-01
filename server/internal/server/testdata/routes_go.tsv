@@ -5,6 +5,8 @@ GET,DELETE	/mcp/	mcp.unsupported_transport
 GET	/api/auth/status	auth.auth_status
 POST	/api/auth/login	auth.login
 GET	/api/auth/verify	auth.verify
+PUT	/api/auth/account	auth.account_save
+DELETE	/api/auth/account	auth.account_clear
 GET,PUT	/api/client-devices	client_devices.client_devices
 GET	/api/client-devices/discovery	client_devices.client_device_discovery
 POST	/api/client-devices/fixed-ip/preview	client_devices.preview_fixed_ip
@@ -248,6 +250,7 @@ POST	/api/settings/dependencies/sub-store/mode	settings.set_sub_store_mode
 GET,POST	/api/setup	settings.setup_sessions
 GET,PATCH	/api/setup/<session_id>	settings.setup_session
 POST	/api/setup/<session_id>/<operation>	settings.setup_action
+POST	/api/setup-suggestion/dismiss	settings.setup_dismiss
 GET	/api/logs/tail	logs.get_logs
 GET	/api/logs/info	logs.get_log_info
 POST	/api/logs/clear	logs.clear_logs
