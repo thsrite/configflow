@@ -72,9 +72,6 @@ services:
     environment:
       DATA_DIR: /data
       TZ: Asia/Shanghai
-      ADMIN_USERNAME: "your-admin-name"
-      ADMIN_PASSWORD: "replace-with-your-own-password"
-      JWT_SECRET_KEY: "replace-with-at-least-32-random-characters"
     stop_grace_period: 10s
     restart: unless-stopped
 ```
@@ -94,9 +91,6 @@ services:
       CONFIGFLOW_BACKEND_HOST: "127.0.0.1"
       CONFIGFLOW_BACKEND_PORT: "15801"
       SUB_STORE_BACKEND_API_PORT: "15802"
-      ADMIN_USERNAME: "your-admin-name"
-      ADMIN_PASSWORD: "replace-with-your-own-password"
-      JWT_SECRET_KEY: "replace-with-at-least-32-random-characters"
     stop_grace_period: 10s
     restart: unless-stopped
 ```
@@ -160,9 +154,6 @@ docker run -d \
   -v "$HOME/configflow/data:/data" \
   -e DATA_DIR=/data \
   -e TZ=Asia/Shanghai \
-  -e ADMIN_USERNAME='your-admin-name' \
-  -e ADMIN_PASSWORD='replace-with-your-own-password' \
-  -e JWT_SECRET_KEY='replace-with-at-least-32-random-characters' \
   thsrite/config-flow:3
 ```
 
@@ -180,9 +171,6 @@ docker run -d \
   -e CONFIGFLOW_BACKEND_HOST=127.0.0.1 \
   -e CONFIGFLOW_BACKEND_PORT=15801 \
   -e SUB_STORE_BACKEND_API_PORT=15802 \
-  -e ADMIN_USERNAME='your-admin-name' \
-  -e ADMIN_PASSWORD='replace-with-your-own-password' \
-  -e JWT_SECRET_KEY='replace-with-at-least-32-random-characters' \
   thsrite/config-flow:3
 ```
 
@@ -224,7 +212,7 @@ NAS 不同系统的按钮名称不完全相同，按功能找到对应入口即�
 | 端口映射 | 主机 TCP `5010` → 容器 TCP `80` | 不填写映射 |
 | 目录挂载 | NAS 的实际数据目录 → `/data`，可读写 | 同左 |
 | `DATA_DIR` / `TZ` | `/data` / `Asia/Shanghai` | `/data` / `Asia/Shanghai` |
-| 登录变量 | 自己的 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`JWT_SECRET_KEY` | 同左；已有安装沿用原值 |
+| 登录变量 | 不用填，首次打开面板时在向导里设置登录账号 | 同左；已有安装设置过的 `ADMIN_USERNAME` 等沿用原值 |
 | `CONFIGFLOW_WEB_PORT` | 通常不填，内部保持 `80` | `8088`，浏览器访问的端口 |
 | `CONFIGFLOW_BACKEND_HOST` | 通常不填 | `127.0.0.1`，后端只在主机内部接收连接 |
 | `CONFIGFLOW_BACKEND_PORT` | 通常不填，内部保持 `5001` | `15801`，避开 DSM 等已有服务 |
@@ -304,8 +292,8 @@ npm run dev -- --host 127.0.0.1 --port 15800 --strictPort
 | `SUB_STORE_BACKEND_API_PORT`（Host） | 本例 `15802`，未指定默认 `3001` | 内置 Sub-Store 的端口被占用时 | 启动、就绪检查和转换请求同步改端口；重建生效，Web 地址不变。 |
 | `volumes` | `./data:/data` | NAS 或迁移旧实例时，改成自己的实际数据目录 | 左边的文件保存在设备上，右边 `/data` 保持不变。更新时必须继续使用同一个目录。`DATA_DIR` 必须与右边一致（保持 `/data`）：旧 Python 镜像会忽略另设的 `DATA_DIR`，Go 镜像会按它读写。 |
 | `DATA_DIR` | `/data` | 按本例挂载时保持不变 | 告诉程序把数据存到容器的 `/data`；它应与挂载右侧一致。 |
-| `ADMIN_USERNAME`、`ADMIN_PASSWORD` | 仓库示例默认不启用；本例已填写，建议保留登录保护 | 首次安装时设置自己的账号和密码 | 两项都非空才启用登录。只设置一项不会启用。修改后需重新创建容器。 |
-| `JWT_SECRET_KEY` | 本例要求自行填写 | 首次安装设置足够长的随机字符串 | 用于保护登录会话。请填写至少 32 字节的随机密钥，例如用 `openssl rand -hex 32` 生成。未设置、照抄示例占位值或不足 32 字节时，服务使用本次启动的临时随机密钥；开启登录时会警告，且登录会话在重启后失效。密钥也用于固定 IP 操作的预览确认，详见下方说明。更新容器时保留正式密钥；更换后原登录会话失效。 |
+| `ADMIN_USERNAME`、`ADMIN_PASSWORD` | 不填 | 想用环境变量统一管理账号时 | 可选。一般在首次向导或「系统设置 → 登录与安全」设置账号即可。两项都非空时以环境变量为准，网页里不能修改账号；只设置一项不会生效。修改后需重新创建容器。 |
+| `JWT_SECRET_KEY` | 不填 | 想自己管理签名密钥时 | 可选。用于保护登录会话和固定 IP 操作的预览确认。不填、照抄示例或不足 32 字节时，面板第一次启动自动生成随机密钥并存在数据目录的数据库里，重启后登录不会失效。自己设置时至少 32 字节（例如 `openssl rand -hex 32`），更新容器时保留；更换后原登录会话失效。 |
 | `TZ` | `Asia/Shanghai` | 希望服务使用其他时区时 | 重新创建容器后生效。 |
 | `restart` | `unless-stopped` | 普通安装保留 | Docker 启动后会按此策略恢复容器；你主动停止的容器需自行启动。 |
 
@@ -313,13 +301,28 @@ npm run dev -- --host 127.0.0.1 --port 15800 --strictPort
 
 一般不需要另外设置 `LOG_LEVEL`（默认 `INFO`，控制日志详细程度）；`LOG_LEVEL=DEBUG` 会输出更详细的调试日志，不建议普通部署长期开启。Go 镜像不再使用旧 Python 版的 `CONFIGFLOW_HTTP_THREADS` 和 `CONFIGFLOW_MEMORY_TUNING` 等调优变量，默认按容器内存上限自动调节内存（可通过 `GOMEMLIMIT` 或 `CONFIGFLOW_MEMORY_LIMIT_RATIO` 覆盖）。镜像默认时区为 `Asia/Shanghai` 并已内置系统 CA 证书（`ca-certificates`、`tzdata`）；如需信任私有或自签 CA 证书，请挂载证书并设置 Go 原生环境变量 `SSL_CERT_FILE`（单个 PEM 文件）或 `SSL_CERT_DIR`（证书目录），旧 Python 版的 `REQUESTS_CA_BUNDLE` 不再生效。修改环境变量后需重新创建容器。
 
+<a id="login-account"></a>
+### 登录账号与找回密码
+
+全新安装第一次打开面板会进入首次向导，第一步设置登录账号（必填），之后打开面板需要登录。以后在「系统设置 → 登录与安全」修改用户名、密码或关闭登录，修改前需输入当前密码；修改后其他已登录的浏览器需要重新登录。同一来源 15 分钟内连续输错 5 次密码，会暂停登录 1 分钟。
+
+账号只保存密码的哈希，放在数据目录的数据库里单独一张表中：备份整个数据目录会一起保住；「导出配置」、WebDAV 备份和「导入配置」不包含、也不会覆盖它，迁移到新面板后重新设置即可。
+
+忘记密码时，在运行面板的机器上执行：
+
+```bash
+docker exec -it config-flow configflow admin reset-password
+```
+
+命令会生成一个新密码并显示出来，几秒后生效。可加 `--username 新名字` 同时改用户名，加 `--password-stdin` 从标准输入读取自己的新密码，加 `--disable` 直接关闭登录。容器名不是 `config-flow` 时换成实际名称。
+
+在容器配置里设置了 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 的安装，仍以环境变量为准：网页只显示说明，重置命令也不生效，需要修改容器配置后重建容器。想改为在网页管理，删除这两项并重建容器，再到「系统设置 → 登录与安全」设置账号。
+
 ### JWT 密钥与固定 IP 预览确认
 
-`JWT_SECRET_KEY` 同时用于网页登录会话和「来源设备」固定 IP 操作的预览确认令牌。预览令牌只在确认新增或删除 DHCP 静态绑定时使用，有效期为 10 分钟；它不是客户端持续联网所需的凭据。
+登录会话和「来源设备」固定 IP 操作的预览确认令牌都用同一把签名密钥。没有设置 `JWT_SECRET_KEY`（或照抄示例、不足 32 字节）时，面板使用第一次启动时自动生成、保存在数据库里的密钥，重启和更新容器不会让登录或预览失效。预览令牌只在确认新增或删除 DHCP 静态绑定时使用，有效期为 10 分钟；它不是客户端持续联网所需的凭据。
 
-升级后，如果仍使用短于 32 字节的密钥或示例占位值，服务会改用临时随机密钥，升级时及此后每次重启都会使之前的预览令牌失效；未设置密钥时也有相同的重启影响。尚未确认的固定/取消固定操作提交时会提示“固定 IP 预览无效或已过期，请重新预览确认。”，该操作不会写入路由器。已生效的 DHCP 静态绑定和已保存设备记录保留，客户端正常联网不受影响。
-
-即使不启用网页登录，也建议使用 `openssl rand -hex 32` 生成正式密钥，设置为 `JWT_SECRET_KEY` 并在更新、重建容器时保留。首次换成正式密钥同样会使旧令牌失效：重启完成后，如启用了登录则重新登录，在「来源设备」重新载入设备，再发起所需的固定 IP 或删除固定 IP 操作，重新预览并确认即可。不要重用重启前尚未确认的预览。
+自己设置 `JWT_SECRET_KEY` 时优先使用它。从自动密钥换成自己的密钥，或更换密钥，会使已登录的会话和尚未确认的预览失效：重新登录，在「来源设备」重新载入设备，再重新预览并确认即可。已生效的 DHCP 静态绑定和已保存设备记录不受影响。
 
 ### Go 服务的请求安全边界
 

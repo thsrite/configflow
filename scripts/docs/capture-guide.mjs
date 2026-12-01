@@ -167,7 +167,21 @@ try {
 
   const capture = (name, scene, locator, extra) => captureOn(page, name, scene, locator, extra)
 
-  await page.goto(`${base}/setup`)
+  // A fresh panel opens the first-run wizard, which asks for the login account
+  // first; the session it returns is reused below for API calls and new pages.
+  await page.goto(`${base}/`)
+  await page.locator('[data-setup-account]').waitFor()
+  await capture('first-run-account', '首次向导：先设置登录账号（必填）', page.locator('main .max-w-xl'))
+  await page.locator('#setup-account-username').fill('demo-admin')
+  await page.locator('#setup-account-password').fill('demo-password-only')
+  await page.locator('#setup-account-confirmation').fill('demo-password-only')
+  await page.getByRole('button', { name: '保存并继续', exact: true }).click()
+  const token = await page.evaluate(async () => {
+    for (let i = 0; i < 50 && !localStorage.getItem('token'); i++) await new Promise(r => setTimeout(r, 100))
+    return localStorage.getItem('token')
+  })
+  if (!token) throw new Error('login account was not set')
+  const authorized = { Authorization: `Bearer ${token}` }
   await page.locator('#setup-name').waitFor()
   await capture('panel-header-docs', '管理面板顶栏：右侧查看文档入口', page.locator('header').first())
   await capture('first-run-router', '首次向导：默认 Mihomo + OxiDNS 分流', page.locator('main .max-w-5xl'))
@@ -178,6 +192,8 @@ try {
   await page.locator('#server-domain').waitFor()
   const serviceCard = page.locator('section').filter({ has: page.locator('#server-domain') })
   await capture('panel-service-settings', '系统设置：演示服务域名（RFC 5737 地址）；独立开发服务不支持容器监听端口设置', serviceCard)
+  await page.locator('[data-login-security] #settings-account-current').waitFor()
+  await capture('settings-login-security', '系统设置：登录与安全（已开启登录）', page.locator('[data-login-security]'))
 
   await page.goto(`${base}/agents`)
   await page.getByRole('button', { name: '生成安装脚本', exact: true }).first().click()
@@ -229,7 +245,7 @@ try {
   // to trigger the restore banner and per-card "待重新发布" markers.
   const needRestored = !only.size || only.has('agents-backup-restored-desktop-light') || only.has('agents-backup-restored-mobile-dark')
   if (needRestored) {
-    const exportedRes = await fetch(`http://127.0.0.1:${apiPort}/api/config/export`)
+    const exportedRes = await fetch(`http://127.0.0.1:${apiPort}/api/config/export`, { headers: authorized })
     if (!exportedRes.ok) throw new Error(`config/export: ${exportedRes.status} ${await exportedRes.text()}`)
     const exported = await exportedRes.json()
     const profileIds = Object.keys(exported.profiles || {})
@@ -261,7 +277,7 @@ try {
     ]
     const importedRes = await fetch(`http://127.0.0.1:${apiPort}/api/config/import`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authorized },
       body: JSON.stringify(exported),
     })
     const importedText = await importedRes.text()
@@ -278,7 +294,11 @@ try {
 
     const mobilePage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
     mobilePage.on('pageerror', error => browserErrors.push(error.message))
-    await mobilePage.addInitScript(() => { localStorage.setItem('configflow-theme', 'dark') })
+    await mobilePage.addInitScript(([session]) => {
+      localStorage.setItem('configflow-theme', 'dark')
+      localStorage.setItem('token', session)
+      localStorage.setItem('username', 'demo-admin')
+    }, [token])
     try {
       await mobilePage.goto(`${base}/agents`)
       await mobilePage.locator('[data-state-restored]').waitFor()

@@ -60,18 +60,18 @@ onMounted(load)
   <SectionCard title="登录与安全" :icon="LockKeyhole" class="min-w-0" data-login-security>
     <p v-if="failed" role="alert" class="m-0 text-sm text-destructive-accent">{{ failed }}</p>
     <p v-else-if="!source" role="status" class="m-0 flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle class="size-4 animate-spin" />正在读取…</p>
-    <div v-else-if="source === 'env'" class="space-y-2 text-sm leading-relaxed">
+    <div v-else-if="source === 'env'" class="grid gap-2 text-sm leading-relaxed">
       <p class="m-0">已开启登录。账号由环境变量 <code class="font-mono text-xs">ADMIN_USERNAME</code>、<code class="font-mono text-xs">ADMIN_PASSWORD</code> 管理，这里不能修改。</p>
       <p class="m-0 text-xs text-muted-foreground">要改用这里管理：从容器配置中删除这两项并重建容器，再回到这里设置账号。</p>
     </div>
-    <div v-else-if="source === 'none'" class="space-y-4">
+    <div v-else-if="source === 'none'" class="grid gap-4">
       <p role="status" class="m-0 rounded-lg border border-warning-accent/30 bg-warning-soft px-3 py-2 text-sm text-warning-accent">当前未开启登录：能打开面板的人都可以直接使用。</p>
       <AccountForm mode="create" id-prefix="settings-account" submit-label="开启登录" @saved="saved" />
     </div>
-    <div v-else class="space-y-5">
+    <div v-else class="grid gap-5">
       <p class="m-0 text-sm">已开启登录，用户名 <span class="font-mono">{{ username || '（已设置）' }}</span>。修改后，其他已登录的浏览器需要重新登录。</p>
       <AccountForm mode="change" id-prefix="settings-account" :username="username" submit-label="保存修改" @saved="saved" />
-      <div class="space-y-3 border-t border-border pt-4">
+      <div class="grid gap-3 border-t border-border pt-4">
         <Button v-if="!disabling" variant="outline" class="min-h-11" @click="disabling = true">关闭登录</Button>
         <form v-else class="grid max-w-md gap-3" @submit.prevent="turnOff">
           <FormField label="输入当前密码以关闭登录" html-for="settings-account-disable" hint="关闭后，能打开面板的人都可以直接使用。" persistent-hint>
