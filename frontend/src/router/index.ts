@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, isNavigationFailure, NavigationFailureType, type RouteLocationNormalized } from 'vue-router'
 import api from '@/api'
+import { setupApi } from '@/api/setup'
 import { checkNavigationAuth, invalidateAuthSession } from '@/authSession'
 import { notify } from '@/lib/feedback'
 import { clearRecoveryParameter, recoverPage, type RecoveryResult } from '@/lib/pageRecovery'
@@ -154,6 +155,16 @@ const startNavigation = (to: RouteLocationNormalized) => {
   pendingNavigation = navigation
 }
 
+let firstNavigation = true
+async function setupSuggested() {
+  try {
+    const { data } = await setupApi.index()
+    return data.suggested && !data.sessions.some(item => !item.completed && !item.abandoned)
+  } catch {
+    return false
+  }
+}
+
 // 路由守卫
 router.beforeEach(async (to) => {
   startNavigation(to)
@@ -169,6 +180,13 @@ router.beforeEach(async (to) => {
     if (error.response?.status === 401) return '/login'
     // 临时网络或服务端故障不等于登录失效。后续业务 API 仍由服务端鉴权。
     console.error('Failed to check authentication:', error)
+  }
+
+  // 全新安装第一次打开首页时直接进入首次向导；之后在面板里点「数据统计」、
+  // 或直接打开其他页面都不再跳转。向导里可以「跳过，手动配置」。
+  if (firstNavigation) {
+    firstNavigation = false
+    if (to.path === '/dashboard' && await setupSuggested()) return '/setup'
   }
 
   if (to.meta.requiresSubscriptionAggregation) {

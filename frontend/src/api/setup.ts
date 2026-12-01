@@ -51,6 +51,8 @@ export interface SetupIndex {
 const path = (id: string) => `/setup/${encodeURIComponent(id)}`
 export const setupApi = {
   index: () => api.get<SetupIndex>('/setup'),
+  /** The user configures by hand: stop suggesting the wizard. */
+  dismissSuggestion: () => api.post<{ success: boolean }>('/setup-suggestion/dismiss', {}),
   create: (data: { id: string; name: string; goal: SetupGoal }) => api.post<SetupSession>('/setup', data),
   get: (id: string) => api.get<SetupSession>(path(id)),
   progress: (id: string, data: { step?: number; router_id?: string; router_mode?: 'manual' | 'managed' }) => api.patch<SetupSession>(path(id), data),
