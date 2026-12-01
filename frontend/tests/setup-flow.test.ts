@@ -160,14 +160,14 @@ describe('首次使用分流向导', () => {
     expect(setupApi.finish).not.toHaveBeenCalled()
   })
 
-  it('新配置空间必须自己设置控制面板密码，拒绝默认 123456，提交后不再保留在页面', async () => {
+  it('新配置空间必须自己设置 Mihomo 控制面板密码，拒绝默认 123456，提交后不再保留在页面', async () => {
     vi.mocked(setupApi.get).mockResolvedValue({ data: record({ step: 2, max_step: 2, node_ids: ['node'], controller_secret_saved: false }) } as never)
     vi.mocked(setupApi.prepare).mockResolvedValue({ data: record({ step: 2, max_step: 3, prepared: true, controller_secret_saved: true, controller_address: '0.0.0.0:9090' }) } as never)
     await open('/setup?session=' + 'a'.repeat(32))
     const submit = () => wrapper!.findAll('button').find(button => button.text() === '生成配置并继续')!
     const input = wrapper!.get('#setup-controller-secret')
-    expect(wrapper!.text()).toContain('控制面板密码（必填）')
-    expect(wrapper!.text()).toContain('控制面板监听 0.0.0.0:9090，局域网内的设备都能打开，靠这个密码保护')
+    expect(wrapper!.text()).toContain('Mihomo 控制面板密码（必填）')
+    expect(wrapper!.text()).toContain('Mihomo 控制面板（external-controller）监听 0.0.0.0:9090，局域网内的设备都能打开，靠这个密码保护；不是 ConfigFlow 的登录密码')
     expect(input.attributes('type')).toBe('password')
     expect(submit().attributes('disabled')).toBeDefined()
     await input.setValue('123456')
@@ -176,7 +176,7 @@ describe('首次使用分流向导', () => {
     await input.setValue('short')
     expect(wrapper!.get('#setup-controller-secret-warning').text()).toContain('8–64')
     await input.setValue('my-panel-pass')
-    await wrapper!.get('[aria-label="显示控制面板密码"]').trigger('click')
+    await wrapper!.get('[aria-label="显示 Mihomo 控制面板密码"]').trigger('click')
     expect(wrapper!.get('#setup-controller-secret').attributes('type')).toBe('text')
     expect(submit().attributes('disabled')).toBeUndefined()
     await click('生成配置并继续')

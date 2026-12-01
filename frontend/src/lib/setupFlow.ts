@@ -17,9 +17,9 @@ export function setupLocalDnsWarning(value: string, goal: SetupGoal): string {
 }
 /** Same rules as controller_secret_error in backend/common/setup_flow.py. */
 export function setupControllerSecretWarning(value: string, required: boolean): string {
-  if (!value) return required ? '请设置控制面板密码。' : ''
+  if (!value) return required ? '请设置 Mihomo 控制面板密码。' : ''
   if (value === '123456') return '不能使用初始模板的默认密码 123456，请自己设置一个。'
-  if (value.length < 8 || value.length > 64 || !/^[!-~]+$/.test(value)) return '控制面板密码需为 8–64 个字母、数字或符号，不含空格。'
+  if (value.length < 8 || value.length > 64 || !/^[!-~]+$/.test(value)) return 'Mihomo 控制面板密码需为 8–64 个字母、数字或符号，不含空格。'
   return ''
 }
 export const SETUP_GOALS: { id: SetupGoal; title: string; detail: string; help: string }[] = [
