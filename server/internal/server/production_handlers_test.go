@@ -190,8 +190,9 @@ var timestamp = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(\+00:
 // TestProductionAuthGateMatchesGo enables panel login and serves every route
 // of the production assembly without credentials: the routes that do not
 // answer 401 (public endpoints and paths, and handlers with their own token
-// checks) match the branch-go list, updated for download routes that now
-// hide missing profiles behind the same 401 as an invalid credential.
+// checks) are exactly those of branch go before O17 W10
+// (testdata/auth_open_go.txt, dumped from 98a05aebd with an uncommitted
+// probe running unauthenticatedSweep).
 func TestProductionAuthGateMatchesGo(t *testing.T) {
 	app := newProductionApp(t)
 	app.Runtime.RunStartup(context.Background())

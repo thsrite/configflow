@@ -220,10 +220,13 @@ func TestProfileTokenDownloads(t *testing.T) {
 				if got.Code != want {
 					t.Fatalf("credential %s: status %d, want %d; %.420s", credential.name, got.Code, want, got.Body.String())
 				}
-				if want == 401 && (got.Header().Get("X-ConfigFlow-Profile") != "" || !bytes.Equal(got.Body.Bytes(), invalid.Body.Bytes())) {
+				if want == 401 && !bytes.Equal(got.Body.Bytes(), invalid.Body.Bytes()) {
 					t.Fatal("denial body differs from invalid credential")
 				}
 				if token == p1 || token == p2 {
+					if want == 401 && got.Header().Get("X-ConfigFlow-Profile") != "" {
+						t.Fatal("scoped denial disclosed the profile")
+					}
 					if strings.Contains(got.Body.String(), "token="+profileMainToken) {
 						t.Fatal("scoped response contains a main-token link")
 					}
@@ -231,11 +234,46 @@ func TestProfileTokenDownloads(t *testing.T) {
 			}
 		})
 	}
-	for _, path := range []string{"/api/config/missing/surge", "/api/profiles/missing/linux-gateway/source/selected", "/api/profiles/default/subscriptions/missing/proxies", "/api/profiles/default/aggregations/missing/provider"} {
+	// The 404 body is the exact production response from 6b8fa9f9b.
+	const notFound = `{"message":"Profile not found: missing","success":false}`
+	const denied = `{"message":"Invalid or missing authentication","success":false}`
+	for _, tc := range []struct {
+		name, token, bearer string
+		internal            bool
+		status              int
+		body                string
+	}{
+		{"anonymous", "", "", false, 404, notFound},
+		{"invalid", "synthetic-invalid", "", false, 404, notFound},
+		{"main", profileMainToken, "", false, 404, notFound},
+		{"login", "", jwt, false, 404, notFound},
+		{"internal", "", "", true, 404, notFound},
+		{"rule proxy", settings.RuleProxyToken, "", false, 404, notFound},
+		{"rotated", rotated, "", false, 404, notFound},
+		{"cleared", cleared, "", false, 404, notFound},
+		{"P1", p1, "", false, 401, denied},
+		{"P2", p2, "", false, 401, denied},
+	} {
+		t.Run("missing profile/"+tc.name, func(t *testing.T) {
+			for _, path := range []string{
+				"/api/config/missing/surge", "/api/profiles/missing/linux-gateway/source/selected",
+				"/api/profiles/missing/subscriptions/s1/proxies", "/api/profiles/missing/aggregations/a1/provider",
+			} {
+				got := request("GET", path, tc.token, tc.bearer, tc.internal)
+				if got.Code != tc.status || got.Body.String() != tc.body || got.Header().Get("X-ConfigFlow-Profile") != "" {
+					t.Errorf("%s: got %d %q (profile %q), want %d %q without a profile header", path, got.Code, got.Body.String(), got.Header().Get("X-ConfigFlow-Profile"), tc.status, tc.body)
+				}
+			}
+		})
+	}
+	for _, path := range []string{"/api/profiles/default/subscriptions/missing/proxies", "/api/profiles/default/aggregations/missing/provider"} {
 		got := request("GET", path, p1, "", false)
 		invalid := request("GET", path, "synthetic-invalid", "", false)
 		if got.Code != 401 || invalid.Code != 401 || got.Body.String() != invalid.Body.String() {
 			t.Errorf("missing resource: %s: %d / %d", path, got.Code, invalid.Code)
+		}
+		if invalid.Header().Get("X-ConfigFlow-Profile") != "default" || got.Header().Get("X-ConfigFlow-Profile") != "" {
+			t.Errorf("missing resource: %s: invalid and scoped credentials received unexpected profile headers", path)
 		}
 		if got := request("GET", path, profileMainToken, "", false); got.Code != 404 {
 			t.Errorf("main token: %s: %d", path, got.Code)

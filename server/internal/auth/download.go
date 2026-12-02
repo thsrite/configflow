@@ -38,8 +38,10 @@ type Download struct {
 
 var errDownloadDenied = errors.New("download not authorized")
 
-func denyDownload(c *httpx.Ctx) *httpx.Response {
-	c.ProfileID = "" // Do not expose profile existence in X-ConfigFlow-Profile.
+func denyDownload(c *httpx.Ctx, scoped bool) *httpx.Response {
+	if scoped {
+		c.ProfileID = "" // Do not expose profile existence in X-ConfigFlow-Profile.
+	}
 	return httpx.Message(401, false, invalidOrMissingMsg)
 }
 
@@ -74,7 +76,8 @@ func RegisterDownload(router *httpx.Router, path, endpoint string, r *repo.Repos
 				}
 				return nil, nil
 			}
-			if result.profileID == "" || result.profileID != c.ProfileID {
+			profileURL = result.profileID != ""
+			if !profileURL || result.profileID != c.ProfileID {
 				return nil, errDownloadDenied
 			}
 			switch kind {
@@ -91,7 +94,7 @@ func RegisterDownload(router *httpx.Router, path, endpoint string, r *repo.Repos
 			return nil, errDownloadDenied
 		})
 		if errors.Is(err, errDownloadDenied) {
-			return denyDownload(c), nil
+			return denyDownload(c, profileURL), nil
 		}
 		if err != nil {
 			return nil, err
@@ -99,7 +102,7 @@ func RegisterDownload(router *httpx.Router, path, endpoint string, r *repo.Repos
 		if scopedToken != "" {
 			if kind == SubscriptionProvider && !convert.ReferencesProvider(c.Context(), cfg, "subscription", c.Param("sub_id")) ||
 				kind == AggregationProvider && !convert.ReferencesProvider(c.Context(), cfg, "aggregation", c.Param("agg_id")) {
-				return denyDownload(c), nil
+				return denyDownload(c, true), nil
 			}
 			cfg.SystemConfig.ConfigToken = scopedToken
 			c.SetContext(context.WithValue(c.Context(), profileDownloadKey{}, true))
@@ -109,22 +112,20 @@ func RegisterDownload(router *httpx.Router, path, endpoint string, r *repo.Repos
 			if scopedToken != "" {
 				replaceEmbeddedTokens(response, scopedToken, otherTokens)
 			}
-			if profileURL || scopedToken != "" {
+			if profileURL {
 				response.NoStore()
 			}
 		}
 		return response, err
 	})
 	route.OnProfileError = func(c *httpx.Ctx, cause error) (*httpx.Response, error) {
-		if !errors.Is(cause, repo.ErrNotFound) && !errors.Is(cause, repo.ErrValidation) {
+		token, _ := c.Arg("token")
+		if token == "" || (!errors.Is(cause, repo.ErrNotFound) && !errors.Is(cause, repo.ErrValidation)) {
 			return nil, cause
 		}
 		result, err := ValidateSystemTokenOrJWT(c, r, nil)
-		if err != nil {
-			return nil, err
-		}
-		if !result.Valid {
-			return denyDownload(c), nil
+		if err == nil && result.profileID != "" {
+			return denyDownload(c, true), nil
 		}
 		return nil, cause
 	}
