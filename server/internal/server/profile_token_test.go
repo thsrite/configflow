@@ -224,8 +224,8 @@ func TestProfileTokenDownloads(t *testing.T) {
 					t.Fatal("denial body differs from invalid credential")
 				}
 				if token == p1 || token == p2 {
-					if strings.Contains(got.Body.String(), profileMainToken) {
-						t.Fatal("scoped response contains main token")
+					if strings.Contains(got.Body.String(), "token="+profileMainToken) {
+						t.Fatal("scoped response contains a main-token link")
 					}
 				}
 			}
@@ -275,7 +275,7 @@ func TestProfileTokenDownloads(t *testing.T) {
 				if got.Body.String() != main.Body.String() {
 					t.Errorf("%s unrestricted output changed", engine)
 				}
-			} else if strings.Contains(main.Body.String(), profileMainToken) && !strings.Contains(got.Body.String(), p1) {
+			} else if strings.Contains(main.Body.String(), "token="+profileMainToken) && !strings.Contains(got.Body.String(), "token="+p1) {
 				t.Errorf("%s lost scoped links", engine)
 			}
 		}
@@ -285,8 +285,8 @@ func TestProfileTokenDownloads(t *testing.T) {
 			path := "/api/profiles/default/" + part + "?format=" + format
 			for _, token := range []string{p1, profileMainToken, p1, profileMainToken} {
 				got := request("GET", path, token, "", false)
-				if got.Code != 200 || !strings.Contains(got.Body.String(), "node-") || !strings.Contains(got.Body.String(), token) ||
-					(token == p1 && strings.Contains(got.Body.String(), profileMainToken)) {
+				if got.Code != 200 || !strings.Contains(got.Body.String(), "node-") || !strings.Contains(got.Body.String(), "-"+profileMainToken) ||
+					(token == p1 && strings.Contains(got.Body.String(), "token="+profileMainToken)) {
 					t.Errorf("%s: %d %.300s", path, got.Code, got.Body.String())
 				}
 			}
@@ -350,5 +350,49 @@ func TestProfileTokenDownloads(t *testing.T) {
 		if bytes.Contains(logs, []byte(token)) || bytes.Contains(accessLog.Bytes(), []byte(token)) {
 			t.Fatal("request log contains access token")
 		}
+	}
+}
+
+func TestProfileTokenMihomoTemplateQueries(t *testing.T) {
+	app := newProductionApp(t)
+	mihomoenv.OverrideForTest(t, app.Repo, app.SubStore, app.Provider)
+	const scoped = "synthetic-profile-token"
+	err := app.Repo.Update(t.Context(), func(_ context.Context, d *model.Document) error {
+		d.System.SystemConfig.ConfigToken = "123456"
+		d.System.SystemConfig.ProfileTokens.Set("default", scoped)
+		var nodes []model.Node
+		if err := json.Unmarshal([]byte(`[
+			{"id":"pw","name":"pw","type":"trojan","server":"192.0.2.1","port":443,"params":{"password":"synthetic-123456-password"}},
+			{"id":"uid","name":"uid","type":"vmess","server":"192.0.2.2","port":443,"params":{"uuid":"12345678-1234-4123-8123-123456789012","cipher":"auto","alterId":0}}
+		]`), &nodes); err != nil {
+			return err
+		}
+		d.Shared.Nodes = append(d.Shared.Nodes, nodes...)
+		p := d.Profiles[0]
+		p.ProxyGroups = append(p.ProxyGroups, model.ProxyGroup{ID: "manual", Name: "Manual", Type: "select", ManualNodes: new([]string{"pw", "uid"})})
+		p.Mihomo.CustomConfig = `external-ui-url: https://example.com/ui?token=123456
+geox-url:
+  geoip: https://example.com/ip?format=data&token=123456
+  geosite: https://example.com/domain?token=1234567
+`
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, token string }{{"main", "123456"}, {"profile", scoped}} {
+		t.Run(tc.name, func(t *testing.T) {
+			reply := httptest.NewRecorder()
+			app.HTTP.ServeHTTP(reply, httptest.NewRequest("GET", "/api/config/default/mihomo?token="+tc.token, nil))
+			if reply.Code != 200 {
+				t.Fatalf("download: %d %s", reply.Code, reply.Body.String())
+			}
+			for _, field := range []string{"synthetic-123456-password", "12345678-1234-4123-8123-123456789012",
+				"https://example.com/ui?token=" + tc.token, "https://example.com/ip?format=data&token=" + tc.token, "https://example.com/domain?token=1234567"} {
+				if !strings.Contains(reply.Body.String(), field) {
+					t.Errorf("generated configuration missing %q", field)
+				}
+			}
+		})
 	}
 }

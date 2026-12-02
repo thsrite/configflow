@@ -1,10 +1,14 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/url"
+	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"configflow/internal/convert"
 	"configflow/internal/httpx"
@@ -126,24 +130,60 @@ func RegisterDownload(router *httpx.Router, path, endpoint string, r *repo.Repos
 	}
 }
 
-// Custom templates and source nodes can already contain links copied from
-// the panel. Replace those credentials too, without editing the stored input.
+var queryTokenParam = regexp.MustCompile(`[?&]token=`)
+
+// Custom templates and provider content can contain previously copied links.
 func replaceEmbeddedTokens(response *httpx.Response, scoped string, others []string) {
-	pairs := []string{scoped, scoped}
-	for _, token := range others {
-		if token != "" {
-			pairs = append(pairs, weburl.Quote(token), scoped, url.QueryEscape(token), scoped, token, scoped)
-		}
-	}
-	if len(pairs) == 2 {
+	body := response.Body()
+	params := queryTokenParam.FindAllIndex(body, -1)
+	if len(params) == 0 {
 		return
 	}
-	replacer := strings.NewReplacer(pairs...)
-	body := string(response.Body())
-	if replaced := replacer.Replace(body); replaced != body {
-		response.SetBody([]byte(replaced))
+	// Generated credentials share a length. Look up complete values without
+	// trying every profile's token at each link.
+	values := make(map[int]map[string]bool)
+	for _, token := range others {
+		if token == "" || token == scoped {
+			continue
+		}
+		for _, form := range []string{token, url.QueryEscape(token), weburl.Quote(token)} {
+			if values[len(form)] == nil {
+				values[len(form)] = make(map[string]bool)
+			}
+			values[len(form)][form] = true
+		}
 	}
-	if disposition := response.Header().Get("Content-Disposition"); disposition != "" {
-		response.WithHeader("Content-Disposition", replacer.Replace(disposition))
+	var replaced bytes.Buffer
+	last := 0
+	for _, param := range params {
+		if param[0] < last {
+			continue // Part of a raw value already replaced.
+		}
+		start := param[1]
+		if size := queryTokenSize(body[start:], values); size > 0 {
+			replaced.Write(body[last:start])
+			replaced.WriteString(scoped)
+			last = start + size
+		}
 	}
+	if last > 0 {
+		replaced.Write(body[last:])
+		response.SetBody(replaced.Bytes())
+	}
+}
+
+// A raw credential may itself contain a delimiter. Prefer the longest
+// complete match, leaving suffixes of longer, unrelated values intact.
+func queryTokenSize(value []byte, forms map[int]map[string]bool) int {
+	longest := 0
+	for size, tokens := range forms {
+		if size <= longest || size > len(value) || !tokens[string(value[:size])] {
+			continue
+		}
+		next, _ := utf8.DecodeRune(value[size:])
+		if size == len(value) || strings.ContainsRune(`&#"',]}<>`, next) || unicode.IsSpace(next) {
+			longest = size
+		}
+	}
+	return longest
 }
