@@ -278,6 +278,8 @@ func (r *Repository) DeleteProfile(ctx context.Context, profileID, newDefaultID 
 			if isDefault {
 				id := newDefaultID
 				document.System.SystemConfig.DefaultProfileID = &id
+			}
+			if document.System.SystemConfig.ProfileTokens.Delete(profileID) || isDefault {
 				document.System.Revision++
 			}
 			return nil

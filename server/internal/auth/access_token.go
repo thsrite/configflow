@@ -1,4 +1,4 @@
-package settings
+package auth
 
 import (
 	"crypto/rand"
@@ -7,6 +7,9 @@ import (
 )
 
 const tokenAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+// NewAccessToken generates a configuration download credential.
+func NewAccessToken() (string, error) { return randomToken(32) }
 
 // randomToken returns length letters and digits, each drawn uniformly from
 // the system CSPRNG.

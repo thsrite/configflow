@@ -32,6 +32,7 @@ func exportApp(t *testing.T) *httpxtest.Server {
 func TestFullAndShareableBackupHTTP(t *testing.T) {
 	s := exportApp(t)
 	err := s.Repo.UpdateSystem(s.Context(), func(_ context.Context, system *model.System) error {
+		system.SystemConfig.ProfileTokens.Set("default", "synthetic-profile-token")
 		if err := system.SystemConfig.SetJSON("config_token", json.RawMessage(`"synthetic-config-token"`)); err != nil {
 			return err
 		}
@@ -42,7 +43,7 @@ func TestFullAndShareableBackupHTTP(t *testing.T) {
 	}
 	full := s.Get("/api/config/export")
 	full.WantStatus(200)
-	if !bytes.Contains(full.Body, []byte("synthetic-rule-token")) || !bytes.Contains(full.Body, []byte("synthetic-config-token")) {
+	if !full.Contains("synthetic-profile-token") || !bytes.Contains(full.Body, []byte("synthetic-rule-token")) || !bytes.Contains(full.Body, []byte("synthetic-config-token")) {
 		t.Fatal("restorable backup lost credentials")
 	}
 	if full.Header.Get("Content-Disposition") != "attachment; filename=config.json" {
@@ -58,10 +59,17 @@ func TestFullAndShareableBackupHTTP(t *testing.T) {
 	if !bytes.Contains(share.Body, []byte("[REDACTED]")) {
 		t.Fatal("desensitize bypassed external payload policy")
 	}
-	if bytes.Contains(share.Body, []byte("synthetic-rule-token")) || bytes.Contains(share.Body, []byte("synthetic-config-token")) {
+	if share.Contains("profile_tokens") || share.Contains("synthetic-profile-token") || bytes.Contains(share.Body, []byte("synthetic-rule-token")) || bytes.Contains(share.Body, []byte("synthetic-config-token")) {
 		t.Fatal("shareable backup leaked credentials")
 	}
 	s.Post("/api/config/import", httpxtest.Body(full.Body, "application/json")).WantStatus(200)
+	settings, err := s.Repo.SystemConfig(s.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token, _ := settings.ProfileTokens.Get("default"); token != "synthetic-profile-token" {
+		t.Fatal("profile credential lost on restore")
+	}
 	for _, body := range []string{`[]`, `null`, `"text"`, `{`} {
 		s.Post("/api/config/import", httpxtest.Body([]byte(body), "application/json")).WantStatus(400)
 	}

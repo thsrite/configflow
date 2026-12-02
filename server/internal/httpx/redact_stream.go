@@ -224,6 +224,9 @@ func (s *responseRedactor) restore(f *responseObject, settings bool) {
 		if oxidnsValuesEndpoints[endpoint] {
 			keep("values", '{')
 		}
+		if endpoint == "profiles.access_token" {
+			keep("access_token", '"')
+		}
 		if endpoint == "settings.handle_rule_fetch_proxy" {
 			keep("rule_fetch_proxy", '"')
 		}

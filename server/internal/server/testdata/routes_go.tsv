@@ -226,6 +226,7 @@ POST	/api/profiles/<profile_id>/generate/oxidns	profiles.profile_generate_oxidns
 POST	/api/profiles/<profile_id>/generate/oxidns/preview	profiles.profile_preview_oxidns
 GET,POST	/api/profiles	profiles.handle_profiles
 GET,PUT,DELETE	/api/profiles/<profile_id>	profiles.handle_profile
+GET,POST,DELETE	/api/profiles/<profile_id>/access-token	profiles.access_token
 POST	/api/profiles/<profile_id>/default	profiles.set_default_profile
 POST	/api/profiles/<profile_id>/clone	profiles.clone_profile
 GET	/api/profiles/<profile_id>/agents	profiles.profile_agent_bindings

@@ -59,6 +59,7 @@ func (h *Handler) manager(_ context.Context) (*agents.Manager, error) {
 func (h *Handler) Register(r *httpx.Router) {
 	r.Handle([]string{"GET", "POST"}, "/api/profiles", "profiles.handle_profiles", auth.Require(h.handleProfiles))
 	r.Handle([]string{"GET", "PUT", "DELETE"}, "/api/profiles/<profile_id>", "profiles.handle_profile", auth.Require(h.handleProfile))
+	r.Handle([]string{"GET", "POST", "DELETE"}, "/api/profiles/<profile_id>/access-token", "profiles.access_token", auth.Require(h.accessToken))
 	r.POST("/api/profiles/<profile_id>/default", "profiles.set_default_profile", auth.Require(h.setDefaultProfile))
 	r.POST("/api/profiles/<profile_id>/clone", "profiles.clone_profile", auth.Require(h.cloneProfile))
 	r.GET("/api/profiles/<profile_id>/agents", "profiles.profile_agent_bindings", auth.Require(h.profileAgentBindings))

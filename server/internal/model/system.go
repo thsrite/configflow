@@ -6,6 +6,7 @@ type SystemConfig struct {
 	GitHubProxyDomain              string             `json:"github_proxy_domain"`
 	RuleFetchProxy                 string             `json:"rule_fetch_proxy"`
 	ConfigToken                    string             `json:"config_token,omitzero" stored:"secret"`
+	ProfileTokens                  OrderedMap[string] `json:"profile_tokens,omitzero" stored:"secret"`
 	RuleProxyToken                 string             `json:"rule_proxy_token,omitzero" stored:"secret"`
 	RetiredRuleProxyTokens         []string           `json:"retired_rule_proxy_tokens,omitzero" stored:"secret"`
 	DefaultProfileID               *string            `json:"default_profile_id,omitzero"`

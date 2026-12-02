@@ -278,7 +278,7 @@ func (h *Handler) handleConfigToken(c *httpx.Ctx) (*httpx.Response, error) {
 		return failure(500, err.Error()), nil
 	}
 	if enabledInput(data.Generate) {
-		if token, err = randomToken(32); err != nil {
+		if token, err = auth.NewAccessToken(); err != nil {
 			return nil, err
 		}
 	}

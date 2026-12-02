@@ -38,7 +38,7 @@ const Redacted = "[REDACTED]"
 // SensitiveSystemConfigFields are dropped from every response wherever they
 // appear as an object key (SENSITIVE_SYSTEM_CONFIG_FIELDS).
 var SensitiveSystemConfigFields = map[string]bool{
-	"rule_proxy_token": true, "retired_rule_proxy_tokens": true, "rule_fetch_proxy": true,
+	"profile_tokens": true, "rule_proxy_token": true, "retired_rule_proxy_tokens": true, "rule_fetch_proxy": true,
 }
 
 const (
@@ -148,16 +148,9 @@ func ExternalPayloadSecrets(ctx context.Context, repository *repo.Repository, sy
 	if repository == nil {
 		return nil, errNilRepository
 	}
-	ruleProxy, agents, err := repository.SanitizationTokens(ctx)
+	tokens, err := repository.OutputTokens(ctx)
 	if err != nil {
 		return nil, err
-	}
-	var tokens []string
-	for token := range ruleProxy {
-		tokens = append(tokens, token)
-	}
-	for token := range agents {
-		tokens = append(tokens, token)
 	}
 	for field := range SensitiveSystemConfigFields {
 		if text, ok := fieldValue(systemConfig, field).(string); ok && text != "" {
