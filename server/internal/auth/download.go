@@ -32,15 +32,10 @@ type Download struct {
 	Head   *store.Head
 }
 
-const legacyDownloadChallenge = "auth.legacyDownloadChallenge"
-
 var errDownloadDenied = errors.New("download not authorized")
 
 func denyDownload(c *httpx.Ctx) *httpx.Response {
 	c.ProfileID = "" // Do not expose profile existence in X-ConfigFlow-Profile.
-	if message, ok := c.Get(legacyDownloadChallenge); ok {
-		return httpx.Message(401, false, message.(string))
-	}
 	return httpx.Message(401, false, invalidOrMissingMsg)
 }
 
@@ -60,9 +55,6 @@ func RegisterDownload(router *httpx.Router, path, endpoint string, r *repo.Repos
 				return nil, err
 			}
 			if result.Valid {
-				if _, requiresScoped := c.Get(legacyDownloadChallenge); requiresScoped {
-					return nil, errDownloadDenied
-				}
 				// A login or internal call can open a shared URL and receive the
 				// main-credential version. That response must not be cached at the shared URL.
 				if candidate, ok := c.Arg("token"); ok && IsTokenWithinLength(candidate) {
@@ -119,29 +111,9 @@ func RegisterDownload(router *httpx.Router, path, endpoint string, r *repo.Repos
 		}
 		return response, err
 	})
-	// The two legacy provider URLs require login for unrestricted access.
-	// Only an explicitly registered provider may substitute a profile token.
-	if kind == SubscriptionProvider || kind == AggregationProvider {
-		route.OnLoginChallenge = func(c *httpx.Ctx, message string) (*httpx.Response, error) {
-			if candidate, _ := c.Arg("token"); candidate != "" && (c.Method() == "GET" || c.Method() == "HEAD") {
-				result, err := ValidateSystemTokenOrJWT(c, r, nil)
-				if err != nil {
-					return nil, err
-				}
-				if result.profileID != "" {
-					c.Set(legacyDownloadChallenge, message)
-					return nil, nil
-				}
-			}
-			return httpx.Message(401, false, message), nil
-		}
-	}
 	route.OnProfileError = func(c *httpx.Ctx, cause error) (*httpx.Response, error) {
 		if !errors.Is(cause, repo.ErrNotFound) && !errors.Is(cause, repo.ErrValidation) {
 			return nil, cause
-		}
-		if _, legacy := c.Get(legacyDownloadChallenge); legacy {
-			return denyDownload(c), nil
 		}
 		result, err := ValidateSystemTokenOrJWT(c, r, nil)
 		if err != nil {

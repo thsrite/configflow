@@ -512,18 +512,17 @@ func Gate(c *httpx.Ctx) (*httpx.Response, error) {
 		return nil, nil
 	}
 	token, ok := bearerOf(c)
-	message := msgLoginRequired
-	if ok {
-		result, err := VerifyToken(token)
-		if err != nil {
-			return nil, err
-		}
-		if !result.Failed() {
-			return nil, nil
-		}
-		message = msgSessionInvalid
+	if !ok {
+		return httpx.Message(401, false, msgLoginRequired), nil
 	}
-	return c.LoginChallenge(message)
+	result, err := VerifyToken(token)
+	if err != nil {
+		return nil, err
+	}
+	if result.Failed() {
+		return httpx.Message(401, false, msgSessionInvalid), nil
+	}
+	return nil, nil
 }
 
 // Install adds the gate before profile resolution so unauthenticated requests

@@ -203,16 +203,17 @@ func TestProfileTokenDownloads(t *testing.T) {
 	for _, suffix := range []string{"/rules/selected", "/source/selected"} {
 		targets = append(targets, target{"/api/profiles/default/linux-gateway" + suffix, p1, false}, target{"/api/profiles/p2/linux-gateway" + suffix, p2, false}, target{"/api/custom-config/linux-gateway" + suffix, p1, false})
 	}
+	credentials := []struct{ name, token string }{{"无", ""}, {"主", profileMainToken}, {"P1", p1}, {"P2", p2}, {"规则代理", settings.RuleProxyToken}, {"轮换前", rotated}, {"清除前", cleared}}
 	for _, row := range targets {
 		t.Run(row.path, func(t *testing.T) {
 			invalid := request("GET", row.path, "synthetic-invalid", "", false)
 			if invalid.Code != 401 {
 				t.Fatal("invalid credential", invalid.Code)
 			}
-			for _, credential := range []struct{ name, token string }{{"无", ""}, {"主", profileMainToken}, {"P1", p1}, {"P2", p2}, {"规则代理", settings.RuleProxyToken}, {"轮换前", rotated}, {"清除前", cleared}} {
+			for _, credential := range credentials {
 				token := credential.token
 				want := 401
-				if token == profileMainToken && !row.legacy || token != "" && token == row.owner {
+				if !row.legacy && (token == profileMainToken || token != "" && token == row.owner) {
 					want = 200
 				}
 				got := request("GET", row.path, token, "", false)
@@ -245,8 +246,8 @@ func TestProfileTokenDownloads(t *testing.T) {
 		if path == "/mcp" {
 			method = "POST"
 		}
-		for _, credentials := range [][2]string{{p1, ""}, {"", p1}} {
-			if got := request(method, path, credentials[0], credentials[1], false); got.Code != 401 {
+		for _, pair := range [][2]string{{p1, ""}, {"", p1}} {
+			if got := request(method, path, pair[0], pair[1], false); got.Code != 401 {
 				t.Errorf("management accepted scoped token: %s %d", path, got.Code)
 			}
 		}
@@ -291,6 +292,7 @@ func TestProfileTokenDownloads(t *testing.T) {
 			}
 		}
 	}
+	auth.Configure(auth.Config{})
 	if _, err := app.Repo.SetDefaultProfile(t.Context(), "p2"); err != nil {
 		t.Fatal(err)
 	}
@@ -306,23 +308,28 @@ func TestProfileTokenDownloads(t *testing.T) {
 	if _, err := app.Repo.SetDefaultProfile(t.Context(), "default"); err != nil {
 		t.Fatal(err)
 	}
-	// With login disabled, legacy routes retain their original main-token behavior.
-	auth.Configure(auth.Config{})
-	for _, row := range []struct {
-		path, token string
-		status      int
-	}{
-		{"/api/subscriptions/proxies", profileMainToken, 200}, {"/api/subscriptions/proxies", p1, 401},
-		{"/api/subscriptions/s1/proxies", profileMainToken, 200}, {"/api/aggregations/a1/provider", p1, 200},
-		{"/api/subscriptions/s2/proxies", p1, 401}, {"/api/config/p2/surge", p1, 401},
+	// Without the login gate, legacy URLs use the resolved profile and the
+	// same scope checks as explicit provider URLs.
+	for _, row := range []struct{ path, owner string }{
+		{"/api/subscriptions/proxies", ""},
+		{"/api/subscriptions/s1/proxies", p1}, {"/api/subscriptions/s2/proxies", ""},
+		{"/api/aggregations/a1/provider", p1}, {"/api/aggregations/a2/provider", ""},
+		{"/api/subscriptions/s2/proxies?profile=p2", p2}, {"/api/aggregations/a2/provider?profile=p2", p2},
+		{"/api/config/p2/surge", p2},
 	} {
-		got := request("GET", row.path, row.token, "", false)
-		if got.Code != row.status {
-			t.Errorf("login disabled %s: %d, want %d", row.path, got.Code, row.status)
-		}
-		if row.status == 401 && got.Body.String() != request("GET", row.path, "synthetic-invalid", "", false).Body.String() {
-			t.Errorf("login disabled %s: denial differs", row.path)
-		}
+		t.Run("login-disabled"+row.path, func(t *testing.T) {
+			invalid := request("GET", row.path, "synthetic-invalid", "", false)
+			for _, credential := range credentials {
+				want := 401
+				if credential.token == profileMainToken || credential.token != "" && credential.token == row.owner {
+					want = 200
+				}
+				got := request("GET", row.path, credential.token, "", false)
+				if got.Code != want || (want == 401 && !bytes.Equal(got.Body.Bytes(), invalid.Body.Bytes())) {
+					t.Errorf("%s: status %d, want %d with matching body on denial", credential.name, got.Code, want)
+				}
+			}
+		})
 	}
 	if err := app.Repo.UpdateSystem(t.Context(), func(_ context.Context, system *model.System) error { system.SystemConfig.ConfigToken = ""; return nil }); err != nil {
 		t.Fatal(err)

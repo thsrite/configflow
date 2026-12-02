@@ -410,12 +410,3 @@ func (c *Ctx) IsInternalCall() bool {
 	value, ok := c.Header(InternalCallHeader)
 	return ok && subtle.ConstantTimeCompare([]byte(value), []byte(InternalCallToken())) == 1
 }
-
-// LoginChallenge returns the ordinary login failure unless the matched route
-// registered its own credential check.
-func (c *Ctx) LoginChallenge(message string) (*Response, error) {
-	if c.route != nil && c.route.OnLoginChallenge != nil {
-		return c.route.OnLoginChallenge(c, message)
-	}
-	return Message(401, false, message), nil
-}

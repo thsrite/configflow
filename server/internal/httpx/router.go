@@ -28,11 +28,8 @@ type Route struct {
 	// OnProfileError lets a self-authenticating route mask profile lookup
 	// errors until its credentials have been checked.
 	OnProfileError func(*Ctx, error) (*Response, error)
-	// OnLoginChallenge allows a registered download to check its own credentials
-	// when the global login gate would otherwise reject the request.
-	OnLoginChallenge func(*Ctx, string) (*Response, error)
-	parts            []part
-	allowed          []string
+	parts          []part
+	allowed        []string
 }
 
 // Blueprint is request.blueprint: the endpoint before its last dot.
