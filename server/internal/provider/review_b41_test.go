@@ -15,7 +15,7 @@ import (
 
 // TestReviewB41FlightKeyFields pins the inputs of a shared render. A render
 // reads the committed configuration (head, profile, resource id, kind) and
-// the request's format and filters, nothing else from the request; adding an
+// the request's credential scope, format and filters, nothing else from the request; adding an
 // input to a provider render must add it here (and to the key).
 func TestReviewB41FlightKeyFields(t *testing.T) {
 	var names []string
@@ -23,7 +23,7 @@ func TestReviewB41FlightKeyFields(t *testing.T) {
 	for i := range typ.NumField() {
 		names = append(names, typ.Field(i).Name)
 	}
-	want := []string{"kind", "profileID", "itemID", "format", "regex", "excludeRegex", "head", "solo"}
+	want := []string{"kind", "profileID", "itemID", "format", "regex", "excludeRegex", "scoped", "head", "solo"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("flight key fields %v, want %v", names, want)
 	}

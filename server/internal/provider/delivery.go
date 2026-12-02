@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"configflow/internal/agents/diag"
+	"configflow/internal/auth"
 	"configflow/internal/convert"
 	"configflow/internal/lifecycle"
 	"configflow/internal/model"
@@ -1025,6 +1026,7 @@ func commitArtifactsWith(ctx context.Context, r *repo.Repository, sub *substore.
 	var order, artifactOrder []string
 	updates := map[string]CacheWrite{}
 	artifacts := map[string]string{}
+	publishFiles := !auth.IsProfileDownload(ctx)
 	for _, item := range bundle {
 		for _, update := range item.CacheUpdates {
 			if _, ok := updates[update.SubID]; !ok {
@@ -1032,7 +1034,7 @@ func commitArtifactsWith(ctx context.Context, r *repo.Repository, sub *substore.
 			}
 			updates[update.SubID] = update
 		}
-		if item.AggregationID != "" {
+		if publishFiles && item.AggregationID != "" {
 			if _, ok := artifacts[item.AggregationID]; !ok {
 				artifactOrder = append(artifactOrder, item.AggregationID)
 			}
