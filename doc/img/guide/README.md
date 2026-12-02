@@ -5,9 +5,11 @@
 | 图片 | 场景 | 需要注意 |
 | --- | --- | --- |
 | `panel-header-docs.jpg` | 管理面板顶栏 | 右侧依次为深浅外观、系统设置、通知中心与“查看文档”（纸张图标，新标签页打开使用手册） |
+| `first-run-account.jpg` | 全新面板首次打开：向导先设置登录账号 | 隔离临时数据；尚未设置账号 |
 | `first-run-router.jpg` | 首次向导默认的 Mihomo + OxiDNS 分流 | 尚未创建方案 |
 | `first-run-gateway.jpg` | 改选 Linux 网关 | 第 5 步随之变成客户端设置 |
 | `panel-service-settings.jpg` | 服务域名、访问令牌所在位置 | 示例地址使用 RFC 5737 文档地址（`192.0.2.x`）；独立开发服务不支持容器 Web 监听端口设置，这不是官方容器里的端口状态 |
+| `settings-login-security.jpg` | 系统设置：登录与安全（已开启登录） | 账号是截图脚本填写的演示账号 |
 | `agent-shell-single-default.jpg` | 普通 Shell 单独 Mihomo | 两个勾选均保留默认关闭；名称和端口是示例 |
 | `agent-shell-single-choices.jpg` | 补装 Mihomo 核心并跳过管理 IPv4 转发 | 两项由截图脚本手动勾选，不是默认状态 |
 | `agent-shell-aio.jpg` | Shell 同机 Mihomo + OxiDNS | 安装核心默认未勾选 |

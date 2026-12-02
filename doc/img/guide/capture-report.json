@@ -12,7 +12,8 @@
       },
       "actualUI": true,
       "mock": false,
-      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。"
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-01T14:45:48.286Z"
     },
     {
       "file": "first-run-router.jpg",
@@ -23,7 +24,8 @@
       },
       "actualUI": true,
       "mock": false,
-      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。"
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-01T14:45:48.286Z"
     },
     {
       "file": "first-run-gateway.jpg",
@@ -34,7 +36,8 @@
       },
       "actualUI": true,
       "mock": false,
-      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。"
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-01T14:45:48.286Z"
     },
     {
       "file": "panel-service-settings.jpg",
@@ -45,7 +48,8 @@
       },
       "actualUI": true,
       "mock": false,
-      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。"
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-01T14:45:48.286Z"
     },
     {
       "file": "agent-shell-single-default.jpg",
@@ -194,6 +198,30 @@
       "mock": false,
       "note": "独立 Playwright 场景使用隔离 Flask 面板与合成演示设备。未发布 DNS 策略。",
       "recapturedAt": "2026-11-24T13:37:10Z"
+    },
+    {
+      "file": "first-run-account.jpg",
+      "scene": "首次向导：先设置登录账号（必填）",
+      "viewport": {
+        "width": 1280,
+        "height": 1700
+      },
+      "actualUI": true,
+      "mock": false,
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-01T14:45:48.286Z"
+    },
+    {
+      "file": "settings-login-security.jpg",
+      "scene": "系统设置：登录与安全（已开启登录）",
+      "viewport": {
+        "width": 1280,
+        "height": 1700
+      },
+      "actualUI": true,
+      "mock": false,
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-01T15:20:53.366Z"
     }
   ],
   "browserErrors": []

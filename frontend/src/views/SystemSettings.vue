@@ -203,6 +203,7 @@
           </div>
         </div>
       </SectionCard>
+      <LoginSecurityCard />
 
       <!-- ===== 第三方依赖 ===== -->
       <!-- 足够宽时与上面两张卡片并排成三栏，否则占满下方一整行 -->
@@ -350,6 +351,7 @@ import FormField from '@/components/common/FormField.vue'
 import DependenciesCard from '@/components/settings/DependenciesCard.vue'
 import ScheduledTasks from '@/components/settings/ScheduledTasks.vue'
 import WebPortSettings from '@/components/settings/WebPortSettings.vue'
+import LoginSecurityCard from '@/components/auth/LoginSecurityCard.vue'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { useRuleProxyVisibility } from '@/composables/useRuleProxyVisibility'

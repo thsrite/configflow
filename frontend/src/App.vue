@@ -191,6 +191,7 @@ import LoadingRows from '@/components/common/LoadingRows.vue'
 import { cn } from '@/lib/utils'
 import { systemApi } from './api'
 import api from './api'
+import { AUTH_CHANGED_EVENT } from './api/auth'
 import ConfirmHost from './components/feedback/ConfirmHost.vue'
 import PromptHost from './components/feedback/PromptHost.vue'
 import ProfileSwitcher from './components/ProfileSwitcher.vue'
@@ -351,6 +352,8 @@ onMounted(async () => {
     'subscription-aggregation-changed',
     handleSubscriptionAggregationChange as EventListener
   )
+  // Setting, changing or turning off the panel account shows or hides the user menu.
+  window.addEventListener(AUTH_CHANGED_EVENT, checkAuthStatus)
 })
 
 onUnmounted(() => {
@@ -358,6 +361,7 @@ onUnmounted(() => {
     'subscription-aggregation-changed',
     handleSubscriptionAggregationChange as EventListener
   )
+  window.removeEventListener(AUTH_CHANGED_EVENT, checkAuthStatus)
 })
 </script>
 

@@ -29,7 +29,7 @@ outline: 2
 - **优雅停机宽限期**：建议设置 `stop_grace_period: 10s`（或 `docker stop -t 10`）。Go 服务默认在 8 秒内完成请求排空与监控历史落盘，不要用 `kill -9` 强杀。
 - **数据目录与 `DATA_DIR`**：`DATA_DIR` 必须与挂载卷路径一致（默认 `/data`）。旧 Python 镜像曾忽略自定义 `DATA_DIR` 并固定读写 `/data`，Go 镜像会严格按 `DATA_DIR` 读写；若此前写过其他值导致首启显示空配置，改回 `/data` 即可，原数据不受影响。
 - **单进程实例锁**：同一 `DATA_DIR` 只允许运行一个 ConfigFlow 服务进程；第二个进程等待 30 秒仍拿不到锁会退出。
-- **正式签名密钥**：请配置随机、至少 32 字节的 `JWT_SECRET_KEY`（例如 `openssl rand -hex 32`）并长期保存。未设置、使用占位文字或不足 32 字节时，每次重启都会随机生成临时密钥，导致登录会话和尚未确认的固定 IP 预览失效（即使未开启登录也建议设置）。
+- **签名密钥**：3.0.0 需要自行配置随机、至少 32 字节的 `JWT_SECRET_KEY`，否则每次重启都会让登录会话和尚未确认的固定 IP 预览失效。之后的版本会在第一次启动时自动生成密钥并保存在数据目录，`JWT_SECRET_KEY` 改为可选；登录账号也可以在网页设置，见 [登录账号与找回密码](install.md#login-account)。
 - **已有 SQLite 数据库前提**：数据目录必须已包含 `configflow.sqlite3`。如果仍停留在早期只有 `config.json` / `system.json` 的旧版目录，Go 镜像会拒绝启动并输出中文提示（配置数据未改动，仅新建 `app.log`）；请先用 `thsrite/config-flow:2.2.0` 启动一次完成迁移，再升级到 v3.0.0。
 - **配套 Agent 版本**：开启登录后新装 Agent 需 `1.9.0-go` 及以上；Docker 高可用只读检查与迁移脚本需 `1.9.2-go` 及以上；无 Python / s6-overlay Docker 镜像需 **`1.9.3-go`** 及以上（随 v3.0.0 面板内置与同步发布）。已注册的旧 Agent 凭自身 token 仍可继续工作，无需为此强制先升级。
 
@@ -100,7 +100,7 @@ v3.0.0 起，面板镜像与 Docker Agent 镜像按**同一版本号**同步发�
 1. **确认已完成 SQLite 迁移**：若数据目录尚无 `configflow.sqlite3`，或很久未升级，先换用 `thsrite/config-flow:2.2.0` 启动一次完成旧数据迁移和一次性清理，确认页面正常。
 2. **停机与备份**：等待正在进行的 Agent 发布/回滚、HA 同步、路由器发布和固定 IP 操作结束；在「系统设置」导出一次全部数据；停止旧容器并**整体备份 `DATA_DIR`**（不要在运行中单独复制数据库文件）。
 3. **核对部署配置**：
-   - 设置 ≥32 字节随机 `JWT_SECRET_KEY`；
+   - 3.0.0 设置 ≥32 字节随机 `JWT_SECRET_KEY`（之后的版本可不设，自动生成）；
    - 确认 `DATA_DIR=/data` 与卷挂载一致，`stop_grace_period: 10s`；
    - 如信任私有/自签 CA，改用 `SSL_CERT_FILE` 或 `SSL_CERT_DIR`（`REQUESTS_CA_BUNDLE` 不再生效）；
    - 移除已废弃的 Python 调优变量（`CONFIGFLOW_HTTP_THREADS`、`CONFIGFLOW_MEMORY_TUNING`、`MALLOC_ARENA_MAX`、`MALLOC_TRIM_THRESHOLD_`），需要限制内存上限时改用 `GOMEMLIMIT` 或 `CONFIGFLOW_MEMORY_LIMIT_RATIO`；

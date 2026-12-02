@@ -6,6 +6,7 @@ import MultiSelect from '@/components/common/MultiSelect.vue'
 import SetupInstallation from '@/components/setup/SetupInstallation.vue'
 import { profileApi, subscriptionApi } from '@/api'
 import { setupApi, type SetupSession } from '@/api/setup'
+import { authApi } from '@/api/auth'
 import { SETUP_GOALS, useLibraryNamesake } from '@/lib/setupFlow'
 import { setActiveProfileId } from '@/profileContext'
 
@@ -13,7 +14,8 @@ vi.mock('@/api', () => ({
   default: { get: vi.fn() }, agentApi: {}, routerApi: {}, ruleApi: {},
   profileApi: { setDefault: vi.fn() }, subscriptionApi: { fetch: vi.fn() }
 }))
-vi.mock('@/api/setup', () => ({ setupApi: { index: vi.fn(), create: vi.fn(), get: vi.fn(), source: vi.fn(), progress: vi.fn(), prepare: vi.fn(), check: vi.fn(), saveRouterDraft: vi.fn(), finish: vi.fn(), abandon: vi.fn() } }))
+vi.mock('@/api/setup', () => ({ setupApi: { index: vi.fn(), create: vi.fn(), get: vi.fn(), source: vi.fn(), progress: vi.fn(), prepare: vi.fn(), check: vi.fn(), saveRouterDraft: vi.fn(), finish: vi.fn(), abandon: vi.fn(), dismissSuggestion: vi.fn() } }))
+vi.mock('@/api/auth', async importOriginal => ({ ...(await importOriginal<typeof import('@/api/auth')>()), authApi: { status: vi.fn(), saveAccount: vi.fn(), clearAccount: vi.fn() } }))
 vi.mock('@/stores/profile', () => ({ useProfileStore: () => ({ profiles: { value: [{ id: 'default', name: '默认配置' }, { id: 'setup_test', name: '我的分流配置' }] }, refreshProfiles: vi.fn().mockResolvedValue([]) }) }))
 vi.mock('@/profileContext', () => ({ setActiveProfileId: vi.fn() }))
 vi.mock('@/lib/feedback', () => ({ confirm: vi.fn().mockResolvedValue(false), confirmDanger: vi.fn().mockResolvedValue(true), notify: { error: vi.fn(), success: vi.fn() } }))
@@ -46,6 +48,7 @@ async function click(text: string) {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(authApi.status).mockResolvedValue({ data: { authEnabled: true, accountSource: 'panel' } } as never)
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) })
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.mocked(setupApi.index).mockResolvedValue({ data: { sessions: [], suggested: true, subscriptions: [], nodes: [{ id: 'node', name: '已有节点' }], domain_rules: ruleOptions } } as never)
@@ -54,6 +57,48 @@ beforeEach(() => {
   vi.mocked(setupApi.progress).mockImplementation(async (_id, data) => ({ data: installed(data) }) as never)
 })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined })
+
+describe('首次向导的登录账号与跳过', () => {
+  it('没有登录账号时先设置账号，不能跳过，设置后进入向导并保持登录', async () => {
+    vi.mocked(authApi.status).mockResolvedValue({ data: { authEnabled: false, accountSource: 'none' } } as never)
+    vi.mocked(authApi.saveAccount).mockResolvedValue({ data: { success: true, token: 'new-session', username: 'owner', expiresIn: 86400 } } as never)
+    await open()
+    expect(wrapper!.find('[data-setup-account]').exists()).toBe(true)
+    expect(wrapper!.text()).not.toContain('选择分流方式')
+    expect(wrapper!.text()).not.toContain('返回总览')
+    expect(wrapper!.find('[data-setup-skip]').exists()).toBe(false)
+    const save = () => wrapper!.findAll('button').find(item => item.text() === '保存并继续')!
+    expect(save().attributes('disabled')).toBeDefined()
+    await wrapper!.find('#setup-account-username').setValue('owner')
+    await wrapper!.find('#setup-account-password').setValue('first-password')
+    await wrapper!.find('#setup-account-confirmation').setValue('other-password')
+    expect(save().attributes('disabled')).toBeDefined()
+    await wrapper!.find('#setup-account-confirmation').setValue('first-password')
+    await wrapper!.find('form').trigger('submit')
+    await flushPromises()
+    expect(authApi.saveAccount).toHaveBeenCalledWith({ username: 'owner', password: 'first-password' })
+    expect(localStorage.getItem('token')).toBe('new-session')
+    expect(wrapper!.find('[data-setup-account]').exists()).toBe(false)
+    expect(wrapper!.text()).toContain('选择分流方式')
+    localStorage.clear()
+  })
+
+  it.each(['env', 'panel'] as const)('账号已由 %s 管理时直接进入向导', async source => {
+    vi.mocked(authApi.status).mockResolvedValue({ data: { authEnabled: true, accountSource: source } } as never)
+    await open()
+    expect(wrapper!.find('[data-setup-account]').exists()).toBe(false)
+    expect(wrapper!.text()).toContain('选择分流方式')
+  })
+
+  it('跳过向导：不再建议并回到总览', async () => {
+    vi.mocked(setupApi.dismissSuggestion).mockResolvedValue({ data: { success: true } } as never)
+    const view = await open()
+    await view.find('[data-setup-skip]').trigger('click')
+    await flushPromises()
+    expect(setupApi.dismissSuggestion).toHaveBeenCalledOnce()
+    expect(view.vm.$router.currentRoute.value.path).toBe('/dashboard')
+  })
+})
 
 describe('首次使用分流向导', () => {
   it('网关转发未就绪时不能提前进入客户端设置', async () => {

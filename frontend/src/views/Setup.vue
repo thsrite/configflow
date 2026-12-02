@@ -4,6 +4,8 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Eye, EyeOff, LoaderCircle, Network, Router as RouterIcon } from '@lucide/vue'
 import { profileApi } from '@/api'
 import { setupApi, type SetupDomainRule, type SetupGoal, type SetupIndex, type SetupSession } from '@/api/setup'
+import { authApi, type AccountSource } from '@/api/auth'
+import AccountForm from '@/components/auth/AccountForm.vue'
 import { SETUP_GOALS, SETUP_STEPS, abandonSetup, setupControllerSecretWarning, setupError, setupLocalDnsWarning, setupRuleConflicts, setupRuleOptions, useLibraryNamesake } from '@/lib/setupFlow'
 import { confirm } from '@/lib/feedback'
 import { stripTrailingPunctuation } from '@/lib/text'
@@ -272,9 +274,25 @@ function newSetup() {
   previewRouting.value = false
   createId.value = createDeploymentId().replace(/-/g, ''); void router.replace('/setup')
 }
+// The wizard first asks for the panel login account while none is set (login
+// off and not managed by environment variables); it cannot be skipped.
+const accountSource = ref<AccountSource>()
+const needsAccount = computed(() => accountSource.value === 'none')
+const skipping = ref(false)
+async function skipWizard() {
+  skipping.value = true
+  try {
+    await setupApi.dismissSuggestion()
+    await router.push('/dashboard')
+  } catch (failure) { error.value = setupError(failure) }
+  finally { skipping.value = false }
+}
 async function load() {
   loading.value = true; error.value = ''
   try {
+    const status = await authApi.status()
+    if (disposed) return
+    accountSource.value = status.data.accountSource ?? (status.data.authEnabled ? 'env' : 'none')
     const { data } = await setupApi.index()
     if (disposed) return
     options.value = { ...data, sessions: data.sessions.filter(item => SETUP_GOALS.some(goal => goal.id === item.goal)) }
@@ -298,8 +316,12 @@ onUnmounted(() => { disposed = true })
 
 <template>
   <div class="mx-auto max-w-5xl">
-    <PageHeader :title="step === 5 ? '配置完成' : '开始使用'"><template #actions><Button v-if="session && !session.completed" variant="ghost" class="min-h-11" :disabled="working" @click="abandonCurrent">放弃此向导</Button><Button variant="outline" class="min-h-11" :disabled="working" @click="session ? newSetup() : router.push('/dashboard')">{{ session ? '新建一次配置' : '返回总览' }}</Button></template></PageHeader>
+    <PageHeader :title="step === 5 ? '配置完成' : '开始使用'"><template #actions><Button v-if="session && !session.completed" variant="ghost" class="min-h-11" :disabled="working" @click="abandonCurrent">放弃此向导</Button><Button v-if="!needsAccount" variant="outline" class="min-h-11" :disabled="working" @click="session ? newSetup() : router.push('/dashboard')">{{ session ? '新建一次配置' : '返回总览' }}</Button></template></PageHeader>
     <p v-if="loading" role="status" class="py-12 text-center text-sm text-muted-foreground">正在读取向导进度…</p>
+    <SectionCard v-else-if="needsAccount" title="设置登录账号" class="mx-auto max-w-xl" data-setup-account>
+      <p class="mt-0 mb-5 text-sm leading-relaxed text-muted-foreground">先设置面板的登录账号，之后打开面板需要登录。忘记密码可以在运行面板的机器上用命令重置，以后也可在「系统设置 → 登录与安全」修改。</p>
+      <AccountForm mode="create" id-prefix="setup-account" submit-label="保存并继续" @saved="accountSource = 'panel'" />
+    </SectionCard>
     <template v-else>
       <div v-if="error" role="alert" class="mb-4 rounded-lg border border-destructive-accent/30 bg-destructive-soft px-4 py-3 text-sm text-destructive-accent">{{ error }}<Button v-if="!ready" variant="ghost" class="ml-2" @click="load">重新加载</Button></div>
       <div class="grid grid-cols-[170px_minmax(0,1fr)] gap-5 max-md:grid-cols-1 max-md:gap-3">
@@ -318,7 +340,11 @@ onUnmounted(() => { disposed = true })
               </label>
             </FormField>
             <FormField label="配置名称" html-for="setup-name" help="向导创建独立配置空间，订阅与节点保留在共享资源中。"><Input id="setup-name" v-model="name" :maxlength="64" :disabled="working || !!session" @keydown.enter="!session && start()" /></FormField>
-            <Button v-if="!session" :disabled="working || !ready || !name.trim()" class="min-h-11" @click="start"><LoaderCircle v-if="working" class="size-4 animate-spin" />创建配置并继续<ArrowRight class="size-4" /></Button>
+            <div v-if="!session" class="flex flex-wrap items-center gap-2">
+              <Button :disabled="working || !ready || !name.trim()" class="min-h-11" @click="start"><LoaderCircle v-if="working" class="size-4 animate-spin" />创建配置并继续<ArrowRight class="size-4" /></Button>
+              <Button variant="ghost" class="min-h-11" :disabled="working || skipping" data-setup-skip @click="skipWizard">跳过，手动配置</Button>
+              <FieldHelp label="跳过，手动配置" text="不再自动打开向导，首页也不再提示。之后可以在订阅、节点等页面自己配置，需要时从「系统设置 → 首次使用向导」重新进入。" />
+            </div>
             <Button v-else class="min-h-11" @click="move(1)">继续当前配置<ArrowRight class="size-4" /></Button>
             <div v-if="!session && options.sessions.length" class="border-t border-border pt-4"><div class="mb-2 flex items-center gap-1"><h3 class="m-0 text-sm font-medium">最近的向导</h3><FieldHelp label="最近的向导" text="进度保存在服务端，刷新或更换浏览器后仍可继续。" /></div><button v-for="item in options.sessions.slice(0, 5)" :key="item.id" class="flex min-h-11 w-full items-center gap-2 border-b border-border/50 py-2 text-left text-sm" :disabled="working" @click="resume(item.id)"><span class="min-w-0 flex-1 truncate">{{ item.name }}</span><span class="text-xs text-muted-foreground">{{ item.completed ? '已完成' : item.abandoned ? '已放弃' : SETUP_STEPS[item.step] }}</span><ArrowRight class="size-3.5" /></button></div>
           </div>

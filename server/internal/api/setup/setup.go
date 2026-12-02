@@ -36,6 +36,19 @@ func (h *Handler) Register(router *httpx.Router) {
 	router.Handle([]string{"GET", "POST"}, "/api/setup", "settings.setup_sessions", auth.Require(h.sessions))
 	router.Handle([]string{"GET", "PATCH"}, "/api/setup/<session_id>", "settings.setup_session", auth.Require(h.session))
 	router.POST("/api/setup/<session_id>/<operation>", "settings.setup_action", auth.Require(h.action))
+	router.POST("/api/setup-suggestion/dismiss", "settings.setup_dismiss", auth.Require(h.dismiss))
+}
+
+// dismiss stops suggesting the wizard: the user chose to configure by hand.
+func (h *Handler) dismiss(c *httpx.Ctx) (*httpx.Response, error) {
+	service, err := h.serviceFor(c)
+	if err != nil {
+		return respond(nil, err)
+	}
+	if err := service.DismissSuggestion(c.Context()); err != nil {
+		return respond(nil, err)
+	}
+	return httpx.JSON(map[string]bool{"success": true}), nil
 }
 
 func (h *Handler) sessions(c *httpx.Ctx) (*httpx.Response, error) {

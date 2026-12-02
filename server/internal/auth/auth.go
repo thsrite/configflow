@@ -4,23 +4,30 @@
 // require_auth, validate_token_or_jwt for client configuration pulls, and the
 // list of public paths and self-authenticating endpoints.
 //
-// Configuration comes from the environment once at startup (Configure, or
-// FromEnv in main); tests call Configure with their own values.
+// Login is enabled by ADMIN_USERNAME + ADMIN_PASSWORD (environment, takes
+// precedence) or by the panel account stored with package authstore
+// (UsePanelAccounts). Configuration comes from the environment once at
+// startup (Configure, or FromEnv in main); tests call Configure with their
+// own values.
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"configflow/internal/authstore"
 	"configflow/internal/httpx"
 	"configflow/internal/logx"
 )
@@ -38,9 +45,11 @@ type Config struct {
 	// AdminUsername and AdminPassword enable login when both are set.
 	AdminUsername string
 	AdminPassword string
-	// SecretKey signs the login tokens: JWT_SECRET_KEY, else random per
-	// process (tokens then do not survive a restart).
+	// SecretKey signs the login tokens: JWT_SECRET_KEY, else the key stored
+	// in the database (UsePanelAccounts), else random per process.
 	SecretKey string
+	// UnsafeSecretReason says why JWT_SECRET_KEY was not used ("" when it was).
+	UnsafeSecretReason string
 	// Now is the clock (tests); nil means time.Now.
 	Now func() time.Time
 }
@@ -50,8 +59,8 @@ var current atomic.Pointer[Config]
 func init() { current.Store(&Config{SecretKey: randomSecret()}) }
 
 // FromEnv reads login settings, replacing missing, example or short signing
-// keys with a fresh per-process secret. Login-enabled deployments receive a
-// warning that never includes the key.
+// keys with a fresh per-process secret until UsePanelAccounts loads the stored
+// one (TemporarySecretWarning reports a key that could not be stored).
 func FromEnv() Config {
 	username, password := os.Getenv("ADMIN_USERNAME"), os.Getenv("ADMIN_PASSWORD")
 	secret := os.Getenv("JWT_SECRET_KEY")
@@ -66,14 +75,20 @@ func FromEnv() Config {
 	}
 	if reason != "" {
 		secret = randomSecret()
-		if username != "" && password != "" {
-			logx.Get("backend.common.auth").Warningf(msgJWTSecretRandom, reason)
-		}
 	}
 	return Config{
-		AdminUsername: username,
-		AdminPassword: password,
-		SecretKey:     secret,
+		AdminUsername:      username,
+		AdminPassword:      password,
+		SecretKey:          secret,
+		UnsafeSecretReason: reason,
+	}
+}
+
+// TemporarySecretWarning logs that the signing key lasts only for this process,
+// when login is enabled by the environment. The key itself is never logged.
+func (c Config) TemporarySecretWarning() {
+	if c.UnsafeSecretReason != "" && c.AdminUsername != "" && c.AdminPassword != "" {
+		logx.Get("backend.common.auth").Warningf(msgJWTSecretRandom, c.UnsafeSecretReason)
 	}
 }
 
@@ -105,10 +120,165 @@ func now() time.Time {
 	return time.Now()
 }
 
-// IsAuthEnabled is is_auth_enabled(): both username and password are set.
-func IsAuthEnabled() bool {
+// Account sources reported by Source.
+const (
+	SourceEnv   = "env"
+	SourcePanel = "panel"
+	SourceNone  = "none"
+)
+
+// accountRefresh bounds how long a password reset made by the command line
+// (another process) takes to reach a running server.
+const accountRefresh = 5 * time.Second
+
+// AccountStore is the stored panel account (implemented by authstore.Store).
+type AccountStore interface {
+	Account(ctx context.Context) (authstore.Account, error)
+	SetAccount(ctx context.Context, username, passwordHash string) (authstore.Account, error)
+	ClearAccount(ctx context.Context) error
+}
+
+// ErrEnvManaged is returned for account changes while ADMIN_USERNAME and
+// ADMIN_PASSWORD manage login.
+var ErrEnvManaged = errors.New(msgEnvManaged)
+
+// ErrNoAccountStore is returned for account changes before UsePanelAccounts.
+var ErrNoAccountStore = errors.New(msgNoAccountStore)
+
+// SavePanelAccount hashes password, stores the account (ending every earlier
+// session) and installs it. The caller validates the values first.
+func SavePanelAccount(ctx context.Context, username, password string) (authstore.Account, error) {
+	if envEnabled(current.Load()) {
+		return authstore.Account{}, ErrEnvManaged
+	}
+	panel.mu.Lock()
+	store := panel.store
+	panel.mu.Unlock()
+	if store == nil {
+		return authstore.Account{}, ErrNoAccountStore
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return authstore.Account{}, err
+	}
+	account, err := store.SetAccount(ctx, username, hash)
+	if err != nil {
+		return authstore.Account{}, err
+	}
+	SetPanelAccount(account)
+	return account, nil
+}
+
+// ClearPanelAccount removes the stored account: login is off afterwards.
+func ClearPanelAccount(ctx context.Context) error {
+	if envEnabled(current.Load()) {
+		return ErrEnvManaged
+	}
+	panel.mu.Lock()
+	store := panel.store
+	panel.mu.Unlock()
+	if store == nil {
+		return ErrNoAccountStore
+	}
+	if err := store.ClearAccount(ctx); err != nil {
+		return err
+	}
+	return refreshPanel(ctx)
+}
+
+var panel struct {
+	mu      sync.Mutex
+	store   AccountStore
+	account atomic.Pointer[authstore.Account]
+	loaded  atomic.Int64
+}
+
+// UsePanelAccounts makes the stored account enable login when the environment
+// does not, and loads it now.
+func UsePanelAccounts(ctx context.Context, store AccountStore) error {
+	panel.mu.Lock()
+	panel.store = store
+	panel.mu.Unlock()
+	if store == nil {
+		panel.account.Store(nil)
+		return nil
+	}
+	return refreshPanel(ctx)
+}
+
+func refreshPanel(ctx context.Context) error {
+	panel.mu.Lock()
+	defer panel.mu.Unlock()
+	if panel.store == nil {
+		return nil
+	}
+	account, err := panel.store.Account(ctx)
+	if err != nil {
+		return err
+	}
+	panel.account.Store(&account)
+	panel.loaded.Store(time.Now().UnixNano())
+	return nil
+}
+
+// SetPanelAccount installs an account this process has just stored.
+func SetPanelAccount(account authstore.Account) {
+	panel.mu.Lock()
+	defer panel.mu.Unlock()
+	panel.account.Store(&account)
+	panel.loaded.Store(time.Now().UnixNano())
+}
+
+// PanelAccount returns the stored account, re-read at most every few seconds.
+// A read failure keeps the last account rather than turning login off.
+func PanelAccount() authstore.Account {
+	if time.Since(time.Unix(0, panel.loaded.Load())) > accountRefresh {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := refreshPanel(ctx); err != nil {
+			logx.Get("backend.common.auth").Warningf(msgAccountReadFailed, err)
+			panel.loaded.Store(time.Now().UnixNano())
+		}
+		cancel()
+	}
+	if a := panel.account.Load(); a != nil {
+		return *a
+	}
+	return authstore.Account{}
+}
+
+func envEnabled(c *Config) bool { return c.AdminUsername != "" && c.AdminPassword != "" }
+
+// Source reports where the login account comes from: SourceEnv, SourcePanel
+// or SourceNone (login disabled).
+func Source() string {
+	if envEnabled(current.Load()) {
+		return SourceEnv
+	}
+	if PanelAccount().Set() {
+		return SourcePanel
+	}
+	return SourceNone
+}
+
+// IsAuthEnabled reports whether login is required.
+func IsAuthEnabled() bool { return Source() != SourceNone }
+
+// CheckCredentials reports whether username and password match the active
+// account.
+func CheckCredentials(username, password string) bool {
 	c := current.Load()
-	return c.AdminUsername != "" && c.AdminPassword != ""
+	if envEnabled(c) {
+		return equalCredential(username, c.AdminUsername)&equalCredential(password, c.AdminPassword) == 1
+	}
+	account := PanelAccount()
+	return account.Set() && equalCredential(username, account.Username) == 1 && CheckPassword(password, account.PasswordHash)
+}
+
+// SetSecret replaces the signing key (the key stored in the database).
+func SetSecret(secret string) {
+	next := *current.Load()
+	next.SecretKey = secret
+	current.Store(&next)
 }
 
 // ParseBearerToken is parse_bearer_token: the token of "Bearer <token>"
@@ -137,15 +307,34 @@ func IsTokenWithinLength(token string) bool {
 }
 
 // GenerateToken is generate_token(username): {"username", "exp": now+24h,
-// "iat": now} as integer UTC seconds.
+// "iat": now} as integer UTC seconds, plus the panel account's session
+// version ("sv") when the stored account is active.
 func GenerateToken(username string) (string, error) {
 	t := now().UTC()
 	claims := struct {
 		Username string `json:"username"`
 		Expires  int64  `json:"exp"`
 		IssuedAt int64  `json:"iat"`
-	}{username, t.Add(ExpirationHours * time.Hour).Unix(), t.Unix()}
+		Session  *int64 `json:"sv,omitempty"`
+	}{username, t.Add(ExpirationHours * time.Hour).Unix(), t.Unix(), nil}
+	if Source() == SourcePanel {
+		version := PanelAccount().SessionVersion
+		claims.Session = &version
+	}
 	return EncodeHS256(claims, current.Load().SecretKey)
+}
+
+// currentSession reports whether claims belong to the current panel account
+// session; tokens of an older version were ended by an account change.
+func currentSession(claims *Claims) bool {
+	if Source() != SourcePanel {
+		return true
+	}
+	var version int64
+	if raw, ok := claims.Extra["sv"]; ok && json.Unmarshal(raw, &version) != nil {
+		return false
+	}
+	return version == PanelAccount().SessionVersion
 }
 
 // Verification is the result of verify_token: the claims, or Python's
@@ -197,6 +386,9 @@ func (v Verification) detail() string {
 func VerifyToken(token string) (Verification, error) {
 	claims, err := DecodeHS256(token, current.Load().SecretKey, now())
 	if err == nil {
+		if !currentSession(claims) {
+			return Verification{Error: "expired"}, nil
+		}
 		return Verification{Claims: claims}, nil
 	}
 	if te, ok := err.(*TokenError); ok {

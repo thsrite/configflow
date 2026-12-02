@@ -176,7 +176,7 @@ func TestGateExemptsEndpointsByName(t *testing.T) {
 func TestAuthDisabledLetsEverythingThroughAndLoginIsRefused(t *testing.T) {
 	srv := httpxtest.New(t, httpxtest.Options{Register: httpxtest.Routes(protectedRoutes)})
 	srv.Get("/static/protected", httpxtest.Header("Authorization", "Bearer garbage")).WantStatus(200)
-	wantJSON(t, srv.Get("/api/auth/status"), map[string]any{"authEnabled": false})
+	wantJSON(t, srv.Get("/api/auth/status"), map[string]any{"authEnabled": false, "accountSource": "none"})
 	wantJSON(t, srv.Post("/api/auth/login", httpxtest.JSON(map[string]any{"username": "a", "password": "b"})).
 		WantStatus(400), map[string]any{"success": false, "message": "当前未开启登录验证。"})
 }
