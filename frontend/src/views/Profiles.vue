@@ -105,6 +105,8 @@
         </Button>
         <p v-else class="m-0 text-xs text-muted-foreground">暂无 Agent 绑定</p>
 
+        <ProfileAccessToken :profile-id="profile.id" :profile-name="profile.name" />
+
         <footer class="mt-auto flex flex-wrap items-center gap-2 border-0 border-t border-dashed border-border/50 pt-4 max-sm:pt-2">
           <Button
             v-if="profile.id !== activeProfileId"
@@ -431,6 +433,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingRows from '@/components/common/LoadingRows.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import ProfileAccessToken from '@/components/ProfileAccessToken.vue'
 import ProfileAgentBindings from '@/components/ProfileAgentBindings.vue'
 import { profileApi, subscriptionApi } from '@/api'
 import { confirm, confirmDanger, notify, prompt } from '@/lib/feedback'

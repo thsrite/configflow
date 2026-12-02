@@ -236,6 +236,9 @@ export const profileApi = {
   update: (id: string, data: any) => api.put(profilePath(id), data),
   delete: (id: string, newDefault?: string) =>
     api.delete(profilePath(id), newDefault ? { params: { new_default: newDefault } } : undefined),
+  accessToken: (id: string) => api.get<{ access_token: string }>(profilePath(id, '/access-token')),
+  generateAccessToken: (id: string) => api.post<{ access_token: string }>(profilePath(id, '/access-token')),
+  clearAccessToken: (id: string) => api.delete<{ access_token: string }>(profilePath(id, '/access-token')),
   agentBindings: (id: string) => api.get<{ profile: { id: string; name: string }; agents: ProfileAgentBinding[] }>(profilePath(id, '/agents')),
   rebindAgents: (id: string, targetProfileId: string, agentIds: string[]) =>
     api.post<ProfileRebindResult>(profilePath(id, '/agents/rebind'), { target_profile_id: targetProfileId, agent_ids: agentIds }),
