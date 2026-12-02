@@ -11,11 +11,9 @@ import (
 	"strings"
 
 	generation "configflow/internal/aggregations"
-	"configflow/internal/auth"
 	"configflow/internal/convert"
 	"configflow/internal/httpx"
 	"configflow/internal/jsonresp"
-	"configflow/internal/lifecycle"
 	"configflow/internal/logx"
 	"configflow/internal/model"
 	"configflow/internal/provider"
@@ -158,40 +156,6 @@ func readOrderBody(c *httpx.Ctx) (json.RawMessage, error) {
 	return raw, nil
 }
 
-// providerResource is resourceConfig for the provider download: the typed
-// configuration borrowed from the repository snapshot and the aggregation,
-// without converting the configuration to generic JSON and back (O10 R9).
-// The configuration has the members the provider owner reads (the same ones
-// serve and aggregations.Generate used to rebuild from that JSON). head is the
-// committed head it was resolved from (the provider flight key).
-func (h *Handler) providerResource(ctx context.Context, id string) (*model.Config, *model.Aggregation, *store.Head, error) {
-	ctx = lifecycle.Detach(ctx)
-	if err := ctx.Err(); err != nil {
-		return nil, nil, nil, err
-	}
-	r, err := h.repo(ctx)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	profileID, err := r.ResolveProfileID(ctx, "")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	value, head, err := r.ConfigAt(ctx, profileID, repo.ResourceRoots{"subscription_aggregations": []string{id}})
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	config := &model.Config{Profile: value.Profile, ProfileID: value.ProfileID, SystemConfig: value.SystemConfig, Backup: value.Backup,
-		Subscriptions: value.Subscriptions, Nodes: value.Nodes, Aggregations: value.Aggregations, RuleLibrary: value.RuleLibrary}
-	for i := range value.Aggregations {
-		if value.Aggregations[i].ID == id {
-			agg := value.Aggregations[i]
-			return config, &agg, head, nil
-		}
-	}
-	return config, nil, head, nil
-}
-
 // aggregationEnabled is enabled() of a typed aggregation's stored member.
 func aggregationEnabled(agg *model.Aggregation) (bool, error) {
 	raw, present, err := model.EncodeMember(agg, "enabled")
@@ -209,21 +173,6 @@ func (h *Handler) resourceUsage(ctx context.Context, id string) (*httpx.Response
 	v, err := r.ResourceUsage(ctx, "subscription_aggregations", id)
 	return httpx.JSON(v), err
 }
-func (h *Handler) authorize(c *httpx.Ctx) (*httpx.Response, error) {
-	r, err := h.repo(c.Context())
-	if err != nil {
-		return nil, err
-	}
-	result, err := auth.ValidateSystemTokenOrJWT(c, r, nil)
-	if err != nil {
-		return nil, err
-	}
-	if !result.Valid {
-		return httpx.Message(401, false, result.Message), nil
-	}
-	return nil, nil
-}
-
 func (h *Handler) serve(c *httpx.Ctx, config *model.Config, head *store.Head, id string, render provider.Render) (*httpx.Response, error) {
 	return h.provider(c.Context()).Serve(c, "aggregation", id, config.ProfileID, head, render)
 }

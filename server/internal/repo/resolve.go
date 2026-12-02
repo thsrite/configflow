@@ -419,6 +419,9 @@ func resolveConfig(document *model.Document, profileID string, roots ResourceRoo
 			return nil, err
 		}
 	}
+	// The credential registry belongs to storage and authentication, never a
+	// generated configuration or a snapshot sent to an Agent.
+	config.SystemConfig.ProfileTokens = model.OrderedMap[string]{}
 	switch agents {
 	case agentCopyOxiDNS:
 		if config.Agents, err = copyOxiDNSAgents(document.System.Agents); err != nil {

@@ -1,0 +1,347 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"configflow/internal/auth"
+	"configflow/internal/convert/mihomoenv"
+	"configflow/internal/httpx"
+	"configflow/internal/logx"
+	"configflow/internal/model"
+	"configflow/internal/repo"
+	"configflow/internal/substore"
+)
+
+const profileMainToken = "synthetic-main-token"
+
+func seedTokenDownloads(t *testing.T, app *App) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := app.Repo.CreateProfileRecord(ctx, repo.ProfileCreation{ID: "p2", Name: "第二空间"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	feeds := []string{"s1", "s2", "member", "covered", "inactive"}
+	err := app.Repo.Update(ctx, func(_ context.Context, d *model.Document) error {
+		d.System.SystemConfig.ConfigToken = profileMainToken
+		d.System.SystemConfig.ServerDomain = "https://panel.example.com"
+		d.Shared.Subscriptions = nil
+		for _, id := range feeds {
+			d.Shared.Subscriptions = append(d.Shared.Subscriptions, model.Subscription{ID: id, Name: "feed-" + id, URL: "https://example.com/" + id, Interval: new(model.Int(0))})
+		}
+		d.Shared.Aggregations = []model.Aggregation{
+			{ID: "a1", Name: "aggregate-one", Subscriptions: []string{"member", "covered"}},
+			{ID: "a2", Name: "aggregate-two", Subscriptions: []string{"s2"}},
+		}
+		d.Shared.RuleLibrary = append(d.Shared.RuleLibrary, model.RuleLibraryItem{ID: "nets", Name: "nets", SourceType: new("content"), Content: new("192.0.2.0/24"), Behavior: new("ipcidr"), Format: new("text")})
+		for _, p := range d.Profiles {
+			p.ProxyGroups = []model.ProxyGroup{{ID: "group", Name: "Selected", Type: "select", Subscriptions: new([]string{"s1", "covered"}), Aggregations: new([]string{"a1"})},
+				{ID: "inactive", Name: "Inactive", Type: "select", Enabled: new(false), Subscriptions: new([]string{"inactive"})}}
+			if p.Key() == "p2" {
+				p.ProxyGroups = []model.ProxyGroup{{ID: "group", Name: "Selected", Type: "select", Subscriptions: new([]string{"s2"}), Aggregations: new([]string{"a2"})}}
+			}
+			p.MosDNS.DirectRulesets, p.MosDNS.ProxyRulesets = nil, nil
+			p.MosDNS.DirectRules, p.MosDNS.ProxyRules = nil, nil
+			p.RuleConfigs = []model.RuleConfig{{ID: "selected", ItemType: "ruleset", LibraryRuleID: "nets", Policy: new("DIRECT")}}
+			if err := p.Mihomo.LinuxGateway.UnmarshalJSON([]byte(`{"enabled":true,"rule_set_ids":["selected"]}`)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range feeds {
+		nodes := []model.Node{{ID: "node-" + id, Name: "node-" + id + "-" + profileMainToken, Type: "http", Server: "192.0.2.1", Port: new(model.Int(8080))}}
+		if _, err := substore.SaveCache(ctx, app.Repo, id, nodes, &substore.CacheMetadata{URL: new("https://example.com/" + id)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestProfileTokenDownloads(t *testing.T) {
+	app := newProductionApp(t)
+	app.Runtime.RunStartup(t.Context())
+	t.Cleanup(func() { app.Runtime.Stop(5 * time.Second) })
+	mihomoenv.OverrideForTest(t, app.Repo, app.SubStore, app.Provider)
+	previous := auth.Configure(auth.Config{AdminUsername: "synthetic-admin", AdminPassword: "synthetic-password"})
+	t.Cleanup(func() { auth.Configure(previous) })
+	seedTokenDownloads(t, app)
+	jwt, err := auth.GenerateToken("synthetic-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(t.TempDir(), "requests.log")
+	logger, err := logx.Setup(logx.Config{File: logPath, Level: logx.Debug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { logger.Close() })
+	var accessLog bytes.Buffer
+	edge := &httpx.Edge{API: app.HTTP, AccessLog: &accessLog}
+	request := func(method, path, token, bearer string, internal bool) *httptest.ResponseRecorder {
+		u, err := url.Parse(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			q := u.Query()
+			q.Set("token", token)
+			u.RawQuery = q.Encode()
+		}
+		req := httptest.NewRequest(method, u.String(), nil)
+		req.Header.Set("If-None-Match", `"synthetic-other-credential"`)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if internal {
+			req.Header.Set(httpx.InternalCallHeader, httpx.InternalCallToken())
+		}
+		reply := httptest.NewRecorder()
+		edge.ServeHTTP(reply, req)
+		return reply
+	}
+	manage := func(method, id string) string {
+		reply := request(method, "/api/profiles/"+id+"/access-token", "", jwt, false)
+		var out struct {
+			Token string `json:"access_token"`
+		}
+		if reply.Code != 200 || json.Unmarshal(reply.Body.Bytes(), &out) != nil {
+			t.Fatal("token management", reply.Code, reply.Body.String())
+		}
+		return out.Token
+	}
+	engines := []string{"mihomo", "surge", "loon", "mosdns", "oxidns"}
+	previousOutput := make(map[string]string)
+	for _, engine := range engines {
+		got := request("GET", "/api/config/default/"+engine, profileMainToken, "", false)
+		if got.Code != 200 {
+			t.Fatalf("baseline %s: %d", engine, got.Code)
+		}
+		previousOutput[engine] = got.Body.String()
+	}
+	publishBefore, _, err := app.Repo.PublishConfig(t.Context(), "default", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := json.Marshal(publishBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Compare actual emitted URLs with the permissions asserted by the matrix.
+	clients := previousOutput["mihomo"] + previousOutput["surge"] + previousOutput["loon"]
+	for _, row := range []struct {
+		url     string
+		allowed bool
+	}{
+		{"/subscriptions/s1/proxies", true}, {"/subscriptions/s2/proxies", false}, {"/subscriptions/covered/proxies", true},
+		{"/subscriptions/member/proxies", false}, {"/subscriptions/inactive/proxies", false},
+		{"/aggregations/a1/provider", true}, {"/aggregations/a2/provider", false},
+	} {
+		if strings.Contains(clients, row.url) != row.allowed {
+			t.Errorf("provider URL selection %s, want %t", row.url, row.allowed)
+		}
+	}
+	rotated := manage("POST", "default")
+	p1 := manage("POST", "default")
+	cleared := manage("POST", "p2")
+	manage("DELETE", "p2")
+	p2 := manage("POST", "p2")
+	published, _, err := app.Repo.PublishConfig(t.Context(), "default", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := json.Marshal(published)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("token management changed Agent publish input", err)
+	}
+	settings, err := app.Repo.SystemConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type target struct {
+		path, owner string
+		legacy      bool
+	}
+	var targets []target
+	for _, engine := range []string{"mihomo", "surge", "loon", "loon/demo.lcf", "mosdns", "oxidns"} {
+		targets = append(targets, target{"/api/config/default/" + engine, p1, false}, target{"/api/config/p2/" + engine, p2, false})
+		if !strings.Contains(engine, "/") {
+			targets = append(targets, target{"/api/config/" + engine, p1, false})
+		}
+	}
+	for _, prefix := range []string{"/api/profiles/default", "/api", "/api/profiles/p2"} {
+		owner, feed, agg := p1, "s1", "a1"
+		if prefix == "/api/profiles/p2" {
+			owner, feed, agg = p2, "s2", "a2"
+		}
+		for _, id := range []string{"s1", "s2", "member", "covered", "inactive"} {
+			allowed := ""
+			if id == feed || (owner == p1 && id == "covered") {
+				allowed = owner
+			}
+			targets = append(targets, target{prefix + "/subscriptions/" + id + "/proxies", allowed, prefix == "/api"})
+		}
+		for _, id := range []string{"a1", "a2"} {
+			allowed := ""
+			if id == agg {
+				allowed = owner
+			}
+			targets = append(targets, target{prefix + "/aggregations/" + id + "/provider", allowed, prefix == "/api"})
+		}
+	}
+	targets = append(targets, target{"/api/subscriptions/proxies", "", true}, target{"/api/subscriptions/s2/proxies?profile=p2", p2, true})
+	for _, suffix := range []string{"/rules/selected", "/source/selected"} {
+		targets = append(targets, target{"/api/profiles/default/linux-gateway" + suffix, p1, false}, target{"/api/profiles/p2/linux-gateway" + suffix, p2, false}, target{"/api/custom-config/linux-gateway" + suffix, p1, false})
+	}
+	for _, row := range targets {
+		t.Run(row.path, func(t *testing.T) {
+			invalid := request("GET", row.path, "synthetic-invalid", "", false)
+			if invalid.Code != 401 {
+				t.Fatal("invalid credential", invalid.Code)
+			}
+			for _, credential := range []struct{ name, token string }{{"无", ""}, {"主", profileMainToken}, {"P1", p1}, {"P2", p2}, {"规则代理", settings.RuleProxyToken}, {"轮换前", rotated}, {"清除前", cleared}} {
+				token := credential.token
+				want := 401
+				if token == profileMainToken && !row.legacy || token != "" && token == row.owner {
+					want = 200
+				}
+				got := request("GET", row.path, token, "", false)
+				if got.Code != want {
+					t.Fatalf("credential %s: status %d, want %d; %.420s", credential.name, got.Code, want, got.Body.String())
+				}
+				if want == 401 && (got.Header().Get("X-ConfigFlow-Profile") != "" || !bytes.Equal(got.Body.Bytes(), invalid.Body.Bytes())) {
+					t.Fatal("denial body differs from invalid credential")
+				}
+				if token == p1 || token == p2 {
+					if strings.Contains(got.Body.String(), profileMainToken) {
+						t.Fatal("scoped response contains main token")
+					}
+				}
+			}
+		})
+	}
+	for _, path := range []string{"/api/config/missing/surge", "/api/profiles/missing/linux-gateway/source/selected", "/api/profiles/default/subscriptions/missing/proxies", "/api/profiles/default/aggregations/missing/provider"} {
+		got := request("GET", path, p1, "", false)
+		invalid := request("GET", path, "synthetic-invalid", "", false)
+		if got.Code != 401 || invalid.Code != 401 || got.Body.String() != invalid.Body.String() {
+			t.Errorf("missing resource: %s: %d / %d", path, got.Code, invalid.Code)
+		}
+		if got := request("GET", path, profileMainToken, "", false); got.Code != 404 {
+			t.Errorf("main token: %s: %d", path, got.Code)
+		}
+	}
+	for _, path := range []string{"/mcp", "/api/config/export", "/api/agents", "/api/profiles/p2/access-token"} {
+		method := "GET"
+		if path == "/mcp" {
+			method = "POST"
+		}
+		for _, credentials := range [][2]string{{p1, ""}, {"", p1}} {
+			if got := request(method, path, credentials[0], credentials[1], false); got.Code != 401 {
+				t.Errorf("management accepted scoped token: %s %d", path, got.Code)
+			}
+		}
+	}
+	// A valid login/internal call takes precedence over a profile token.
+	for _, engine := range engines {
+		path := "/api/config/default/" + engine
+		main := request("GET", path, profileMainToken, "", false)
+		if main.Body.String() != previousOutput[engine] {
+			t.Errorf("%s changed after setting a profile credential", engine)
+		}
+		for _, input := range []struct {
+			token, bearer string
+			internal      bool
+		}{{p1, "", false}, {p2, jwt, false}, {p2, "", true}, {p1, "", false}, {profileMainToken, "", false}} {
+			got := request("GET", path, input.token, input.bearer, input.internal)
+			if got.Code != 200 {
+				t.Errorf("%s content: %d", engine, got.Code)
+				continue
+			}
+			if input.token != profileMainToken && (got.Header().Get("Cache-Control") != "no-store" || got.Header().Get("ETag") != "") {
+				t.Errorf("%s shared URL could cache another credential", engine)
+			}
+			if input.token != p1 {
+				if got.Body.String() != main.Body.String() {
+					t.Errorf("%s unrestricted output changed", engine)
+				}
+			} else if strings.Contains(main.Body.String(), profileMainToken) && !strings.Contains(got.Body.String(), p1) {
+				t.Errorf("%s lost scoped links", engine)
+			}
+		}
+	}
+	for _, part := range []string{"subscriptions/s1/proxies", "aggregations/a1/provider"} {
+		for _, format := range []string{"mihomo", "surge", "loon"} {
+			path := "/api/profiles/default/" + part + "?format=" + format
+			for _, token := range []string{p1, profileMainToken, p1, profileMainToken} {
+				got := request("GET", path, token, "", false)
+				if got.Code != 200 || !strings.Contains(got.Body.String(), "node-") || !strings.Contains(got.Body.String(), token) ||
+					(token == p1 && strings.Contains(got.Body.String(), profileMainToken)) {
+					t.Errorf("%s: %d %.300s", path, got.Code, got.Body.String())
+				}
+			}
+		}
+	}
+	if _, err := app.Repo.SetDefaultProfile(t.Context(), "p2"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/config/surge", "/api/subscriptions/s2/proxies", "/api/aggregations/a2/provider"} {
+		if got := request("GET", path, p2, "", false); got.Code != 200 {
+			t.Errorf("new default %s: %d", path, got.Code)
+		}
+		got := request("GET", path, p1, "", false)
+		if got.Code != 401 || got.Body.String() != request("GET", path, "synthetic-invalid", "", false).Body.String() {
+			t.Errorf("previous default %s: %d", path, got.Code)
+		}
+	}
+	if _, err := app.Repo.SetDefaultProfile(t.Context(), "default"); err != nil {
+		t.Fatal(err)
+	}
+	// With login disabled, legacy routes retain their original main-token behavior.
+	auth.Configure(auth.Config{})
+	for _, row := range []struct {
+		path, token string
+		status      int
+	}{
+		{"/api/subscriptions/proxies", profileMainToken, 200}, {"/api/subscriptions/proxies", p1, 401},
+		{"/api/subscriptions/s1/proxies", profileMainToken, 200}, {"/api/aggregations/a1/provider", p1, 200},
+		{"/api/subscriptions/s2/proxies", p1, 401}, {"/api/config/p2/surge", p1, 401},
+	} {
+		got := request("GET", row.path, row.token, "", false)
+		if got.Code != row.status {
+			t.Errorf("login disabled %s: %d, want %d", row.path, got.Code, row.status)
+		}
+		if row.status == 401 && got.Body.String() != request("GET", row.path, "synthetic-invalid", "", false).Body.String() {
+			t.Errorf("login disabled %s: denial differs", row.path)
+		}
+	}
+	if err := app.Repo.UpdateSystem(t.Context(), func(_ context.Context, system *model.System) error { system.SystemConfig.ConfigToken = ""; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{"", p1, "synthetic-invalid"} {
+		if got := request("GET", "/api/config/p2/surge", token, "", false); got.Code != 200 || strings.Contains(got.Body.String(), p1) {
+			t.Errorf("open downloads: %d", got.Code)
+		}
+	}
+	logs, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(accessLog.String(), "/api/") {
+		t.Fatal("missing HTTP access log")
+	}
+	for _, token := range []string{profileMainToken, p1, p2, cleared, rotated} {
+		if bytes.Contains(logs, []byte(token)) || bytes.Contains(accessLog.Bytes(), []byte(token)) {
+			t.Fatal("request log contains access token")
+		}
+	}
+}

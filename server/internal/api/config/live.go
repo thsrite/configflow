@@ -10,7 +10,6 @@ import (
 	"configflow/internal/auth"
 	"configflow/internal/configgen"
 	"configflow/internal/httpx"
-	"configflow/internal/model"
 	"configflow/internal/oxidns"
 	"configflow/internal/rules"
 )
@@ -28,32 +27,14 @@ func (h *Handler) registerLive(r *httpx.Router) {
 			}
 			path += string(engine)
 			name += string(engine) + "_config"
-			r.GET(path, name, func(c *httpx.Ctx) (*httpx.Response, error) { return h.live(c, engine) })
+			auth.RegisterDownload(r, path, name, h.repo, auth.ProfileConfiguration, func(c *httpx.Ctx, d auth.Download) (*httpx.Response, error) { return h.live(c, d, engine) })
 		}
 	}
-	r.GET("/api/config/<profile_id>/loon/<filename>", "config.get_profile_loon_named_config", func(c *httpx.Ctx) (*httpx.Response, error) { return h.live(c, configgen.Loon) })
+	auth.RegisterDownload(r, "/api/config/<profile_id>/loon/<filename>", "config.get_profile_loon_named_config", h.repo, auth.ProfileConfiguration, func(c *httpx.Ctx, d auth.Download) (*httpx.Response, error) { return h.live(c, d, configgen.Loon) })
 }
-func (h *Handler) live(c *httpx.Ctx, engine configgen.Engine) (*httpx.Response, error) {
-	repository, err := h.repository(c.Context())
-	if err != nil {
-		return nil, err
-	}
-	profileID, err := repository.ResolveProfileID(c.Context(), c.ProfileID)
-	if err != nil {
-		return nil, err
-	}
-	config, err := repository.Config(c.Context(), profileID, nil)
-	if err != nil {
-		return nil, err
-	}
-	system := model.System{SystemConfig: config.SystemConfig, Backup: config.Backup}
-	result, err := auth.ValidateSystemTokenOrJWT(c, repository, &system)
-	if err != nil {
-		return nil, err
-	}
-	if !result.Valid {
-		return httpx.Message(401, false, result.Message), nil
-	}
+func (h *Handler) live(c *httpx.Ctx, d auth.Download, engine configgen.Engine) (*httpx.Response, error) {
+	config := d.Config
+	var err error
 	base := c.HeaderDefault("X-Forwarded-Proto", c.Scheme()) + "://" + c.HeaderDefault("X-Forwarded-Host", c.Host())
 	if engine == configgen.Mihomo {
 		base, _ = c.Arg("base_url")
@@ -71,7 +52,7 @@ func (h *Handler) live(c *httpx.Ctx, engine configgen.Engine) (*httpx.Response, 
 
 		}
 	}
-	out, err := configgen.RenderConfig(c.Context(), repository, config, engine, base)
+	out, err := configgen.RenderConfig(c.Context(), h.repo, config, engine, base)
 	if err != nil {
 		var reference *rules.StrategyReferenceError
 		if errors.As(err, &reference) {

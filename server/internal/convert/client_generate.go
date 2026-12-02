@@ -229,21 +229,12 @@ func LoonConfig(ctx context.Context, config *model.Config, base string) (string,
 	}
 	all := config.Profile.ProxyGroups
 	byID := map[string]model.ProxyGroup{}
-	var effective []model.ProxyGroup
 	for _, group := range all {
 		byID[group.ID] = group
 	}
-	for _, group := range all {
-		if !enabled(group.Enabled) {
-			continue
-		}
-		result, err := effectiveClientGroup(group, config)
-		if err != nil {
-			return "", err
-		}
-		if result != nil {
-			effective = append(effective, *result)
-		}
+	effective, err := effectiveClientGroups(config)
+	if err != nil {
+		return "", err
 	}
 	used := map[string]bool{}
 	for _, group := range effective {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"configflow/internal/auth"
 	"configflow/internal/httpx"
 	"configflow/internal/model"
 	"configflow/internal/yamlx"
@@ -83,18 +84,14 @@ func hasDialer(proxies []proxy) bool {
 	}
 	return false
 }
-func (h *Handler) combinedProxies(c *httpx.Ctx) (*httpx.Response, error) {
-	if rejected, err := h.authorize(c); err != nil || rejected != nil {
-		return rejected, err
-	}
+func (h *Handler) combinedProxies(c *httpx.Ctx, d auth.Download) (*httpx.Response, error) {
 	ctx := materializeContext(h.withRepo(c.Context()))
-	delivery, list, err := h.resource(ctx, nil)
-	if err != nil {
-		return providerFailure(ctx, err)
-	}
+	delivery := &delivery{h: h, config: d.Config, head: d.Head, profileID: d.Config.ProfileID}
+	list := d.Config.Subscriptions
 	if err := delivery.capture(ctx); err != nil {
 		return providerFailure(ctx, err)
 	}
+	var err error
 	all := []proxy{}
 	prepared := map[string][]proxy{}
 	updates := []staged{}
@@ -158,16 +155,10 @@ func (h *Handler) combinedProxies(c *httpx.Ctx) (*httpx.Response, error) {
 	}
 	return providerResponse(all, "", combinedHeader(details, len(all)))
 }
-func (h *Handler) subscriptionProxies(c *httpx.Ctx) (*httpx.Response, error) {
-	if rejected, err := h.authorize(c); err != nil || rejected != nil {
-		return rejected, err
-	}
+func (h *Handler) subscriptionProxies(c *httpx.Ctx, d auth.Download) (*httpx.Response, error) {
 	id := c.Param("sub_id")
-	delivery, list, err := h.resource(c.Context(), &id)
-	if err != nil {
-		logProviderFailure(c.Context(), err)
-		return httpx.Message(500, false, msgProviderFailed), nil
-	}
+	delivery := &delivery{h: h, config: d.Config, head: d.Head, profileID: d.Config.ProfileID}
+	list := d.Config.Subscriptions
 	index := findSubscription(list, id)
 	if index < 0 {
 		return httpx.Message(404, false, "Subscription not found"), nil

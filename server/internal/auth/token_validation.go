@@ -83,5 +83,17 @@ func ValidateSystemTokenOrJWT(c *httpx.Ctx, r *repo.Repository, config *model.Sy
 	if urlToken != "" && equalCredential(urlToken, configToken) == 1 {
 		return ValidateResult{Valid: true}, nil
 	}
-	return ValidateResult{Message: invalidOrMissingMsg}, nil
+	return ValidateResult{Message: invalidOrMissingMsg, profileID: matchedProfile(settings, urlToken)}, nil
+}
+
+func matchedProfile(settings *model.SystemConfig, candidate string) string {
+	var id string
+	if candidate != "" {
+		for profileID, token := range settings.ProfileTokens.All() {
+			if equalCredential(candidate, token) == 1 {
+				id = profileID
+			}
+		}
+	}
+	return id
 }

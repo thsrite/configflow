@@ -13,7 +13,6 @@ import (
 	"configflow/internal/gateway/draft"
 	"configflow/internal/gateway/host"
 	"configflow/internal/httpx"
-	"configflow/internal/model"
 	"configflow/internal/repo"
 	"configflow/internal/routersplit"
 	"configflow/internal/setupflow"
@@ -43,8 +42,8 @@ func (h *Handler) Register(r *httpx.Router) {
 			}
 			r.Handle(methods, root.editor+suffix, root.endpoint+".linux_gateway_settings", auth.Require(h.editor))
 		}
-		r.GET(root.provider+"/rules/<path:rule_id>", root.endpoint+".linux_gateway_rule_provider", h.provider)
-		r.GET(root.provider+"/source/<path:rule_id>", root.endpoint+".linux_gateway_source_provider", h.provider)
+		auth.RegisterDownload(r, root.provider+"/rules/<path:rule_id>", root.endpoint+".linux_gateway_rule_provider", h.Repo, auth.ProfileConfiguration, h.provider)
+		auth.RegisterDownload(r, root.provider+"/source/<path:rule_id>", root.endpoint+".linux_gateway_source_provider", h.Repo, auth.ProfileConfiguration, h.provider)
 	}
 }
 
@@ -92,30 +91,9 @@ func (h *Handler) editor(c *httpx.Ctx) (*httpx.Response, error) {
 	}
 	return httpx.JSON(json.RawMessage(data)).NoStore(), nil
 }
-func (h *Handler) provider(c *httpx.Ctx) (*httpx.Response, error) {
-	// One committed typed read serves both the credential check and the
-	// rendered provider, so a token rotation can never split them.
-	if h == nil || h.Repo == nil {
-		return nil, errors.New("api/linuxgateway: repository is nil")
-	}
-	repository := h.Repo
-	profileID, err := repository.ResolveProfileID(c.Context(), c.Param("profile_id"))
-	if err != nil {
-		return nil, err
-	}
-	native, err := repository.Config(c.Context(), profileID, nil)
-	if err != nil {
-		return nil, err
-	}
-	system := model.System{SystemConfig: native.SystemConfig, Backup: native.Backup}
-	validation, err := auth.ValidateSystemTokenOrJWT(c, repository, &system)
-	if err != nil {
-		return nil, err
-	}
-	if !validation.Valid {
-		return httpx.Message(401, false, validation.Message), nil
-	}
-	gw := gateway.NewConfigWithReader(repository, native, h.RuleReader)
+func (h *Handler) provider(c *httpx.Ctx, d auth.Download) (*httpx.Response, error) {
+	gw := gateway.NewConfigWithReader(h.Repo, d.Config, h.RuleReader)
+	var err error
 	var content string
 	if strings.Contains(c.Request.URL.Path, "/linux-gateway/source/") {
 		content, err = gw.SourceYAML(c.Context(), c.Param("rule_id"), nil)

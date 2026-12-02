@@ -433,11 +433,12 @@ func Require(next httpx.HandlerFunc) httpx.HandlerFunc {
 	}
 }
 
-// ValidateResult is the {'valid': bool, 'message': str} of
-// validate_token_or_jwt.
+// ValidateResult reports unrestricted access in Valid. A profile token only
+// authorizes the specific download checked by RegisterDownload.
 type ValidateResult struct {
-	Valid   bool
-	Message string
+	Valid     bool
+	Message   string
+	profileID string
 }
 
 // equalCredential compares secrets without leaking their matching prefix or length.
@@ -511,17 +512,18 @@ func Gate(c *httpx.Ctx) (*httpx.Response, error) {
 		return nil, nil
 	}
 	token, ok := bearerOf(c)
-	if !ok {
-		return httpx.Message(401, false, msgLoginRequired), nil
+	message := msgLoginRequired
+	if ok {
+		result, err := VerifyToken(token)
+		if err != nil {
+			return nil, err
+		}
+		if !result.Failed() {
+			return nil, nil
+		}
+		message = msgSessionInvalid
 	}
-	result, err := VerifyToken(token)
-	if err != nil {
-		return nil, err
-	}
-	if result.Failed() {
-		return httpx.Message(401, false, msgSessionInvalid), nil
-	}
-	return nil, nil
+	return c.LoginChallenge(message)
 }
 
 // Install adds the gate before profile resolution so unauthenticated requests
