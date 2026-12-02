@@ -54,8 +54,8 @@ const (
 
 const (
 	msgTemplateSecret = "不能使用初始模板的默认密码 123456，请自己设置一个"
-	msgSecretFormat   = "控制面板密码需为 8–64 个字母、数字或符号，不含空格"
-	msgSecretRequired = "请设置控制面板密码：Mihomo 控制面板（external-controller）需要用它防止他人访问"
+	msgSecretFormat   = "Mihomo 控制面板密码需为 8–64 个字母、数字或符号，不含空格"
+	msgSecretRequired = "请设置 Mihomo 控制面板密码：Mihomo 控制面板（external-controller）需要用它防止他人访问"
 	msgBaseParse      = "Mihomo 基础 YAML 无法解析，请先修正基础配置"
 	msgBaseMapping    = "Mihomo 基础配置必须是 YAML 对象"
 	msgEmptyBase      = "基础配置为空，已使用初始模板"
