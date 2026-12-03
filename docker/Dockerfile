@@ -105,7 +105,7 @@ RUN npm run build
 # Stage 5: 内置 Sub-Store bundle（可在线更新到 /data/sub-store/runtime）
 # ==============================================================================
 FROM --platform=$BUILDPLATFORM alpine:3.24 AS sub-store
-ARG SUB_STORE_VERSION=2.42.3
+ARG SUB_STORE_VERSION=2.44.37
 ADD --chmod=644 https://github.com/sub-store-org/Sub-Store/releases/download/${SUB_STORE_VERSION}/sub-store.bundle.js /rootfs/opt/sub-store/sub-store.bundle.js
 # ADD --chmod 也作用于它创建的上级目录（会变成 0644），这里恢复目录的 0755。
 RUN chmod 755 /rootfs/opt /rootfs/opt/sub-store && echo "${SUB_STORE_VERSION}" > /rootfs/opt/sub-store/VERSION
