@@ -16,6 +16,7 @@ import (
 	"configflow/internal/health/check"
 	"configflow/internal/httpx"
 	"configflow/internal/jsondecode"
+	"configflow/internal/lifecycle"
 	"configflow/internal/model"
 	"configflow/internal/provider"
 	"configflow/internal/repo"
@@ -115,10 +116,10 @@ func (h *Handler) Register(r *httpx.Router) {
 	r.Handle([]string{"GET", "PUT", "DELETE"}, "/api/aggregations/<agg_id>", "subscription_aggregations.handle_subscription_aggregation_item", auth.Require(h.item))
 	r.GET("/api/aggregations/<agg_id>/count", "subscription_aggregations.get_aggregation_node_count", auth.Require(h.count))
 	r.GET("/api/aggregations/<agg_id>/preview", "subscription_aggregations.preview_aggregation_nodes", auth.Require(h.preview))
-	r.GET("/api/aggregations/<agg_id>/provider", "subscription_aggregations.get_aggregation_provider", h.download)
+	auth.RegisterDownload(r, "/api/aggregations/<agg_id>/provider", "subscription_aggregations.get_aggregation_provider", h.Repo, auth.AggregationProvider, h.download)
 	r.GET("/api/aggregations/<resource_id>/health-impact", "subscription_aggregations.health_impact", auth.Require(h.healthImpact))
 	r.POST("/api/aggregations/reorder", "subscription_aggregations.reorder_aggregations", auth.Require(h.reorder))
-	r.GET("/api/profiles/<profile_id>/aggregations/<agg_id>/provider", "profiles.profile_aggregation_provider", h.download)
+	auth.RegisterDownload(r, "/api/profiles/<profile_id>/aggregations/<agg_id>/provider", "profiles.profile_aggregation_provider", h.Repo, auth.AggregationProvider, h.download)
 }
 
 func (h *Handler) collection(c *httpx.Ctx) (*httpx.Response, error) {
@@ -246,14 +247,25 @@ func (h *Handler) count(c *httpx.Ctx) (*httpx.Response, error) {
 
 func (h *Handler) preview(c *httpx.Ctx) (*httpx.Response, error) {
 	ctx := h.withRepo(c.Context())
-	config, agg, _, err := h.providerResource(ctx, c.Param("agg_id"))
+	r, err := h.repo(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if agg == nil {
+	id := c.Param("agg_id")
+	readCtx := lifecycle.Detach(ctx)
+	profileID, err := r.ResolveProfileID(readCtx, "")
+	if err != nil {
+		return nil, err
+	}
+	config, err := r.Config(readCtx, profileID, repo.ResourceRoots{"subscription_aggregations": {id}})
+	if err != nil {
+		return nil, err
+	}
+	index := find(config.Aggregations, id)
+	if index < 0 {
 		return httpx.Message(404, false, "Aggregation not found"), nil
 	}
-	result, err := h.generateConfig(ctx, *agg, config, generation.Options{Persist: true})
+	result, err := h.generateConfig(ctx, config.Aggregations[index], config, generation.Options{Persist: true})
 	if err != nil {
 		return renderFailure(err), nil
 	}
@@ -265,17 +277,14 @@ func (h *Handler) preview(c *httpx.Ctx) (*httpx.Response, error) {
 	}{true, len(result.Proxies), result.Proxies, result.SubscriptionNodeCounts}), nil
 }
 
-func (h *Handler) download(c *httpx.Ctx) (*httpx.Response, error) {
-	config, agg, head, err := h.providerResource(c.Context(), c.Param("agg_id"))
-	if err != nil {
-		return nil, err
-	}
-	if rejected, err := h.authorize(c); err != nil || rejected != nil {
-		return rejected, err
-	}
-	if agg == nil {
+func (h *Handler) download(c *httpx.Ctx, d auth.Download) (*httpx.Response, error) {
+	config := d.Config
+	id := c.Param("agg_id")
+	index := find(config.Aggregations, id)
+	if index < 0 {
 		return httpx.Message(404, false, "Aggregation not found"), nil
 	}
+	agg := &config.Aggregations[index]
 	if on, err := aggregationEnabled(agg); err != nil {
 		return nil, err
 	} else if !on {
@@ -286,7 +295,7 @@ func (h *Handler) download(c *httpx.Ctx) (*httpx.Response, error) {
 		return httpx.Message(400, false, err.Error()), nil
 	}
 	format, _ := c.Arg("format")
-	return h.serve(c, config, head, c.Param("agg_id"), func(ctx context.Context) (*httpx.Response, error) {
+	return h.serve(c, config, d.Head, id, func(ctx context.Context) (*httpx.Response, error) {
 		ctx = h.withRepo(ctx)
 		result, err := h.generateConfig(ctx, *agg, config, generation.Options{Persist: true, Format: format})
 		if err != nil {

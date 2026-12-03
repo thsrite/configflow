@@ -17,7 +17,7 @@ import (
 	"configflow/internal/model"
 )
 
-var sensitiveSystemSettings = map[string]bool{"config_token": true, "rule_proxy_token": true, "retired_rule_proxy_tokens": true}
+var sensitiveSystemSettings = map[string]bool{"config_token": true, "profile_tokens": true, "rule_proxy_token": true, "retired_rule_proxy_tokens": true}
 
 // checkMigrationPath is _check_migration_path: path is inside the data
 // directory and no component below it is a symbolic link.

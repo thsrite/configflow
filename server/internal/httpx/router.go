@@ -25,8 +25,11 @@ type Route struct {
 	// PreservePlainErrors keeps explicit text/plain error bodies returned by
 	// shell-facing downloads. JSON and unexpected errors retain API policy.
 	PreservePlainErrors bool
-	parts               []part
-	allowed             []string
+	// OnProfileError lets a self-authenticating route mask profile lookup
+	// errors until its credentials have been checked.
+	OnProfileError func(*Ctx, error) (*Response, error)
+	parts          []part
+	allowed        []string
 }
 
 // Blueprint is request.blueprint: the endpoint before its last dot.

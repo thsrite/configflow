@@ -467,6 +467,11 @@ func storedTag(sink *issueSink, pointer jsontext.Pointer) string {
 		for typ != nil && typ.Kind() == reflect.Pointer {
 			typ = typ.Elem()
 		}
+		// Values of a credential map inherit the field tag, including when
+		// the settings member is decoded directly from a storage row.
+		if tag == secretTag && orderedElem(typ) == reflect.TypeFor[string]() {
+			return secretTag
+		}
 		tag = ""
 		switch {
 		case typ == nil:

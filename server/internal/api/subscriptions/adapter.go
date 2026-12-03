@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 
-	"configflow/internal/auth"
 	"configflow/internal/convert"
 	"configflow/internal/httpx"
 	"configflow/internal/jsondecode"
@@ -310,20 +309,6 @@ func reorder(current []model.Subscription, body json.RawMessage) ([]model.Subscr
 	out, missing := rules.Reorder(current, request.IDs, request.Position, func(item model.Subscription) string { return item.ID })
 	return out, missing, nil
 }
-func (h *Handler) authorize(c *httpx.Ctx) (*httpx.Response, error) {
-	r, err := h.repo(c.Context())
-	if err != nil {
-		return nil, err
-	}
-	v, err := auth.ValidateSystemTokenOrJWT(c, r, nil)
-	if err != nil {
-		return nil, err
-	}
-	if !v.Valid {
-		return httpx.Message(401, false, v.Message), nil
-	}
-	return nil, nil
-}
 func failureDetail(err error) string { return "request_failed (" + weburl.SafeErrorDetails(err) + ")" }
 func referenceError(err error) bool  { var e *rules.StrategyReferenceError; return errors.As(err, &e) }
 
@@ -337,29 +322,6 @@ type delivery struct {
 }
 type staged struct{ updates []provider.CacheWrite }
 
-func (h *Handler) resource(ctx context.Context, id *string) (*delivery, []model.Subscription, error) {
-	ctx = lifecycle.Detach(ctx)
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	r, err := h.repo(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	profileID, err := r.ResolveProfileID(ctx, "")
-	if err != nil {
-		return nil, nil, err
-	}
-	roots := repo.ResourceRoots{"subscriptions": nil}
-	if id != nil {
-		roots["subscriptions"] = []string{*id}
-	}
-	config, head, err := r.ConfigAt(ctx, profileID, roots)
-	if err != nil {
-		return nil, nil, err
-	}
-	return &delivery{h: h, config: config, head: head, profileID: profileID}, config.Subscriptions, nil
-}
 func (d *delivery) capture(ctx context.Context) error {
 	main, err := convert.MihomoDocument(ctx, d.config, convert.MihomoOptions{SkipProviderPreflight: true})
 	if err != nil {

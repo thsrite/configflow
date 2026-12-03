@@ -101,7 +101,18 @@ func (r *Repository) Config(ctx context.Context, profileID string, roots Resourc
 // two reads with equal heads resolve the same configuration. head is nil
 // inside a write transaction or section updater (a working copy has no head).
 func (r *Repository) ConfigAt(ctx context.Context, profileID string, roots ResourceRoots) (result *model.Config, head *store.Head, err error) {
+	return r.ConfigAtWithRoots(ctx, profileID, func(*model.SystemConfig) (ResourceRoots, error) { return roots, nil })
+}
+
+// ConfigAtWithRoots chooses additional resource roots from the same immutable
+// settings generation as the resolved configuration. A rejected choice returns
+// before resolving resources. The callback must not modify settings.
+func (r *Repository) ConfigAtWithRoots(ctx context.Context, profileID string, choose func(*model.SystemConfig) (ResourceRoots, error)) (result *model.Config, head *store.Head, err error) {
 	head, err = r.borrowAt(ctx, func(document *model.Document, shared bool) error {
+		roots, err := choose(&document.System.SystemConfig)
+		if err != nil {
+			return err
+		}
 		result, err = resolveConfig(document, profileID, roots, agentCopyNone, shared)
 		return err
 	})
@@ -278,6 +289,8 @@ func (r *Repository) DeleteProfile(ctx context.Context, profileID, newDefaultID 
 			if isDefault {
 				id := newDefaultID
 				document.System.SystemConfig.DefaultProfileID = &id
+			}
+			if document.System.SystemConfig.ProfileTokens.Delete(profileID) || isDefault {
 				document.System.Revision++
 			}
 			return nil

@@ -433,11 +433,12 @@ func Require(next httpx.HandlerFunc) httpx.HandlerFunc {
 	}
 }
 
-// ValidateResult is the {'valid': bool, 'message': str} of
-// validate_token_or_jwt.
+// ValidateResult reports unrestricted access in Valid. A profile token only
+// authorizes the specific download checked by RegisterDownload.
 type ValidateResult struct {
-	Valid   bool
-	Message string
+	Valid     bool
+	Message   string
+	profileID string
 }
 
 // equalCredential compares secrets without leaking their matching prefix or length.

@@ -300,6 +300,9 @@ func profileContext(c *Ctx) (*Response, error) {
 	}
 	id, err := c.app.Repo.ResolveProfile(c.ctx, nil, nil)
 	if err != nil {
+		if c.route != nil && c.route.OnProfileError != nil {
+			return c.route.OnProfileError(c, err)
+		}
 		return nil, err
 	}
 	c.ProfileID = id

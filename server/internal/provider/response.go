@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"configflow/internal/auth"
 	"configflow/internal/clock"
 	"configflow/internal/faultprobe"
 	"configflow/internal/httpx"
@@ -43,6 +44,7 @@ var (
 // copy (no head) gets a unique solo number and is never shared.
 type flightKey struct {
 	kind, profileID, itemID, format, regex, excludeRegex string
+	scoped                                               bool
 	head                                                 store.Head
 	solo                                                 uint64
 }
@@ -130,10 +132,13 @@ func mimetype(header http.Header) string {
 
 func (s *Service) serve(c *httpx.Ctx, kind, itemID, profileID string, head *store.Head, render Render) (*httpx.Response, error) {
 	format, _ := c.Arg("format")
-	fallback := format == ""
+	scoped := auth.IsProfileDownload(c.Context())
+	// On-disk last-good and published files belong to the main credential.
+	fallback := format == "" && !scoped
 	regex, _ := c.Arg("regex")
 	exclude, _ := c.Arg("exclude_regex")
 	key := newFlightKey(kind, profileID, itemID, format, regex, exclude, head)
+	key.scoped = scoped // profile and configuration head identify this token generation
 	renderCtx := lifecycle.Detach(c.Context())
 	if err := renderCtx.Err(); err != nil {
 		return nil, err

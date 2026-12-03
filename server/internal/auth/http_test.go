@@ -215,3 +215,21 @@ func TestClaimsWithErrorKeyAreRejected(t *testing.T) {
 		t.Fatal(res.Text())
 	}
 }
+
+func TestProfileTokenRequiresRegisteredDownloadPolicy(t *testing.T) {
+	srv := httpxtest.New(t, httpxtest.Options{Auth: true, Register: httpxtest.Routes(func(router *httpx.Router) {
+		router.GET("/api/subscriptions/<sub_id>/proxies", "subscriptions.get_subscription_proxies", func(*httpx.Ctx) (*httpx.Response, error) {
+			return httpx.Text(200, "unscoped"), nil
+		})
+	})})
+	token, err := srv.Repo.UpdateProfileAccessToken(srv.Context(), "default", func() (string, error) { return "synthetic-profile-token", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/subscriptions/s/proxies"
+	invalid := srv.Get(path, httpxtest.Query("token", "synthetic-invalid")).WantStatus(401)
+	scoped := srv.Get(path, httpxtest.Query("token", token)).WantStatus(401)
+	if string(invalid.Body) != string(scoped.Body) {
+		t.Fatal("unregistered route disclosed a profile credential")
+	}
+}

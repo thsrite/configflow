@@ -49,7 +49,7 @@
       "actualUI": true,
       "mock": false,
       "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
-      "recapturedAt": "2026-12-01T14:45:48.286Z"
+      "recapturedAt": "2026-12-02T08:19:11.604Z"
     },
     {
       "file": "agent-shell-single-default.jpg",
@@ -222,6 +222,30 @@
       "mock": false,
       "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
       "recapturedAt": "2026-12-01T15:20:53.366Z"
+    },
+    {
+      "file": "profiles-access-token.jpg",
+      "scene": "配置空间卡片：已设置专属访问令牌",
+      "viewport": {
+        "width": 1280,
+        "height": 2400
+      },
+      "actualUI": true,
+      "mock": false,
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-02T08:19:11.604Z"
+    },
+    {
+      "file": "generate-profile-token.jpg",
+      "scene": "配置生成：复制本空间专属令牌的订阅链接",
+      "viewport": {
+        "width": 1660,
+        "height": 2400
+      },
+      "actualUI": true,
+      "mock": false,
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-02T08:32:14.251Z"
     }
   ],
   "browserErrors": []

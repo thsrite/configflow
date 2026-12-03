@@ -36,6 +36,23 @@ func effectiveClientGroup(group model.ProxyGroup, config *model.Config) (*model.
 	result.ProxiesOrder, result.ProxyOrder, result.URL, result.Interval, result.Strategy = source.ProxiesOrder, source.ProxyOrder, source.URL, source.Interval, source.Strategy
 	return &result, nil
 }
+func effectiveClientGroups(config *model.Config) ([]model.ProxyGroup, error) {
+	var groups []model.ProxyGroup
+	for _, group := range config.Profile.ProxyGroups {
+		if !enabled(group.Enabled) {
+			continue
+		}
+		effective, err := effectiveClientGroup(group, config)
+		if err != nil {
+			return nil, err
+		}
+		if effective != nil {
+			groups = append(groups, *effective)
+		}
+	}
+	return groups, nil
+}
+
 func clientGroupSources(group model.ProxyGroup) (manual, aggregations, groups, subscriptions []string) {
 	if group.ManualNodes != nil {
 		manual = *group.ManualNodes

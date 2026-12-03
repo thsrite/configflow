@@ -241,6 +241,33 @@ try {
   await page.locator('#agent-port').fill('18082')
   await capture('oxidns-shell-ha-prepare', 'Shell OxiDNS HA：准备安装，安装核心默认勾选', dialog)
 
+  if (!only.size || only.has('profiles-access-token') || only.has('generate-profile-token')) {
+    const api = `http://127.0.0.1:${apiPort}/api`
+    const backup = await fetch(`${api}/config/export`, { headers: authorized })
+    if (!backup.ok) throw new Error(`config/export: ${backup.status}`)
+    const demo = await backup.json()
+    const id = demo.system.system_config.default_profile_id || 'default'
+    demo.system.system_config.config_token = 'synthetic-main-token'
+    demo.system.system_config.profile_tokens = { [id]: 'synthetic-profile-token' }
+    const imported = await fetch(`${api}/config/import`, {
+      method: 'POST', headers: { ...authorized, 'Content-Type': 'application/json' }, body: JSON.stringify(demo),
+    })
+    if (!imported.ok) throw new Error(`config/import: ${imported.status}`)
+    await page.goto(`${base}/profiles`)
+    const card = page.locator('.cf-list-in').filter({ has: page.getByRole('region', { name: '专属访问令牌' }) }).first()
+    await card.getByText('已设置', { exact: true }).waitFor()
+    await capture('profiles-access-token', '配置空间卡片：已设置专属访问令牌', card)
+    const previousViewport = page.viewportSize()
+    await page.setViewportSize({ ...previousViewport, width: 1660 })
+    await page.goto(`${base}/generate`)
+    const links = page.locator('footer[aria-label="订阅地址"]')
+    await links.getByText('本空间专属令牌（分享给别人）', { exact: true }).click()
+    const url = await links.getByRole('textbox').inputValue()
+    if (!url.endsWith('?token=synthetic-profile-token')) throw new Error('订阅链接没有使用演示专属令牌')
+    await capture('generate-profile-token', '配置生成：复制本空间专属令牌的订阅链接', links)
+    await page.setViewportSize(previousViewport)
+  }
+
   // Import a configuration-only backup containing synthetic demo Agents (no run records)
   // to trigger the restore banner and per-card "待重新发布" markers.
   const needRestored = !only.size || only.has('agents-backup-restored-desktop-light') || only.has('agents-backup-restored-mobile-dark')

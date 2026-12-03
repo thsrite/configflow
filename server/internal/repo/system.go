@@ -112,41 +112,65 @@ type sanitizationTokens struct {
 	head      store.Head
 	ruleProxy TokenSet
 	agents    TokenSet
+	profiles  model.OrderedMap[string]
 }
 
-// sanitizationTokensNow is _sanitization_tokens: the tokens of the current
+// outputTokensNow is _sanitization_tokens: the tokens of the current
 // generation, remembered by store head. Inside a transaction the working
 // copy is read and nothing is cached.
-func (r *Repository) sanitizationTokensNow(ctx context.Context) (TokenSet, TokenSet, error) {
+func (r *Repository) outputTokensNow(ctx context.Context) (*sanitizationTokens, error) {
 	if r.InTransaction(ctx) {
 		document, _, err := r.workingModel(ctx)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		ruleProxy, agents := sanitizationTokensModel(&document.System)
-		return ruleProxy, agents, nil
+		return outputTokensModel(&document.System), nil
 	}
 	if snapshot := r.lockedSnapshot(ctx); snapshot != nil {
-		ruleProxy, agents := sanitizationTokensModel(&snapshot.entry.Model.System)
-		return ruleProxy, agents, nil
+		return outputTokensModel(&snapshot.entry.Model.System), nil
 	}
 	var head store.Head
 	if err := r.store.Reading(func(connection *store.Conn) error { var err error; head, err = connection.Head(); return err }); err != nil {
 		if _, failure := r.readEntry(ctx, false); failure != nil {
-			return nil, nil, failure
+			return nil, failure
 		}
-		return nil, nil, err
+		return nil, err
 	}
 	if cached := r.tokensCache.Load(); cached != nil && cached.head.SameConfig(head) {
-		return cached.ruleProxy, cached.agents, nil
+		return cached, nil
 	}
 	entry, err := r.readEntry(ctx, false)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	ruleProxy, agents := sanitizationTokensModel(&entry.Model.System)
-	r.tokensCache.Store(&sanitizationTokens{head: entry.Head, ruleProxy: ruleProxy, agents: agents})
-	return ruleProxy, agents, nil
+	tokens := outputTokensModel(&entry.Model.System)
+	tokens.head = entry.Head
+	r.tokensCache.Store(tokens)
+	return tokens, nil
+}
+
+func outputTokensModel(system *model.System) *sanitizationTokens {
+	rules, agents := sanitizationTokensModel(system)
+	return &sanitizationTokens{ruleProxy: rules, agents: agents, profiles: system.SystemConfig.ProfileTokens}
+}
+
+// OutputTokens returns all stored tokens used by the response and log redactors.
+func (r *Repository) OutputTokens(ctx context.Context) ([]string, error) {
+	tokens, err := r.outputTokensNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(tokens.ruleProxy)+len(tokens.agents)+tokens.profiles.Len())
+	for token := range tokens.ruleProxy {
+		out = append(out, token)
+	}
+	for token := range tokens.agents {
+		out = append(out, token)
+	}
+	for _, token := range tokens.profiles.All() {
+		out = append(out, token)
+	}
+	return out, nil
 }
 
 type agentCredentials struct {
@@ -252,21 +276,25 @@ func sanitizationTokensModel(system *model.System) (TokenSet, TokenSet) {
 // the Agent tokens from the same repository generation. Both sets are read-only
 // and for output sanitization only.
 func (r *Repository) SanitizationTokens(ctx context.Context) (ruleProxy, agents TokenSet, err error) {
-	return r.sanitizationTokensNow(ctx)
+	tokens, err := r.outputTokensNow(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tokens.ruleProxy, tokens.agents, nil
 }
 
 // RuleProxyTokensForSanitization is rule_proxy_tokens_for_sanitization: the
 // persisted current and retired rule proxy tokens, for output sanitization
 // only. The set is shared: do not modify it.
 func (r *Repository) RuleProxyTokensForSanitization(ctx context.Context) (TokenSet, error) {
-	ruleProxy, _, err := r.sanitizationTokensNow(ctx)
+	ruleProxy, _, err := r.SanitizationTokens(ctx)
 	return ruleProxy, err
 }
 
 // AgentTokensForSanitization is agent_tokens_for_sanitization: the persisted
 // Agent credentials, for output sanitization only. Do not modify the set.
 func (r *Repository) AgentTokensForSanitization(ctx context.Context) (TokenSet, error) {
-	_, agents, err := r.sanitizationTokensNow(ctx)
+	_, agents, err := r.SanitizationTokens(ctx)
 	return agents, err
 }
 

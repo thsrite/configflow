@@ -52,9 +52,9 @@ func (h *Handler) Register(r *httpx.Router) {
 	r.GET("/api/subscriptions/<sub_id>/nodes", "subscriptions.get_subscription_nodes", auth.Require(h.subscriptionNodes))
 	r.POST("/api/subscriptions/<sub_id>/fetch", "subscriptions.fetch_subscription", auth.Require(h.fetchSubscription))
 	r.GET("/api/subscriptions/test", "subscriptions.test_subscription_route", h.testRoute)
-	r.GET("/api/subscriptions/proxies", "subscriptions.get_all_subscription_proxies", h.combinedProxies)
-	r.GET("/api/subscriptions/<sub_id>/proxies", "subscriptions.get_subscription_proxies", h.subscriptionProxies)
-	r.GET("/api/profiles/<profile_id>/subscriptions/<sub_id>/proxies", "profiles.profile_subscription_proxies", h.subscriptionProxies)
+	auth.RegisterDownload(r, "/api/subscriptions/proxies", "subscriptions.get_all_subscription_proxies", h.Repo, auth.CombinedSubscriptions, h.combinedProxies)
+	auth.RegisterDownload(r, "/api/subscriptions/<sub_id>/proxies", "subscriptions.get_subscription_proxies", h.Repo, auth.SubscriptionProvider, h.subscriptionProxies)
+	auth.RegisterDownload(r, "/api/profiles/<profile_id>/subscriptions/<sub_id>/proxies", "profiles.profile_subscription_proxies", h.Repo, auth.SubscriptionProvider, h.subscriptionProxies)
 }
 
 func (h *Handler) healthImpact(c *httpx.Ctx) (*httpx.Response, error) {

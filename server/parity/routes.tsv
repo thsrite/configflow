@@ -1,4 +1,4 @@
-# method	path	python handler	go package	status
+# method	path	python handler (- = added after the Go rewrite)	go package	status
 GET	/api/agents	routes.agents.handle_agents	api/agents	done
 POST	/api/agents	routes.agents.handle_agents	api/agents	done
 DELETE	/api/agents/<agent_id>	routes.agents.handle_agent_item	api/agents	done
@@ -113,6 +113,8 @@ GET	/api/aggregations/<agg_id>/preview	routes.aggregations.preview_aggregation_n
 GET	/api/aggregations/<agg_id>/provider	routes.aggregations.get_aggregation_provider	internal/api/aggregations	done
 GET	/api/aggregations/<resource_id>/health-impact	routes.aggregations.health_impact	internal/api/aggregations	done
 POST	/api/aggregations/reorder	routes.aggregations.reorder_aggregations	internal/api/aggregations	done
+DELETE	/api/auth/account	-	internal/api/auth	done
+PUT	/api/auth/account	-	internal/api/auth	done
 POST	/api/auth/login	routes.auth.login	internal/api/auth	done
 GET	/api/auth/status	routes.auth.auth_status	internal/api/auth	done
 GET	/api/auth/verify	routes.auth.verify	internal/api/auth	done
@@ -234,6 +236,9 @@ POST	/api/profiles	routes.profiles.handle_profiles	internal/api/profiles	done
 DELETE	/api/profiles/<profile_id>	routes.profiles.handle_profile	internal/api/profiles	done
 GET	/api/profiles/<profile_id>	routes.profiles.handle_profile	internal/api/profiles	done
 PUT	/api/profiles/<profile_id>	routes.profiles.handle_profile	internal/api/profiles	done
+DELETE	/api/profiles/<profile_id>/access-token	-	internal/api/profiles	done
+GET	/api/profiles/<profile_id>/access-token	-	internal/api/profiles	done
+POST	/api/profiles/<profile_id>/access-token	-	internal/api/profiles	done
 GET	/api/profiles/<profile_id>/agents	routes.profiles.profile_agent_bindings	internal/api/profiles	done
 POST	/api/profiles/<profile_id>/agents/rebind	routes.profiles.rebind_profile_agents	internal/api/profiles	done
 GET	/api/profiles/<profile_id>/aggregations/<agg_id>/provider	routes.profiles.profile_aggregation_provider	internal/api/aggregations	done
@@ -353,6 +358,7 @@ GET	/api/settings/web-port	routes.settings.handle_web_port	internal/api/settings
 POST	/api/settings/web-port	routes.settings.handle_web_port	internal/api/settings	done
 GET	/api/setup	routes.setup.setup_sessions	internal/api/setup	done
 POST	/api/setup	routes.setup.setup_sessions	internal/api/setup	done
+POST	/api/setup-suggestion/dismiss	-	internal/api/settings	done
 GET	/api/setup/<session_id>	routes.setup.setup_session	internal/api/setup	done
 PATCH	/api/setup/<session_id>	routes.setup.setup_session	internal/api/setup	done
 POST	/api/setup/<session_id>/<operation>	routes.setup.setup_action	internal/api/setup	done

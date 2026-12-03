@@ -456,7 +456,7 @@ func TestO17FollowupSameConfigCaches(t *testing.T) {
 	o17AgentWithState(t, r)
 
 	// Populate tokensCache, agentDefault, and configCredentialsCache.
-	if _, _, err := r.sanitizationTokensNow(bg); err != nil {
+	if _, _, err := r.SanitizationTokens(bg); err != nil {
 		t.Fatal(err)
 	}
 	tokens1 := r.tokensCache.Load()
@@ -483,7 +483,7 @@ func TestO17FollowupSameConfigCaches(t *testing.T) {
 		system.Agents[0].Version = "2.0.0"
 		return nil
 	}))
-	if _, _, err := r.sanitizationTokensNow(bg); err != nil {
+	if _, _, err := r.SanitizationTokens(bg); err != nil {
 		t.Fatal(err)
 	}
 	if r.tokensCache.Load() != tokens1 {
@@ -510,7 +510,7 @@ func TestO17FollowupSameConfigCaches(t *testing.T) {
 		system.Agents[0].Token = "tok-rotated"
 		return nil
 	}))
-	if _, _, err := r.sanitizationTokensNow(bg); err != nil {
+	if _, _, err := r.SanitizationTokens(bg); err != nil {
 		t.Fatal(err)
 	}
 	if r.tokensCache.Load() == tokens1 {

@@ -94,8 +94,8 @@
             label="访问令牌"
             persistent-hint
             html-for="config-token"
-            hint="修改后需更新客户端链接；清空会取消保护。"
-            :help="optionHelp('需要限制配置订阅链接的访问者时设置，所有配置共用。', '链接需携带 ?token=xxx，修改令牌后旧链接失效。此令牌同时授予 MCP 管理权限，不应公开分享；清空后取消令牌保护。')"
+            hint="主令牌对所有空间有效，并授予 MCP 管理权限。分享单个空间，请在「配置空间」生成专属访问令牌。"
+            :help="optionHelp('主令牌对所有配置空间有效，并授予 MCP 管理权限。', '链接通过 ?token= 携带主令牌。修改后，需要更新使用它的订阅链接和 MCP 客户端。')"
           >
             <div class="flex items-center gap-1.5">
               <Input
@@ -133,7 +133,7 @@
             persistent-hint
             html-for="mcp-url"
             hint="连接 AI 管理工具；令牌含管理权限，请勿公开。"
-            :help="optionHelp('希望通过支持 MCP 的 AI 客户端管理本服务时使用。', '填写此地址，以 Authorization: Bearer 加访问令牌认证。与订阅共用的令牌拥有管理权限，请勿公开令牌或含令牌的订阅链接。')"
+            :help="optionHelp('希望通过支持 MCP 的 AI 客户端管理本服务时使用。', '填写此地址，以 Authorization: Bearer 加访问令牌认证。请使用主令牌。配置空间的专属令牌没有 MCP 权限。')"
           >
             <div class="flex items-center gap-1.5">
               <Input id="mcp-url" :model-value="mcpUrl" readonly class="min-w-0 bg-background/50 font-mono" />
@@ -639,7 +639,7 @@ const onTokenBlur = async () => {
 }
 
 const onClearToken = async () => {
-  const ok = await confirm('确定清除访问令牌吗？清除后，所有配置的订阅链接都不再需要令牌验证，MCP 也不再受此令牌保护。', {
+  const ok = await confirm('确定清除访问令牌吗？清除后，此令牌将无法用于下载配置或访问 MCP。未开启登录时，任何人都能下载配置。', {
     title: '清除令牌',
     confirmText: '清除'
   })

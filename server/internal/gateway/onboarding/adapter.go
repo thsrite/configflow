@@ -155,6 +155,9 @@ func sanitize(raw json.RawMessage, config Document) (json.RawMessage, error) {
 		return nil, err
 	}
 	tokens := append([]string{system.SystemConfig.RuleProxyToken, system.SystemConfig.ConfigToken, system.SystemConfig.RuleFetchProxy, os.Getenv("AGENT_REGISTRATION_KEY")}, system.SystemConfig.RetiredRuleProxyTokens...)
+	for _, token := range system.SystemConfig.ProfileTokens.All() {
+		tokens = append(tokens, token)
+	}
 	for _, agent := range system.Agents {
 		tokens = append(tokens, agent.Token)
 	}

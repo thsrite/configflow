@@ -234,6 +234,7 @@
       </div>
 
       <footer v-if="current" class="grid min-w-0 items-center gap-3 border-t border-border px-5 py-4 max-md:gap-2 max-md:p-3 @min-[720px]/studio:grid-cols-[220px_minmax(0,1fr)] @min-[720px]/studio:gap-5" aria-label="订阅地址">
+        <slot name="link-token" />
         <div class="min-w-0">
           <h3 class="m-0 flex items-center gap-2 text-[13px] font-semibold">
             <component :is="current.icon" class="size-4 shrink-0 text-primary-accent" aria-hidden="true" />

@@ -3,7 +3,12 @@
     <PageHeader v-if="!agentSettings" title="配置生成" />
 
     <!-- ===== 生成工作台：目标切换 + 编译步骤 + 代码面板 ===== -->
-    <GenerateStudio v-if="!agentSettings" :targets="studioTargets" :profile-id="profileId" :loon-file-name="`${loonConfigName}.lcf`" @copy="copyUrl" />
+    <GenerateStudio v-if="!agentSettings" :targets="studioTargets" :profile-id="profileId" :loon-file-name="`${loonConfigName}.lcf`" @copy="copyUrl">
+      <template #link-token>
+        <RadioChips v-if="profileToken" v-model="linkCredential" :options="linkCredentials"
+          class="col-span-full flex flex-wrap gap-2" aria-label="订阅链接令牌" />
+      </template>
+    </GenerateStudio>
 
     <LinuxGatewaySettings v-model:open="linuxGatewayDialogVisible" :profile-id="profileId" />
 
@@ -673,6 +678,7 @@
 import PageHeader from '@/components/common/PageHeader.vue'
 import OxidnsSettings from '@/components/generate/OxidnsSettings.vue'
 import LinuxGatewaySettings from '@/components/generate/LinuxGatewaySettings.vue'
+import RadioChips from '@/components/common/RadioChips.vue'
 import GenerateStudio from '@/components/generate/GenerateStudio.vue'
 import SettingsWorkspace from '@/components/generate/SettingsWorkspace.vue'
 import MihomoSyncInterval from '@/components/generate/MihomoSyncInterval.vue'
@@ -734,7 +740,7 @@ import { optionHelp } from '@/lib/optionCopy'
 import { isDnsRuleType } from '@/lib/oxidns'
 import { isBlockRoute, isUpstreamValue } from '@/lib/ruleDns'
 import router from '@/router'
-import { generateApi, customConfigApi, ruleApi, ruleSetApi, proxyGroupApi, serverDomainApi, configTokenApi, type PublishGuard } from '@/api'
+import { generateApi, customConfigApi, ruleApi, ruleSetApi, proxyGroupApi, serverDomainApi, configTokenApi, profileApi, type PublishGuard } from '@/api'
 import YamlEditor from '@/components/YamlEditor.vue'
 import api from '@/api'
 import type { RuleDnsSnapshot, RuleSet } from '@/types'
@@ -1147,6 +1153,12 @@ const serverDomain = ref(localStorage.getItem('serverDomain') || window.location
 
 // 配置令牌
 const configToken = ref('')
+const profileToken = ref('')
+const linkCredentials = [
+  { value: 'main', label: '主令牌（自己用）' },
+  { value: 'profile', label: '本空间专属令牌（分享给别人）' },
+] as const
+const linkCredential = ref<'main' | 'profile'>('main')
 
 // Surge Smart 模式相关
 const surgeSmartDialogVisible = ref(false)
@@ -1245,37 +1257,27 @@ const baseUrl = computed(() => {
   return serverDomain.value.replace(/\/+$/, '')
 })
 
-const mihomoUrl = computed(() => {
-  const url = `${baseUrl.value}/api/config/${encodeURIComponent(profileId)}/mihomo`
-  return configToken.value ? `${url}?token=${encodeURIComponent(configToken.value)}` : url
-})
-const surgeUrl = computed(() => {
-  const url = `${baseUrl.value}/api/config/${encodeURIComponent(profileId)}/surge`
-  return configToken.value ? `${url}?token=${encodeURIComponent(configToken.value)}` : url
-})
+function configUrl(path: string) {
+  const url = `${baseUrl.value}/api/config/${encodeURIComponent(profileId)}/${path}`
+  const token = linkCredential.value === 'profile' ? profileToken.value : configToken.value
+  return token ? `${url}?token=${encodeURIComponent(token)}` : url
+}
+const mihomoUrl = computed(() => configUrl('mihomo'))
+const surgeUrl = computed(() => configUrl('surge'))
 // Loon 以链接末段（文件名）作为导入后的配置名称，与后端 loon_config_name 保持一致
 const loonConfigName = computed(() => {
   const name = cfProfileStore.activeProfile.value?.name || ''
   const cleaned = name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim().replace(/^\.+|\.+$/g, '')
   return cleaned || profileId || 'loon'
 })
-const loonUrl = computed(() => {
-  const url = `${baseUrl.value}/api/config/${encodeURIComponent(profileId)}/loon/${encodeURIComponent(loonConfigName.value)}.lcf`
-  return configToken.value ? `${url}?token=${encodeURIComponent(configToken.value)}` : url
-})
-const mosdnsUrl = computed(() => {
-  const url = `${baseUrl.value}/api/config/${encodeURIComponent(profileId)}/mosdns`
-  return configToken.value ? `${url}?token=${encodeURIComponent(configToken.value)}` : url
-})
+const loonUrl = computed(() => configUrl(`loon/${encodeURIComponent(loonConfigName.value)}.lcf`))
+const mosdnsUrl = computed(() => configUrl('mosdns'))
 
 // URL显示
 const mihomoUrlDisplay = computed(() => mihomoUrl.value)
 const surgeUrlDisplay = computed(() => surgeUrl.value)
 const loonUrlDisplay = computed(() => loonUrl.value)
-const oxidnsUrl = computed(() => {
-  const url = `${baseUrl.value}/api/config/${encodeURIComponent(profileId)}/oxidns`
-  return configToken.value ? `${url}?token=${encodeURIComponent(configToken.value)}` : url
-})
+const oxidnsUrl = computed(() => configUrl('oxidns'))
 const mosdnsUrlDisplay = computed(() => mosdnsUrl.value)
 
 /* ---------- 新 UI 的派生数据 ---------- */
@@ -2140,7 +2142,12 @@ onMounted(async () => {
   }
 
   // 加载配置令牌
-  await loadConfigToken()
+  await Promise.all([
+    loadConfigToken(),
+    profileApi.accessToken(profileId).then(({ data }) => {
+      profileToken.value = data.access_token
+    }).catch(() => notify.error('加载专属访问令牌失败')),
+  ])
 })
 
 </script>
