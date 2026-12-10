@@ -47,6 +47,7 @@ type viewMode uint8
 const (
 	viewFull    viewMode = iota // credentials from the live record, histories included
 	viewSummary                 // history-free record
+	viewLive                    // shell and dashboard projection
 )
 
 type viewKey struct {

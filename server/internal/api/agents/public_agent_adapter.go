@@ -165,3 +165,22 @@ func publicDeploymentsModel(record *model.Agent) (json.RawMessage, error) {
 	}
 	return json.Marshal(deployments)
 }
+
+// liveProjection keeps the fields used by the shell, dashboard and publication picker.
+func liveProjection(a *model.Agent) *model.Agent {
+	live := &model.Agent{
+		ID: a.ID, Name: a.Name, ProfileID: a.ProfileID, ServiceType: a.ServiceType,
+		Host: a.Host, Port: a.Port, Version: a.Version, Enabled: a.Enabled, Status: a.Status,
+	}
+	network := a.Network
+	if a.SystemMetrics != nil && a.SystemMetrics.Network != (model.AgentNetwork{}) {
+		network = &a.SystemMetrics.Network
+	}
+	if network != nil {
+		live.Network = &model.AgentNetwork{SpeedRecv: network.SpeedRecv, SpeedSent: network.SpeedSent}
+	}
+	if ha := a.OxiDNSHA; ha != nil {
+		live.OxiDNSHA = &model.HASettings{Enabled: ha.Enabled, GroupID: ha.GroupID, PeerID: ha.PeerID}
+	}
+	return live
+}

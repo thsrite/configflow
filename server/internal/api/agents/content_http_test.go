@@ -370,3 +370,71 @@ func fixtureSaveSubscriptionNodes(ctx context.Context, r *repo.Repository, sub *
 	out, _ := parsed.(map[string]any)
 	return out, nil
 }
+
+func TestLiveAgentSummary(t *testing.T) {
+	f := newContentHTTP(t, true, false)
+	err := f.s.Repo.UpdateSystem(f.s.Context(), func(_ context.Context, system *model.System) error {
+		base := system.Agents[0]
+		system.Agents = nil
+		for i := range 3 {
+			agent := base
+			agent.ID = fmt.Sprintf("agent-%d", i)
+			agent.LatestDeployment = &model.Deployment{DeploymentID: "synthetic", Status: "succeeded"}
+			for j := range 30 {
+				agent.LatestDeployment.Events = append(agent.LatestDeployment.Events, model.OperationEvent{At: "2026-01-01T00:00:00Z", Status: "succeeded", Message: new(fmt.Sprintf("合成部署记录 %d", j))})
+			}
+			agent.Network = &model.AgentNetwork{BytesSent: "123", SpeedRecv: "12"}
+			if i == 0 {
+				agent.SystemMetrics = &model.AgentMetrics{Network: model.AgentNetwork{BytesRecv: "123", SpeedSent: "42"}}
+			}
+			if i == 1 {
+				agent.OxiDNSHA = &model.HASettings{Enabled: new(true), GroupID: "pair", PeerID: "agent-2", VIP: "192.0.2.50"}
+			}
+			if i == 2 {
+				agent.Network = &model.AgentNetwork{BytesSent: "123"}
+			}
+			system.Agents = append(system.Agents, agent)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := f.get("/api/agents?summary=1").WantStatus(200)
+	t.Logf("summary=1: %d bytes", len(full.Body))
+	live := f.get("/api/agents?summary=live").WantStatus(200)
+	t.Logf("summary=live: %d bytes", len(live.Body))
+	var agents []map[string]json.RawMessage
+	if err := json.Unmarshal(live.Body, &agents); err != nil || len(agents) != 3 {
+		t.Fatalf("live response %s: %v", live.Body, err)
+	}
+	var summaries []map[string]json.RawMessage
+	if err := json.Unmarshal(full.Body, &summaries); err != nil || len(summaries) != 3 {
+		t.Fatalf("full response %s: %v", full.Body, err)
+	}
+	for i, record := range agents {
+		for _, name := range []string{"id", "name", "enabled", "status", "profile_id", "host", "port", "version", "service_type"} {
+			if string(record[name]) != string(summaries[i][name]) {
+				t.Errorf("agent %d: %s differs", i, name)
+			}
+		}
+		wantNet := `{"speed_recv":12}`
+		if i == 0 {
+			wantNet = `{"speed_sent":42}`
+		}
+		fields := 10
+		if i == 1 {
+			fields++
+			var ha map[string]any
+			if err := json.Unmarshal(record["oxidns_ha"], &ha); err != nil || len(ha) != 3 || ha["enabled"] != true || ha["group_id"] != "pair" || ha["peer_id"] != "agent-2" {
+				t.Fatalf("unexpected HA projection %s", record["oxidns_ha"])
+			}
+		}
+		if i == 2 {
+			wantNet = "{}"
+		}
+		if len(record) != fields || string(record["network"]) != wantNet || summaries[i]["latest_deployment"] == nil {
+			t.Errorf("unexpected projection %s", live.Body)
+		}
+	}
+}
