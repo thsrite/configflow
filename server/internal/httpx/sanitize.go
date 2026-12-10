@@ -50,7 +50,8 @@ const maxRawJSONDepth = 990
 // A nil context is used only to materialize Body before request finalization;
 // the finalizer still applies the policy to those encoded bytes.
 func writeJSON(c *Ctx, r *Response) error {
-	if r.hasValue {
+	encoded := r.hasValue
+	if encoded {
 		body, err := jsonresp.Encode(r.value)
 		if err != nil {
 			native, changed, normalizeErr := responseValue(r.value)
@@ -90,9 +91,12 @@ func writeJSON(c *Ctx, r *Response) error {
 	if err != nil {
 		return nil
 	} // Python's silent get_json leaves invalid bodies alone.
-	// Repair legacy non-finite literals before native validation. Invalid syntax
-	// otherwise keeps Python's silent get_json behaviour.
-	text, nonFinite := finiteJSON(text)
+	var nonFinite bool
+	if !encoded {
+		// Repair legacy non-finite literals before native validation. Invalid syntax
+		// otherwise keeps Python's silent get_json behaviour.
+		text, nonFinite = finiteJSON(text)
+	}
 	if !json.Valid(text) {
 		return nil
 	}
@@ -109,7 +113,7 @@ func writeJSON(c *Ctx, r *Response) error {
 	if bytes.Equal(bytes.TrimSpace(text), []byte("null")) {
 		return nil
 	}
-	body, err := transformResponse(text, secrets, r.sortValue, c, r.Status)
+	body, err := transformValidResponse(text, secrets, r.sortValue, c, r.Status)
 	if err != nil {
 		return fmt.Errorf("redact JSON response: %w", err)
 	}
