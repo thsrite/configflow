@@ -7,7 +7,7 @@ const POLL_MS = 2000
  * Mihomo 面板「概览」「统计」共用：所在标签可见时每 2 秒读一次连接列表，算出每条连接与总的速率，
  * 并读取客户端设备备注。标签隐藏、页面切到后台时暂停；切回时旧样本已过时，重新建立基线。
  */
-export function useMihomoSnapshot(agentId: () => string, active: Ref<boolean>, reloadToken: () => number | undefined) {
+export function useMihomoSnapshot(agentId: () => string, active: Ref<boolean>, reloadToken: () => number | undefined, notesActive = active) {
   const snapshot = ref<MihomoConnectionsSnapshot | null>(null)
   const error = ref('')
   const notes = ref<Record<string, string>>({})
@@ -36,14 +36,16 @@ export function useMihomoSnapshot(agentId: () => string, active: Ref<boolean>, r
   async function load() {
     controller?.abort()
     controller = new AbortController()
+    const { signal } = controller
     try {
-      const { data } = await mihomoPanelApi.connections(agentId(), { signal: controller.signal })
+      const { data } = await mihomoPanelApi.connections(agentId(), { signal })
+      if (signal.aborted) return
       const result: MihomoConnectionsSnapshot = data.data || { connections: [], uploadTotal: 0, downloadTotal: 0 }
       updateSpeeds(result)
       snapshot.value = result
       error.value = ''
     } catch (failure: any) {
-      if (failure?.code === 'ERR_CANCELED') return
+      if (signal.aborted || failure?.code === 'ERR_CANCELED') return
       error.value = panelError(failure, '暂时无法读取连接。')
     }
   }
@@ -76,14 +78,14 @@ export function useMihomoSnapshot(agentId: () => string, active: Ref<boolean>, r
       controller?.abort()
     } else {
       void load()
-      void loadNotes()
     }
     schedule()
   })
+  watch(notesActive, shown => { if (shown) void loadNotes() })
   watch(reloadToken, () => { if (active.value) void load() })
   onMounted(async () => {
+    if (notesActive.value) void loadNotes()
     if (active.value) {
-      void loadNotes()
       await load()
     }
     schedule()

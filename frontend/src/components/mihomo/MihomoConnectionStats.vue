@@ -248,6 +248,9 @@ const historyError = ref('')
 const saving = ref(false)
 // 没开记录时只有实时
 const live = computed(() => range.value === 'live' || !history.value?.enabled)
+const emit = defineEmits<{ live: [boolean] }>()
+watch(() => live.value && (range.value === 'live' || !!history.value || !!historyError.value),
+  value => emit('live', value), { immediate: true })
 const canToggle = computed(() => !!history.value && !saving.value && (history.value.enabled || history.value.supported))
 
 const description = computed(() => live.value
