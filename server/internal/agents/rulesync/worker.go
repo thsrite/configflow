@@ -257,7 +257,10 @@ func (w *worker) run(ctx context.Context, id string) error {
 	}
 	old := stateOf(a)
 	now := nowSeconds(s.now())
-	if value(old.RetryAt) > now {
+	s.mu.Lock()
+	retry := s.effectiveRetry(id, old)
+	s.mu.Unlock()
+	if retry > now {
 		return nil
 	}
 	if a.Enabled != nil && !*a.Enabled || a.Status != "online" {
