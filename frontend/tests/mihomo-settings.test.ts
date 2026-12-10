@@ -9,7 +9,6 @@ import MihomoPanel from '@/views/MihomoPanel.vue'
 import MihomoSettings from '@/components/generate/MihomoSettings.vue'
 import SettingsWorkspace from '@/components/generate/SettingsWorkspace.vue'
 import SettingsPublishBar from '@/components/generate/SettingsPublishBar.vue'
-import YamlEditor from '@/components/YamlEditor.vue'
 
 const routing = vi.hoisted(() => ({ route: null as any }))
 vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
@@ -143,10 +142,16 @@ describe('Mihomo settings entry', () => {
   })
 })
 
+const EditorStub = defineComponent({
+  props: { modelValue: String },
+  emits: ['update:modelValue'],
+  setup: () => () => h('div')
+})
+
 async function editor() {
   const wrapper = shallowMount(MihomoSettings, {
     props: { open: true, profileId: 'bound', contextLabel: '设备配置 · Gateway' },
-    global: { stubs: { SettingsWorkspace: WorkspaceStub, Button: false, Primitive: false } }
+    global: { stubs: { SettingsWorkspace: WorkspaceStub, YamlEditor: EditorStub, Button: false, Primitive: false } }
   })
   wrappers.push(wrapper)
   await flushPromises()
@@ -194,10 +199,10 @@ describe('Mihomo settings editor', () => {
   it('preserves YAML text and saves to the bound profile before returning the publish receipt', async () => {
     const wrapper = await editor()
     expect(customConfigApi.getMihomo).toHaveBeenCalledExactlyOnceWith('bound')
-    expect(wrapper.getComponent(YamlEditor).props('modelValue')).toBe(initialConfig)
+    expect(wrapper.getComponent(EditorStub).props('modelValue')).toBe(initialConfig)
     expect(wrapper.getComponent(SettingsWorkspace).props('backLabel')).toBe('返回 Mihomo 面板')
     const text = `${initialConfig}\n# preserve spacing\n  \n`
-    wrapper.getComponent(YamlEditor).vm.$emit('update:modelValue', text)
+    wrapper.getComponent(EditorStub).vm.$emit('update:modelValue', text)
     await flushPromises()
     expect(wrapper.getComponent(SettingsWorkspace).props('dirty')).toBe(true)
     const receipt = await wrapper.getComponent(SettingsPublishBar).props('save')()
@@ -209,13 +214,13 @@ describe('Mihomo settings editor', () => {
 
   it('retains an edited draft on save failure, then keeps the saved editor open for further edits', async () => {
     const wrapper = await editor()
-    wrapper.getComponent(YamlEditor).vm.$emit('update:modelValue', '')
+    wrapper.getComponent(EditorStub).vm.$emit('update:modelValue', '')
     await flushPromises()
     vi.mocked(customConfigApi.saveMihomo).mockRejectedValueOnce(new Error('invalid YAML'))
     wrapper.getComponent(SettingsPublishBar).vm.$emit('save-draft')
     await flushPromises()
     expect(wrapper.getComponent(SettingsWorkspace).props()).toMatchObject({ dirty: true, busy: false })
-    expect(wrapper.getComponent(YamlEditor).props('modelValue')).toBe('')
+    expect(wrapper.getComponent(EditorStub).props('modelValue')).toBe('')
     expect(wrapper.emitted('update:open')).toBeUndefined()
     wrapper.getComponent(SettingsPublishBar).vm.$emit('save-draft')
     await flushPromises()
@@ -223,7 +228,7 @@ describe('Mihomo settings editor', () => {
     expect(wrapper.emitted('update:open')).toBeUndefined()
     expect(wrapper.getComponent(SettingsWorkspace).props()).toMatchObject({ open: true, dirty: false, busy: false })
     expect(notify.success).toHaveBeenCalledWith('基础配置草稿已保存')
-    wrapper.getComponent(YamlEditor).vm.$emit('update:modelValue', '# next edit\n')
+    wrapper.getComponent(EditorStub).vm.$emit('update:modelValue', '# next edit\n')
     await flushPromises()
     expect(wrapper.getComponent(SettingsWorkspace).props('dirty')).toBe(true)
     wrapper.getComponent(SettingsPublishBar).vm.$emit('save-draft')
@@ -245,7 +250,7 @@ describe('Mihomo settings editor', () => {
     expect(customConfigApi.saveMihomo).not.toHaveBeenCalled()
     await wrapper.get('button').trigger('click')
     await flushPromises()
-    expect(wrapper.getComponent(YamlEditor).props('modelValue')).toBe(initialConfig)
+    expect(wrapper.getComponent(EditorStub).props('modelValue')).toBe(initialConfig)
   })
 
   it('does not return a publish receipt after the editor unmounts, or start duplicate saves', async () => {
