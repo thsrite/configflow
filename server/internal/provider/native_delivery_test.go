@@ -202,3 +202,40 @@ func TestN88dProviderPathsUseSharedURLCompatibility(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkCaptureProviderWave(b *testing.B) {
+	config, _, _ := deliveryFixture(8, 0)
+	env := convert.DefaultMihomoEnvironment()
+	env.ProviderInterval = func(model.MihomoSettings) (int64, error) { return 3600, nil }
+	env.LoadSubscriptionCache = func(context.Context, string) (json.RawMessage, error) { return nil, nil }
+	b.Cleanup(convert.OverrideMihomoEnvironmentForTest(b, env))
+	var nodes, feeds []string
+	for _, feed := range config.Subscriptions {
+		feeds = append(feeds, feed.ID)
+	}
+	for i := range 300 {
+		id := fmt.Sprintf("node-%d", i)
+		nodes = append(nodes, id)
+		config.Nodes = append(config.Nodes, model.Node{ID: id, Name: id, Type: "http", Server: "example.com", Port: model.IntPtr(80)})
+	}
+	config.Profile.ProxyGroups = []model.ProxyGroup{{ID: "group", Name: "Group", Type: "select", ManualNodes: &nodes, Subscriptions: &feeds}}
+	check, err := convert.MihomoDocument(b.Context(), config, convert.MihomoOptions{SkipProviderPreflight: true})
+	if err != nil {
+		b.Fatal(err)
+	}
+	if proxies, providers := yamlx.Get(check, "proxies"), yamlx.Get(check, "proxy-providers"); proxies == nil || len(proxies.Content) != len(nodes) || providers == nil || len(providers.Content) != 2*len(feeds) {
+		b.Fatal("incomplete benchmark document")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for range feeds {
+			main, err := convert.MihomoDocument(b.Context(), config, convert.MihomoOptions{SkipProviderPreflight: true})
+			if err != nil {
+				b.Fatal(err)
+			}
+			if _, err := CaptureDelivery("default", main, config.Profile); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+}
