@@ -14,6 +14,7 @@ import (
 	"configflow/internal/textx"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"math/big"
@@ -670,6 +671,15 @@ func CoreUpdateCheck(ctx context.Context, m Registry, id string, force bool) (*P
 	return &PanelResult{Success: true, Data: raw}, err
 }
 
+func panelJSON(body []byte) ([]byte, bool) {
+	text, valid := agents.JSONPayload(body)
+	if !valid {
+		return nil, false
+	}
+	normalized, _ := jsonresp.NormalizeNonFinite(text)
+	return normalized, jsontext.Value(normalized).IsValid(jsontext.AllowInvalidUTF8(true))
+}
+
 // CallPanel validates a whitelisted panel operation and sends only its rebuilt
 // query/body to the registered Agent. GET/DELETE requests carry no JSON body.
 func CallPanel(ctx context.Context, m Registry, id, resource, method string, args [][2]string, body json.RawMessage, minimum string) (*PanelResult, error) {
@@ -763,10 +773,8 @@ func CallPanel(ctx context.Context, m Registry, id, resource, method string, arg
 	}
 	value := json.RawMessage("null")
 	if len(bytes.Trim(response.Body, " \t\n\r\v\f")) > 0 {
-		text, valid := agents.DecodeJSONBytes(response.Body)
-		normalized, _ := jsonresp.NormalizeNonFinite([]byte(text))
-		var parsed model.Dynamic
-		if !valid || jsondecode.Unmarshal(normalized, &parsed) != nil {
+		normalized, valid := panelJSON(response.Body)
+		if !valid {
 			if status == 404 {
 				return nil, panelFail("UPGRADE_REQUIRED", 409, msgPanelEndpointUpgrade)
 			}
