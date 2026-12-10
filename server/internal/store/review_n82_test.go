@@ -193,3 +193,26 @@ func TestN82ReviewVersionMustBeIntegerBeforeRangeCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestConcurrentStateCommitsRejectMovedHead(t *testing.T) {
+	s := New(filepath.Join(t.TempDir(), Filename), seconds(10))
+	defer s.Close()
+	base := must(s.Create(rawFixture(t), nil))(t)
+	results := make(chan error, 2)
+	for _, value := range []string{`"online"`, `"offline"`} {
+		doc := *base.Document
+		doc.State = []StateRow{{Owner: "one", Member: "status", Value: json.RawMessage(value)}}
+		go func() {
+			_, _, err := s.Commit(t.Context(), base, &doc, nil)
+			results <- err
+		}()
+	}
+	a, b := <-results, <-results
+	if !(a == nil && errors.Is(b, ErrConflict) || b == nil && errors.Is(a, ErrConflict)) {
+		t.Fatalf("expected exactly one state conflict, got %v and %v", a, b)
+	}
+	head := must(s.Load())(t).Head
+	if !head.SameConfig(base.Head) || head.State != base.Head.State+1 {
+		t.Fatalf("unexpected state-only head %+v", head)
+	}
+}
