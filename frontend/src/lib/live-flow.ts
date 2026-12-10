@@ -17,6 +17,9 @@ export interface LiveFlowPath {
 }
 
 export interface LiveFlowSnapshot {
+  uploadTotal?: number
+  downloadTotal?: number
+  memory?: number | null
   interval: number
   connections: number
   active: number

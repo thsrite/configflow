@@ -6,11 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"reflect"
 	"regexp"
 	"sort"
@@ -424,17 +422,8 @@ func (config *oxMonitorConfig) verifySnapshot(ctx context.Context, client *http.
 	if oxSourceInstance(before) == "" || oxSourceInstance(before) != oxSourceInstance(after) {
 		return changed
 	}
-	file, openErr := os.Open(cfg.ConfigPath)
-	if openErr != nil {
-		return changed
-	}
-	defer file.Close()
-	data, readErr := io.ReadAll(io.LimitReader(file, oxMonitorJSONLimit+1))
-	if readErr != nil || len(data) > oxMonitorJSONLimit {
-		return changed
-	}
-	revision := sha256.Sum256(data)
-	if hex.EncodeToString(revision[:]) != config.sourceRevision {
+	current, configErr := readOxConfig(cfg.ConfigPath)
+	if configErr != nil || current.revision != config.sourceRevision {
 		return changed
 	}
 	return nil
