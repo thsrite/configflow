@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -161,6 +164,102 @@ func TestConnSnapshotRounds(t *testing.T) {
 		}
 	}
 }
+
+type sevenByteReader struct{ io.Reader }
+
+func (r sevenByteReader) Read(p []byte) (int, error) {
+	return r.Reader.Read(p[:min(len(p), 7)])
+}
+
+func TestConnSnapshotJSONViewsAcrossReads(t *testing.T) {
+	const count = 2000
+	var rounds [2]struct {
+		wire []byte
+		want oldSnapshot
+	}
+	chainPrefix := strings.Repeat("synthetic-node-", 20)
+	for round := range rounds {
+		s := oldSnapshot{Conns: make([]mihomoConn, count)}
+		for i := range s.Conns {
+			id := i
+			if round == 1 && i%20 == 0 {
+				id += count
+			}
+			c := &s.Conns[i]
+			c.ID = fmt.Sprintf("conn-%d", id)
+			c.Metadata.Network = "tcp"
+			c.Metadata.InboundName = fmt.Sprintf("inbound-%d", id)
+			c.Metadata.SourceIP = fmt.Sprintf("2001:db8:1::%x", id+1)
+			c.Metadata.DestinationIP = fmt.Sprintf("2001:db8:2::%x", id+1)
+			c.Metadata.DestinationPort = "443"
+			if id%2 == 0 {
+				c.Metadata.Host = fmt.Sprintf("Host-%d.example.com", id)
+			}
+			c.Chains = []string{fmt.Sprintf("%s%d", chainPrefix, id), fmt.Sprintf("group-%d", id)}
+			c.Start = time.Unix(3600+int64(id), 0).UTC()
+			c.Rule = "DomainSuffix"
+			c.RulePayload = fmt.Sprintf("rule-%d.example.com", id)
+			c.Upload = int64(id+1) + int64(round)*100
+			c.Download = 3 * c.Upload
+			s.UploadTotal += c.Upload
+			s.DownloadTotal += c.Download
+		}
+		data, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(data) <= 1<<20 {
+			t.Fatalf("round %d snapshot only %d bytes", round+1, len(data))
+		}
+		rounds[round].wire = data
+		if err := json.NewDecoder(bytes.NewReader(data)).Decode(&rounds[round].want); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		reader func(io.Reader) io.Reader
+	}{
+		{"whole", func(r io.Reader) io.Reader { return r }},
+		{"one-byte", iotest.OneByteReader},
+		{"half", iotest.HalfReader},
+		{"seven-bytes", func(r io.Reader) io.Reader { return sevenByteReader{r} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var prev mihomoConnSnapshot
+			for round, fixture := range rounds {
+				var next mihomoConnSnapshot
+				if err := decodeConnSnapshot(tc.reader(bytes.NewReader(fixture.wire)), prev, &next); err != nil {
+					t.Fatalf("round %d: %v", round+1, err)
+				}
+				if len(next.Conns) != len(fixture.want.Conns) {
+					t.Fatalf("round %d: got %d connections, want %d", round+1, len(next.Conns), len(fixture.want.Conns))
+				}
+				reused := 0
+				for i, want := range fixture.want.Conns {
+					got := next.Conns[i]
+					if full := got.full(); !reflect.DeepEqual(full, want) {
+						t.Fatalf("round %d connection %d: got %+v, want %+v", round+1, i, full, want)
+					}
+					fields := [4]string{got.source, got.chain, got.domain, got.target}
+					expected := [4]string{connSource(want), connChain(want), want.domain(), connTarget(want)}
+					if fields != expected {
+						t.Fatalf("round %d connection %s: derived fields %q, want %q", round+1, want.ID, fields, expected)
+					}
+					if j, ok := prev.index[want.ID]; ok && got.connDetails == prev.Conns[j].connDetails {
+						reused++
+					}
+				}
+				if round == 1 && reused != count*95/100 {
+					t.Fatalf("reused %d connections, want %d", reused, count*95/100)
+				}
+				prev = next
+			}
+		})
+	}
+}
+
 func BenchmarkConnSnapshot(b *testing.B) {
 	for _, n := range []int{200, 1000} {
 		for _, old := range []bool{true, false} {
