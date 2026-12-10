@@ -85,7 +85,6 @@ func (f *mihomoConnFeed) loop(ctx context.Context) {
 		client = &http.Client{Timeout: 5 * time.Second}
 	}
 	var prev mihomoConnSnapshot
-	var controller *mihomoController
 	base := discoveryPollInterval
 	timer := time.NewTimer(base)
 	defer timer.Stop()
@@ -94,18 +93,11 @@ func (f *mihomoConnFeed) loop(ctx context.Context) {
 		cfg := f.cfg
 		f.mu.Unlock()
 		snapshot := mihomoConnSnapshot{At: time.Now()}
-		if controller == nil {
-			controller, snapshot.Err = resolveMihomoController(cfg.ConfigPath)
+		snapshot.Controller, snapshot.Err = resolveMihomoController(cfg.ConfigPath)
+		if snapshot.Err == nil {
+			snapshot.Err = fetchMihomoConnections(ctx, client, snapshot.Controller, prev, &snapshot)
 		}
-		if controller != nil {
-			snapshot.Controller = controller
-			snapshot.Err = fetchMihomoConnections(ctx, client, controller, prev, &snapshot)
-			prev = snapshot
-			if snapshot.Err != nil {
-				// 配置可能被重新部署，下次重新读取地址与 secret
-				controller = nil
-			}
-		}
+		prev = snapshot
 		if ctx.Err() != nil {
 			return
 		}

@@ -372,3 +372,51 @@ func TestCollectorRefreshesVersionWhileConnected(t *testing.T) {
 	mu.Unlock()
 	waitVersion("v1.19.32")
 }
+
+func TestControllerCacheRefresh(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	for _, secret := range []string{"synthetic-token", "synthetic-token-updated"} {
+		if err := os.WriteFile(path, []byte("external-controller: '192.0.2.1:9090'\nsecret: "+secret), 0600); err != nil {
+			t.Fatal(err)
+		}
+		a, err := resolveMihomoController(path)
+		if err != nil || a.Secret != secret {
+			t.Fatalf("controller %v error %v", a, err)
+		}
+		b, err := resolveMihomoController(path)
+		if err != nil || a != b {
+			t.Fatal("unchanged controller was parsed again")
+		}
+	}
+}
+func BenchmarkControllerConfig(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "config")
+	data := "external-controller: '192.0.2.1:9090'\n#" + strings.Repeat("x", 23*1024)
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		b.Fatal(err)
+	}
+	for _, cached := range []bool{false, true} {
+		name := "每轮解析"
+		if cached {
+			name = "签名复用"
+		}
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if cached {
+					if _, err := resolveMihomoController(path); err != nil {
+						b.Fatal(err)
+					}
+				} else {
+					raw, err := os.ReadFile(path)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if _, err := parseMihomoController(raw); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}
