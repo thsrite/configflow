@@ -232,6 +232,14 @@ func (s *Service) RunAutoTask(ctx context.Context, id, trigger string) (*AutoOut
 		}
 		return nil, err
 	}
+	if trigger == "schedule" && out.Probed == 0 && out.Rechecked == 0 && out.Applied == 0 {
+		if snapshot, err := store.Read(); err == nil {
+			last := snapshot.Entry("domain_discovery:" + id)
+			if last.LastStatus != nil && *last.LastStatus == "success" {
+				return &out, nil
+			}
+		}
+	}
 	return &out, record(true, false, "")
 }
 func stringsHasDomain(host, value string) bool {

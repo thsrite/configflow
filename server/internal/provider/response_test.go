@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -383,6 +384,43 @@ func TestRequestedFilters(t *testing.T) {
 		res := srv.Get("/f" + c.query).WantStatus(c.code)
 		if diff := testjson.Diff(json.RawMessage(res.Body), c.want); diff != "" {
 			t.Fatalf("%s: body %s\n%s", c.query, res.Body, diff)
+		}
+	}
+}
+
+func TestSubscriptionKeepsOriginalLastGoodTimestamp(t *testing.T) {
+	f := newServeFixture(t, 1)
+	f.kind = "subscription"
+	path, err := f.srv.Repo.ProfilePath("alpha", lastGoodPath("subscription", "feed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first os.FileInfo
+	var saved string
+	for i, stamp := range []string{"01", "02", "03", "04"} {
+		body := "# ConfigFlow Subscription Proxies\n# Subscription: Synthetic\n# ID: feed\n# Generated: 2026-01-01T00:00:" + stamp + ".000000Z\n# Proxies: 1\n# Source: from local cache\n\nproxies: [one]\n"
+		if i == 3 {
+			body = strings.Replace(body, "[one]", "[two]", 1)
+		}
+		if got := f.serve(yamlResponse(body), ""); got.body != body {
+			t.Fatal(got)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first, saved = info, body
+		}
+		if os.SameFile(first, info) != (i != 3) {
+			t.Fatalf("unexpected write at %d", i)
+		}
+		if i == 3 {
+			saved = body
+		}
+		got, ok, err := readLastGood(f.srv.Context(), f.srv.Repo, "alpha", "subscription", "feed")
+		if err != nil || !ok || got != saved {
+			t.Fatalf("fallback %q %v", got, err)
 		}
 	}
 }

@@ -235,7 +235,8 @@ func (d *delivery) renderSingle(ctx context.Context, h *Handler, sub model.Subsc
 			proxies = nil
 		}
 	}
-	if proxies == nil {
+	fromFallback := proxies == nil
+	if fromFallback {
 		cached, err := h.loadCache(ctx, sub.ID)
 		if err != nil {
 			return providerFailure(ctx, err)
@@ -280,7 +281,7 @@ func (d *delivery) renderSingle(ctx context.Context, h *Handler, sub model.Subsc
 			return providerFailure(ctx, err)
 		}
 	}
-	if !cacheUpdated {
+	if fromFallback {
 		if err := d.validateSingle(ctx, sub, proxies); err != nil {
 			return providerFailure(ctx, err)
 		}

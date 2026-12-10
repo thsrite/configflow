@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { defineAsyncComponent, computed, onUnmounted, ref, watch } from 'vue'
 import { customConfigApi, type PublishGuard } from '@/api'
 import { notify } from '@/lib/feedback'
-import YamlEditor from '@/components/YamlEditor.vue'
 import LoadingRows from '@/components/common/LoadingRows.vue'
 import { Button } from '@/components/ui/button'
 import SettingsWorkspace from './SettingsWorkspace.vue'
@@ -13,6 +12,8 @@ import MihomoBaseSettings, { type MihomoBaseServerContext } from './MihomoBaseSe
 import MihomoEasyTierSettings from './MihomoEasyTierSettings.vue'
 import { defaultEasyTier, easyTierKey, readEasyTier, type EasyTierSettings } from '@/lib/mihomoEasyTier'
 import { isRefreshInterval } from '@/lib/subscriptionRefresh'
+
+const YamlEditor = defineAsyncComponent(() => import('@/components/YamlEditor.vue'))
 
 const props = defineProps<{ open: boolean; profileId: string; contextLabel: string; preferredAgentId?: string }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()

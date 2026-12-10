@@ -28,6 +28,12 @@ func TestArtifactWritesAreAtomicAndKeepABackup(t *testing.T) {
 	if must(readFileString(path))(t) != "second\n" || must(readFileString(path+".bak"))(t) != "first\n" {
 		t.Fatal("content or backup")
 	}
+	prior := must(os.Stat(path))(t)
+	backup := must(os.Stat(path + ".bak"))(t)
+	must(r.WriteGenerated(bg, "default", "config.yaml", []byte("second\n")))(t)
+	if !os.SameFile(prior, must(os.Stat(path))(t)) || !os.SameFile(backup, must(os.Stat(path+".bak"))(t)) {
+		t.Fatal("identical content replaced the artifact or backup")
+	}
 	if mode := must(os.Stat(path))(t).Mode().Perm(); mode != 0o600 {
 		t.Fatalf("mode %o", mode)
 	}

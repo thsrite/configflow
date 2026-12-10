@@ -61,7 +61,10 @@ func (s *Service) domainRows(ctx context.Context, statuses taskstatus.Snapshot) 
 		var due *time.Time
 		if e.LastRunAt != nil && !skipped {
 			if last, ok := taskstatus.ParseTimestamp(*e.LastRunAt); ok && p.autoProbe {
-				due = new(last.Add(600 * time.Second))
+				next := last.Add(600 * time.Second)
+				if e.LastStatus == nil || *e.LastStatus != "success" || next.After(time.Now()) {
+					due = &next
+				}
 			}
 		}
 		hint := ""
