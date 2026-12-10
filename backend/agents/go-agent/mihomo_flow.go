@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -47,13 +48,16 @@ type mihomoFlowPath struct {
 
 type mihomoFlowReply struct {
 	// 本次速率对应的采样间隔（秒）；为 0 表示刚建立基线，还没有速率
-	Interval    float64          `json:"interval"`
-	Connections int              `json:"connections"`
-	Active      int              `json:"active"`
-	Up          int64            `json:"up"`
-	Down        int64            `json:"down"`
-	Paths       []mihomoFlowPath `json:"paths"`
-	Omitted     int              `json:"omitted"`
+	UploadTotal   json.RawMessage  `json:"uploadTotal"`
+	DownloadTotal json.RawMessage  `json:"downloadTotal"`
+	Memory        json.RawMessage  `json:"memory"`
+	Interval      float64          `json:"interval"`
+	Connections   int              `json:"connections"`
+	Active        int              `json:"active"`
+	Up            int64            `json:"up"`
+	Down          int64            `json:"down"`
+	Paths         []mihomoFlowPath `json:"paths"`
+	Omitted       int              `json:"omitted"`
 }
 
 type mihomoFlowBytes struct{ up, down int64 }
@@ -167,6 +171,9 @@ func (s *mihomoFlowSampler) serve(ctx context.Context, w http.ResponseWriter, cl
 			f.Metadata.SourceIP = c.Metadata.SourceIP
 			return f
 		}, snapshot.At)
+		reply.UploadTotal = strconv.AppendInt(nil, snapshot.UploadTotal, 10)
+		reply.DownloadTotal = strconv.AppendInt(nil, snapshot.DownloadTotal, 10)
+		reply.Memory = snapshot.Memory
 		s.lastController = *controller
 		s.last, s.lastAt = reply, snapshot.At
 		writeMihomoFlow(w, reply)
@@ -190,13 +197,16 @@ func (s *mihomoFlowSampler) serve(ctx context.Context, w http.ResponseWriter, cl
 		return
 	}
 	var body struct {
-		Connections []mihomoFlowConn `json:"connections"`
+		UploadTotal, DownloadTotal json.RawMessage
+		Memory                     json.RawMessage
+		Connections                []mihomoFlowConn `json:"connections"`
 	}
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&body) != nil {
 		mihomoPanelFail(w, http.StatusBadGateway, "INVALID_RESPONSE", "mihomo controller returned an invalid connections snapshot")
 		return
 	}
 	reply := s.observe(body.Connections, now)
+	reply.UploadTotal, reply.DownloadTotal, reply.Memory = body.UploadTotal, body.DownloadTotal, body.Memory
 	s.lastController = *controller
 	s.last, s.lastAt = reply, now
 	writeMihomoFlow(w, reply)

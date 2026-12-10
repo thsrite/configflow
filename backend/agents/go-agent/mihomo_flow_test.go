@@ -120,6 +120,7 @@ func TestFlowUsesRecentFeed(t *testing.T) {
 	controller := &mihomoController{BaseURL: "http://192.0.2.1"}
 	now := time.Now()
 	snapshot := snapshotAt(now, 1, 2, historyConn("one", "", "example.com", nil, 1, 2))
+	snapshot.Memory = json.RawMessage("42")
 	snapshot.Controller = controller
 	f := &mihomoConnFeed{latest: snapshot, cancel: func() {}}
 	if _, ok := f.recent(controller, now.Add(time.Second)); ok {
@@ -136,7 +137,7 @@ func TestFlowUsesRecentFeed(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.serve(t.Context(), w, nil, controller)
 	var reply mihomoFlowReply
-	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Connections != 1 {
+	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Connections != 1 || string(reply.DownloadTotal) != "2" || string(reply.UploadTotal) != "1" || string(reply.Memory) != "42" {
 		t.Fatal(w.Body.String())
 	}
 	f.cancel = nil

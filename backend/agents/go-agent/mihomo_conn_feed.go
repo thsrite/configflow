@@ -35,6 +35,7 @@ type mihomoConnSnapshot struct {
 	index         map[string]int
 	UploadTotal   int64
 	DownloadTotal int64
+	Memory        json.RawMessage
 	// 本次读取用的控制接口；Err 不为空时可能为 nil
 	Controller *mihomoController
 	Err        error
@@ -220,6 +221,7 @@ func (w wireConnection) details() (*connDetails, error) {
 
 func decodeConnSnapshot(r io.Reader, prev mihomoConnSnapshot, s *mihomoConnSnapshot) error {
 	var body struct {
+		Memory                     json.RawMessage
 		UploadTotal, DownloadTotal int64
 		Connections                []wireConnection
 	}
@@ -247,6 +249,7 @@ func decodeConnSnapshot(r io.Reader, prev mihomoConnSnapshot, s *mihomoConnSnaps
 		conns[i] = connSample{d, w.Upload, w.Download}
 		index[w.ID] = i
 	}
+	s.Memory = body.Memory
 	s.Conns, s.index, s.UploadTotal, s.DownloadTotal = conns, index, body.UploadTotal, body.DownloadTotal
 	return nil
 }
