@@ -171,12 +171,14 @@ func (r sevenByteReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p[:min(len(p), 7)])
 }
 
-func TestConnSnapshotJSONViewsAcrossReads(t *testing.T) {
-	const count = 2000
-	var rounds [2]struct {
-		wire []byte
-		want oldSnapshot
-	}
+type snapshotFixture struct {
+	wire []byte
+	want oldSnapshot
+}
+
+func snapshotReadRounds(t *testing.T, count, minBytes int) [2]snapshotFixture {
+	t.Helper()
+	var rounds [2]snapshotFixture
 	chainPrefix := strings.Repeat("synthetic-node-", 20)
 	for round := range rounds {
 		s := oldSnapshot{Conns: make([]mihomoConn, count)}
@@ -208,7 +210,7 @@ func TestConnSnapshotJSONViewsAcrossReads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(data) <= 1<<20 {
+		if len(data) <= minBytes {
 			t.Fatalf("round %d snapshot only %d bytes", round+1, len(data))
 		}
 		rounds[round].wire = data
@@ -217,18 +219,25 @@ func TestConnSnapshotJSONViewsAcrossReads(t *testing.T) {
 		}
 	}
 
+	return rounds
+}
+
+func TestConnSnapshotJSONViewsAcrossReads(t *testing.T) {
+	large := snapshotReadRounds(t, 2000, 1<<20)
+	small := snapshotReadRounds(t, 140, 64<<10)
 	for _, tc := range []struct {
 		name   string
+		rounds [2]snapshotFixture
 		reader func(io.Reader) io.Reader
 	}{
-		{"whole", func(r io.Reader) io.Reader { return r }},
-		{"one-byte", iotest.OneByteReader},
-		{"half", iotest.HalfReader},
-		{"seven-bytes", func(r io.Reader) io.Reader { return sevenByteReader{r} }},
+		{"whole", large, func(r io.Reader) io.Reader { return r }},
+		{"one-byte", small, iotest.OneByteReader},
+		{"half", large, iotest.HalfReader},
+		{"seven-bytes", small, func(r io.Reader) io.Reader { return sevenByteReader{r} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var prev mihomoConnSnapshot
-			for round, fixture := range rounds {
+			for round, fixture := range tc.rounds {
 				var next mihomoConnSnapshot
 				if err := decodeConnSnapshot(tc.reader(bytes.NewReader(fixture.wire)), prev, &next); err != nil {
 					t.Fatalf("round %d: %v", round+1, err)
@@ -251,8 +260,8 @@ func TestConnSnapshotJSONViewsAcrossReads(t *testing.T) {
 						reused++
 					}
 				}
-				if round == 1 && reused != count*95/100 {
-					t.Fatalf("reused %d connections, want %d", reused, count*95/100)
+				if wantReused := len(fixture.want.Conns) * 95 / 100; round == 1 && reused != wantReused {
+					t.Fatalf("reused %d connections, want %d", reused, wantReused)
 				}
 				prev = next
 			}
