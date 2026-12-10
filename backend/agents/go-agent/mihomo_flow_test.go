@@ -115,3 +115,32 @@ func TestMihomoPanelFlowEndpointSamplesConnections(t *testing.T) {
 		t.Fatalf("POST flow: got %d", recorder.Code)
 	}
 }
+
+func TestFlowUsesRecentFeed(t *testing.T) {
+	controller := &mihomoController{BaseURL: "http://192.0.2.1"}
+	now := time.Now()
+	snapshot := snapshotAt(now, 1, 2, historyConn("one", "", "example.com", nil, 1, 2))
+	snapshot.Controller = controller
+	f := &mihomoConnFeed{latest: snapshot, cancel: func() {}}
+	if _, ok := f.recent(controller, now.Add(time.Second)); ok {
+		t.Fatal("expired snapshot")
+	}
+	if _, ok := f.recent(&mihomoController{}, now); ok {
+		t.Fatal("wrong controller")
+	}
+	saved := mihomoConns
+	mihomoConns = f
+	t.Cleanup(func() { mihomoConns = saved })
+	s := newMihomoFlowSampler()
+	s.now = func() time.Time { return now }
+	w := httptest.NewRecorder()
+	s.serve(t.Context(), w, nil, controller)
+	var reply mihomoFlowReply
+	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Connections != 1 {
+		t.Fatal(w.Body.String())
+	}
+	f.cancel = nil
+	if _, ok := f.recent(controller, now); ok {
+		t.Fatal("stopped feed")
+	}
+}

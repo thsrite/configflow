@@ -47,6 +47,7 @@ type mihomoConnFeed struct {
 	next   int
 	cancel context.CancelFunc
 	client *http.Client
+	latest mihomoConnSnapshot
 }
 
 var mihomoConns = &mihomoConnFeed{}
@@ -75,6 +76,7 @@ func (f *mihomoConnFeed) subscribe(cfg *Config) (<-chan mihomoConnSnapshot, func
 		if len(f.subs) == 0 && f.cancel != nil {
 			f.cancel()
 			f.cancel = nil
+			f.latest = mihomoConnSnapshot{}
 		}
 	}
 }
@@ -101,7 +103,7 @@ func (f *mihomoConnFeed) loop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		f.publish(snapshot)
+		f.publish(ctx, snapshot)
 		timer.Reset(connPollInterval(base, len(snapshot.Conns)))
 		select {
 		case <-ctx.Done():
@@ -111,9 +113,13 @@ func (f *mihomoConnFeed) loop(ctx context.Context) {
 	}
 }
 
-func (f *mihomoConnFeed) publish(snapshot mihomoConnSnapshot) {
+func (f *mihomoConnFeed) publish(ctx context.Context, snapshot mihomoConnSnapshot) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	f.latest = snapshot
 	for _, ch := range f.subs {
 		select {
 		case <-ch: // 丢掉还没处理的旧快照
@@ -121,6 +127,13 @@ func (f *mihomoConnFeed) publish(snapshot mihomoConnSnapshot) {
 		}
 		ch <- snapshot
 	}
+}
+
+func (f *mihomoConnFeed) recent(controller *mihomoController, now time.Time) (mihomoConnSnapshot, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := f.latest
+	return s, f.cancel != nil && s.Err == nil && s.Controller != nil && *s.Controller == *controller && now.Sub(s.At) < mihomoFlowReuse
 }
 
 func fetchMihomoConnections(ctx context.Context, client *http.Client, controller *mihomoController, prev mihomoConnSnapshot, snapshot *mihomoConnSnapshot) error {

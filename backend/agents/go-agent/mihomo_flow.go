@@ -59,13 +59,14 @@ type mihomoFlowReply struct {
 type mihomoFlowBytes struct{ up, down int64 }
 
 type mihomoFlowSampler struct {
-	mu      sync.Mutex
-	prev    map[string]mihomoFlowBytes
-	prevAt  time.Time
-	last    *mihomoFlowReply
-	lastAt  time.Time
-	now     func() time.Time
-	maxPath int
+	mu             sync.Mutex
+	prev           map[string]mihomoFlowBytes
+	prevAt         time.Time
+	last           *mihomoFlowReply
+	lastAt         time.Time
+	lastController mihomoController
+	now            func() time.Time
+	maxPath        int
 }
 
 func newMihomoFlowSampler() *mihomoFlowSampler {
@@ -81,8 +82,12 @@ func (c mihomoFlowConn) ruleLabel() string {
 
 // observe 用新快照与上次快照做差分。快照中途关闭的连接最后一段字节无法计入，速率可能略低于实际。
 func (s *mihomoFlowSampler) observe(conns []mihomoFlowConn, at time.Time) *mihomoFlowReply {
-	next := make(map[string]mihomoFlowBytes, len(conns))
-	for _, conn := range conns {
+	return s.observeConnections(len(conns), func(i int) mihomoFlowConn { return conns[i] }, at)
+}
+func (s *mihomoFlowSampler) observeConnections(count int, get func(int) mihomoFlowConn, at time.Time) *mihomoFlowReply {
+	next := make(map[string]mihomoFlowBytes, count)
+	for i := range count {
+		conn := get(i)
 		next[conn.ID] = mihomoFlowBytes{conn.Upload, conn.Download}
 	}
 	gap := at.Sub(s.prevAt)
@@ -90,14 +95,15 @@ func (s *mihomoFlowSampler) observe(conns []mihomoFlowConn, at time.Time) *mihom
 	prev, prevAt := s.prev, s.prevAt
 	s.prev, s.prevAt = next, at
 
-	reply := &mihomoFlowReply{Connections: len(conns), Paths: []mihomoFlowPath{}}
+	reply := &mihomoFlowReply{Connections: count, Paths: []mihomoFlowPath{}}
 	if baseline {
 		return reply
 	}
 	reply.Interval = gap.Seconds()
 	type key struct{ source, rule, policy, outlet string }
 	groups := map[key]*mihomoFlowPath{}
-	for _, conn := range conns {
+	for i := range count {
+		conn := get(i)
 		var up, down int64
 		if old, ok := prev[conn.ID]; ok {
 			up, down = conn.Upload-old.up, conn.Download-old.down
@@ -150,8 +156,20 @@ func (s *mihomoFlowSampler) serve(ctx context.Context, w http.ResponseWriter, cl
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	if s.last != nil && now.Sub(s.lastAt) < mihomoFlowReuse {
+	if s.last != nil && s.lastController == *controller && now.Sub(s.lastAt) < mihomoFlowReuse {
 		writeMihomoFlow(w, s.last)
+		return
+	}
+	if snapshot, ok := mihomoConns.recent(controller, now); ok {
+		reply := s.observeConnections(len(snapshot.Conns), func(i int) mihomoFlowConn {
+			c := snapshot.Conns[i]
+			f := mihomoFlowConn{ID: c.ID, Upload: c.Upload, Download: c.Download, Start: c.Start, Chains: c.Chains, Rule: c.Rule, RulePayload: c.RulePayload}
+			f.Metadata.SourceIP = c.Metadata.SourceIP
+			return f
+		}, snapshot.At)
+		s.lastController = *controller
+		s.last, s.lastAt = reply, snapshot.At
+		writeMihomoFlow(w, reply)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, mihomoPanelTimeout)
@@ -179,6 +197,7 @@ func (s *mihomoFlowSampler) serve(ctx context.Context, w http.ResponseWriter, cl
 		return
 	}
 	reply := s.observe(body.Connections, now)
+	s.lastController = *controller
 	s.last, s.lastAt = reply, now
 	writeMihomoFlow(w, reply)
 }
