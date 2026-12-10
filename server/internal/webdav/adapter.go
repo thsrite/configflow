@@ -28,36 +28,32 @@ type Snapshot struct {
 type repositorySource struct{ repository *repo.Repository }
 
 func (s repositorySource) Snapshot(ctx context.Context) (Snapshot, error) {
-	snapshot, document, err := captureDocument(ctx, s.repository)
+	snapshot, err := captureDocument(ctx, s.repository)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	var settings Settings
-	backup, err := json.Marshal(document.System.Backup)
-	if err != nil {
+	var envelope struct {
+		System struct {
+			Backup Settings `json:"backup"`
+		} `json:"system"`
+	}
+	if err := json.Unmarshal(snapshot.Document, &envelope); err != nil {
 		return Snapshot{}, err
 	}
-	if err := json.Unmarshal(backup, &settings); err != nil {
-		return Snapshot{}, err
-	}
-	snapshot.Settings = settings
+	snapshot.Settings = envelope.System.Backup
 	return snapshot, nil
 }
 
-func captureDocument(ctx context.Context, r *repo.Repository) (Snapshot, *model.Document, error) {
+func captureDocument(ctx context.Context, r *repo.Repository) (Snapshot, error) {
 	document, err := r.ExportAllJSON(lifecycle.Detach(ctx), false)
 	if err != nil {
-		return Snapshot{}, nil, err
-	}
-	var native model.Document
-	if err := json.Unmarshal(document, &native); err != nil {
-		return Snapshot{}, nil, err
+		return Snapshot{}, err
 	}
 	data, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
-		return Snapshot{}, nil, err
+		return Snapshot{}, err
 	}
-	return Snapshot{Document: data, DataDir: r.DataDir(), repository: r}, &native, nil
+	return Snapshot{Document: data, DataDir: r.DataDir(), repository: r}, nil
 }
 
 func (s *Service) automaticWorker() *Worker {
@@ -82,8 +78,7 @@ func (s *Service) Capture(ctx context.Context, r *repo.Repository) (Snapshot, er
 	if r == nil {
 		return Snapshot{}, errors.New("webdav: repository is nil")
 	}
-	snapshot, _, err := captureDocument(ctx, r)
-	return snapshot, err
+	return captureDocument(ctx, r)
 }
 
 // Run records one manual or automatic upload in the shared task receipt store.
@@ -123,7 +118,7 @@ func (s *Service) Subscribe(r *repo.Repository) func() {
 	if r == nil {
 		return func() {}
 	}
-	return r.OnConfigurationCommitted(commitObserver(s.automaticWorker()))
+	return r.OnConfigurationRowsCommitted(commitObserver(s.automaticWorker()))
 }
 
 // Register installs the WebDAV task runner on tk and startup step on rt.
@@ -150,8 +145,8 @@ func workerStartup(worker *Worker, spawner lockx.Spawner, register func(lifecycl
 	}}
 }
 
-func commitObserver(worker *Worker) func(*repo.Repository, *model.Document, *model.Document) {
-	return func(r *repo.Repository, previous, current *model.Document) {
+func commitObserver(worker *Worker) func(*repo.Repository, *model.Document, *model.Document, repo.ChangedSections) {
+	return func(r *repo.Repository, previous, current *model.Document, sections repo.ChangedSections) {
 		// A failed scheduling/serialization step must never change commit success.
 		defer func() {
 			if recover() != nil {
@@ -161,17 +156,7 @@ func commitObserver(worker *Worker) func(*repo.Repository, *model.Document, *mod
 		if autoBackupOff(current) {
 			return
 		}
-		before, err := json.Marshal(previous)
-		if err != nil {
-			logger.Warning(msgScheduleFailed)
-			return
-		}
-		after, err := json.Marshal(current)
-		if err != nil {
-			logger.Warning(msgScheduleFailed)
-			return
-		}
-		changed, err := configurationChanged(before, after)
+		changed, err := backupChanged(previous, current, sections)
 		if err != nil {
 			logger.Warning(msgScheduleFailed)
 			return
