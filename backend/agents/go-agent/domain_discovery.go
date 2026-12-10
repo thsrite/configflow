@@ -155,14 +155,13 @@ func (a *discoveryAggregator) entry(host string, port int, network, rule, payloa
 	return item
 }
 
-func (a *discoveryAggregator) addConn(conn mihomoConn, now time.Time) {
+func (a *discoveryAggregator) addConn(conn mihomoConn, host string, now time.Time) {
 	// 区域检测自己发出的请求不是用户流量，不能计入统计
 	if conn.Metadata.InboundName == regionProbeListener {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	host := conn.domain()
 	if host == "" {
 		a.ipOnly++
 		return
@@ -318,18 +317,18 @@ func normalizeDiscoveryHost(host string) string {
 
 // connTracker 记住上一轮快照里的连接；从快照中消失即视为结束。
 type connTracker struct {
-	tracked map[string]mihomoConn
+	tracked map[string]connSample
 	limit   int
 }
 
 func newConnTracker(limit int) *connTracker {
-	return &connTracker{tracked: map[string]mihomoConn{}, limit: limit}
+	return &connTracker{tracked: map[string]connSample{}, limit: limit}
 }
 
-func (t *connTracker) observe(conns []mihomoConn) (finished []mihomoConn, overflow int) {
-	seen := make(map[string]bool, len(conns))
-	for _, conn := range conns {
-		seen[conn.ID] = true
+func (t *connTracker) observe(snapshot mihomoConnSnapshot) (finished []connSample, overflow int) {
+
+	for _, conn := range snapshot.Conns {
+
 		if _, ok := t.tracked[conn.ID]; !ok && len(t.tracked) >= t.limit {
 			overflow++
 			continue
@@ -337,7 +336,7 @@ func (t *connTracker) observe(conns []mihomoConn) (finished []mihomoConn, overfl
 		t.tracked[conn.ID] = conn
 	}
 	for id, conn := range t.tracked {
-		if !seen[id] {
+		if _, seen := snapshot.index[id]; !seen {
 			finished = append(finished, conn)
 			delete(t.tracked, id)
 		}
@@ -522,9 +521,9 @@ func (d *discoveryCollector) pollLoop(ctx context.Context) {
 				connected, versionAt = true, snapshot.At
 			}
 			d.setStatus("running", false)
-			finished, overflow := tracker.observe(snapshot.Conns)
+			finished, overflow := tracker.observe(snapshot)
 			for _, conn := range finished {
-				d.aggregator.addConn(conn, snapshot.At)
+				d.aggregator.addConn(conn.full(), conn.domain, snapshot.At)
 			}
 			if overflow > 0 {
 				d.aggregator.mu.Lock()
