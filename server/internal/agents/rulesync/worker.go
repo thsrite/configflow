@@ -5,6 +5,7 @@ import (
 	"configflow/internal/version"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,26 @@ import (
 
 var logger = logx.Get("backend.agents.rule_sync")
 
+type baselineSignatures struct {
+	source                     [sha256.Size]byte
+	service, withContent, bare string
+}
+
+func (cached *baselineSignatures) signatures(raw []byte, base *deploy.Source, service string) (string, string, error) {
+	// Hash the receipt actually loaded: it may be replaced after Stamp.
+	key := sha256.Sum256(raw)
+	if cached.source == key && cached.service == service {
+		return cached.withContent, cached.bare, nil
+	}
+	full, bare, err := RuleSignatures(base, service)
+	if err == nil {
+		*cached = baselineSignatures{key, service, full, bare}
+	}
+	return full, bare, err
+}
+
 type comparison struct {
+	Baseline baselineSignatures
 	At       time.Time
 	Inputs   string
 	Outcome  Kind
@@ -154,7 +174,7 @@ func (s *Service) comparison(ctx context.Context, record *model.Agent, settings 
 		Profile, Service, Version string
 		Files                     []cachedFile
 		Settings                  Settings
-	}{head, stamp, a.AppliedContent, a.ProfileID, a.ServiceType, a.ConfigVersion, files, settings})
+	}{head.ConfigKey(), stamp, a.AppliedContent, a.ProfileID, a.ServiceType, a.ConfigVersion, files, settings})
 	if e != nil {
 		return comparison{}, "", e
 	}
@@ -311,7 +331,9 @@ func (w *worker) run(ctx context.Context, id string) error {
 		if e != nil {
 			return e
 		}
-		kind, source, withheld, e = RuleChanges(base, current, a.ServiceType, settings)
+		kind, source, withheld, e = ruleChanges(base, current, a.ServiceType, settings, func() (string, string, error) {
+			return remembered.Baseline.signatures(baseline.Source, base, a.ServiceType)
+		})
 		remembered.Inputs = inputs
 		if e != nil {
 			if ctx.Err() != nil {
