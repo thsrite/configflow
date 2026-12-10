@@ -5,6 +5,7 @@ import (
 	"configflow/internal/version"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,26 @@ import (
 
 var logger = logx.Get("backend.agents.rule_sync")
 
+type baselineSignatures struct {
+	source                     [sha256.Size]byte
+	service, withContent, bare string
+}
+
+func (cached *baselineSignatures) signatures(raw []byte, base *deploy.Source, service string) (string, string, error) {
+	// Hash the receipt actually loaded: it may be replaced after Stamp.
+	key := sha256.Sum256(raw)
+	if cached.source == key && cached.service == service {
+		return cached.withContent, cached.bare, nil
+	}
+	full, bare, err := RuleSignatures(base, service)
+	if err == nil {
+		*cached = baselineSignatures{key, service, full, bare}
+	}
+	return full, bare, err
+}
+
 type comparison struct {
+	Baseline baselineSignatures
 	At       time.Time
 	Inputs   string
 	Outcome  Kind
@@ -43,6 +63,36 @@ type nativeTask struct {
 
 func finished(status string) bool {
 	return status == "succeeded" || status == "failed" || status == "rolled_back"
+}
+
+// latestDeployment selects the two fields the worker consumes from PairDeployment.
+// A settled journal still polls a recovered child until its local result is final.
+func latestDeployment(a *model.Agent) (*model.Deployment, bool) {
+	task := a.LatestDeployment
+	if task == nil || task.HAPublication == nil {
+		return task, task != nil && !finished(task.Status)
+	}
+	did := task.DeploymentID
+	child, ok := a.Deployments.Get(did)
+	if did == "" || !ok || !finished(task.Status) || !finished(child.Status) || value(task.Pending) || value(child.Pending) {
+		return task, true
+	}
+	j := a.OxiDNSHAPublication
+	if j != nil {
+		if member, _ := j.Children.Get(a.ID); member == did {
+			if j.ID != "" && (j.Status == "succeeded" || j.Status == "failed") {
+				return &model.Deployment{DeploymentID: child.DeploymentID, Status: j.Status}, false
+			}
+			return task, true
+		}
+	}
+	// After unpairing, PairDeployment reads the history entry and overlays its
+	// saved summary. ReadDeployment checks the resolved profile and task ID first.
+	pub := child.HAPublication
+	if child.DeploymentID == did && child.ProfileID != "" && child.ProfileID == a.ProfileID && pub != nil && (pub.Status == "succeeded" || pub.Status == "failed") {
+		return &model.Deployment{DeploymentID: did, Status: pub.Status}, false
+	}
+	return task, true
 }
 func (w *worker) state(ctx context.Context, id, status, message string, fields model.RuleSyncState) error {
 	fields.Status = status
@@ -124,7 +174,7 @@ func (s *Service) comparison(ctx context.Context, record *model.Agent, settings 
 		Profile, Service, Version string
 		Files                     []cachedFile
 		Settings                  Settings
-	}{head, stamp, a.AppliedContent, a.ProfileID, a.ServiceType, a.ConfigVersion, files, settings})
+	}{head.ConfigKey(), stamp, a.AppliedContent, a.ProfileID, a.ServiceType, a.ConfigVersion, files, settings})
 	if e != nil {
 		return comparison{}, "", e
 	}
@@ -158,7 +208,7 @@ func identity(a *model.Agent) string {
 }
 func (s *Service) unchanged(ctx context.Context, record *model.Agent, settings Settings, deploymentID string) (bool, error) {
 	old := record
-	latest, e := workerAgent(ctx, s.m, old.ID)
+	latest, e := workerAgent(ctx, s.m, old.ID, false)
 	if e != nil || latest == nil {
 		return false, e
 	}
@@ -171,7 +221,7 @@ func (s *Service) unchanged(ctx context.Context, record *model.Agent, settings S
 }
 func (w *worker) run(ctx context.Context, id string) error {
 	s := w.s
-	record, e := workerAgent(ctx, s.m, id)
+	record, e := workerAgent(ctx, s.m, id, true)
 	if e != nil || record == nil {
 		return e
 	}
@@ -207,7 +257,10 @@ func (w *worker) run(ctx context.Context, id string) error {
 	}
 	old := stateOf(a)
 	now := nowSeconds(s.now())
-	if value(old.RetryAt) > now {
+	s.mu.Lock()
+	retry := s.effectiveRetry(id, old)
+	s.mu.Unlock()
+	if retry > now {
 		return nil
 	}
 	if a.Enabled != nil && !*a.Enabled || a.Status != "online" {
@@ -221,8 +274,9 @@ func (w *worker) run(ctx context.Context, id string) error {
 	if supported < 0 {
 		return w.state(ctx, id, "blocked", fmt.Sprintf(msgUpgrade, MinAgentVersion), model.RuleSyncState{})
 	}
-	task := a.LatestDeployment
-	if task != nil && (!finished(task.Status) || task.HAPublication != nil) {
+	task, poll := latestDeployment(a)
+	a.DropHistory()
+	if poll {
 		task, e = pollDeployment(ctx, s.m, id, task.DeploymentID)
 		if e != nil {
 			return e
@@ -280,7 +334,9 @@ func (w *worker) run(ctx context.Context, id string) error {
 		if e != nil {
 			return e
 		}
-		kind, source, withheld, e = RuleChanges(base, current, a.ServiceType, settings)
+		kind, source, withheld, e = ruleChanges(base, current, a.ServiceType, settings, func() (string, string, error) {
+			return remembered.Baseline.signatures(baseline.Source, base, a.ServiceType)
+		})
 		remembered.Inputs = inputs
 		if e != nil {
 			if ctx.Err() != nil {

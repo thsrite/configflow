@@ -152,12 +152,16 @@ func RuleSignatures(source *deploy.Source, service string) (withContent, bare st
 
 // RuleChanges projects once and classifies effective generated changes.
 func RuleChanges(base, current *deploy.Source, service string, s Settings) (Kind, *deploy.Source, []string, error) {
+	return ruleChanges(base, current, service, s, func() (string, string, error) { return RuleSignatures(base, service) })
+}
+
+func ruleChanges(base, current *deploy.Source, service string, s Settings, baseline func() (string, string, error)) (Kind, *deploy.Source, []string, error) {
 	withheld := map[string]bool{}
 	projected, err := ProjectRuleChanges(base, current, s, service, withheld)
 	if err != nil {
 		return "", nil, nil, err
 	}
-	before, oldBare, err := RuleSignatures(base, service)
+	before, oldBare, err := baseline()
 	if err != nil {
 		return "", nil, nil, err
 	}

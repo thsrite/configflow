@@ -18,12 +18,9 @@ import (
 
 var logger = logx.Get("backend.agents.oxidns_ha_publish")
 
-func modelAgent(a *model.Agent) (*agent, error) {
-	if a == nil {
-		return nil, nil
-	}
-	target, err := deploy.NewTypedTarget(a)
-	if err != nil {
+func modelAgent(target deploy.Target, err error) (*agent, error) {
+	a := target.Record
+	if err != nil || a == nil {
 		return nil, err
 	}
 	identity := model.HAIdentity{Host: a.Host, Port: a.Port, ProfileID: a.ProfileID, ServiceType: a.ServiceType}
@@ -53,7 +50,7 @@ func (s *Service) all(ctx context.Context) ([]*agent, error) {
 		if !agents.FreshHeartbeat(records[i].LastHeartbeat, nil) {
 			records[i].Status = "offline"
 		}
-		a, err := modelAgent(&records[i])
+		a, err := modelAgent(deploy.BorrowedTarget(&records[i]))
 		if err != nil {
 			return nil, err
 		}
@@ -66,7 +63,7 @@ func (s *Service) get(ctx context.Context, id string) (*agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return modelAgent(record)
+	return modelAgent(deploy.BorrowedTarget(record))
 }
 func (s *Service) pair(ctx context.Context, id string) ([]*agent, error) {
 	records, err := s.m.ReadHAPair(ctx, id)
@@ -78,7 +75,7 @@ func (s *Service) pair(ctx context.Context, id string) ([]*agent, error) {
 	}
 	out := make([]*agent, 0, len(records))
 	for i := range records {
-		a, err := modelAgent(&records[i])
+		a, err := modelAgent(deploy.BorrowedTarget(&records[i]))
 		if err != nil {
 			return nil, err
 		}
@@ -94,8 +91,7 @@ func (s *Service) update(ctx context.Context, fn func([]*agent) error) error {
 	return s.m.EditAgents(ctx, "", func(tx context.Context, rows *[]model.Agent) error {
 		list := make([]*agent, 0, len(*rows))
 		for i := range *rows {
-			copy := (*rows)[i]
-			a, err := modelAgent(&copy)
+			a, err := modelAgent(deploy.NewTypedTarget(&(*rows)[i]))
 			if err != nil {
 				return err
 			}
