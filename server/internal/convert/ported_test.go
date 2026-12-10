@@ -920,10 +920,10 @@ func TestBoolPortIsPortOne(t *testing.T) {
 	}
 }
 
-// The INFO lines NodeProxy writes (logger backend.converters.mihomo).
+// Only local parsing is logged here. The client records actual remote conversions.
 func TestConversionLogLines(t *testing.T) {
 	var buffer strings.Builder
-	root, err := logx.Setup(logx.Config{Level: logx.Info, Console: &buffer})
+	root, err := logx.Setup(logx.Config{Level: logx.Debug, Console: &buffer})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -939,9 +939,7 @@ func TestConversionLogLines(t *testing.T) {
 	_, _ = NodeProxy(ctx, model.Node{Name: "5", ProxyString: &uri}, &fakeConverter{})
 	_, _ = NodeProxy(ctx, model.Node{ProxyString: &uri}, &fakeConverter{})
 	want := []string{
-		" - backend.converters.mihomo - INFO - 节点 '节点' 为 JSON/YAML 格式，本地解析",
-		" - backend.converters.mihomo - INFO - 节点 '5' 为 URI/base64 格式，使用 Sub-Store 的转换结果",
-		" - backend.converters.mihomo - INFO - 节点 '' 为 URI/base64 格式，使用 Sub-Store 的转换结果",
+		" - backend.converters.mihomo - DEBUG - 节点 '节点' 为 JSON/YAML 格式，本地解析",
 	}
 	lines := strings.Split(strings.TrimRight(buffer.String(), "\n"), "\n")
 	if len(lines) != len(want) {
