@@ -55,6 +55,7 @@ func RollbackModule() (string, error) {
 // PythonBaseline reverses the approved D3 additions in fully rendered scripts.
 // All other bytes remain available for strict Python-reference comparisons.
 func PythonBaseline(text string) (string, error) {
+	text = reinstallBaseline(text)
 	text = registrationReplacer().Replace(text)
 	text = releaseBaseline(text)
 	text = menuBaseline(text)

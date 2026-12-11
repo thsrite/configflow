@@ -36,3 +36,30 @@ var panelDownloadLine = regexp.MustCompile(`(?m)^    if download_release .*?/api
 func releaseBaseline(text string) string {
 	return releaseReplacer().Replace(panelDownloadLine.ReplaceAllString(text, ""))
 }
+
+//go:embed reinstall.json
+var reinstallDelta []byte
+var reinstallReplacer = sync.OnceValue(func() *strings.Replacer { return deltaReplacer(reinstallDelta) })
+
+func reinstallBaseline(text string) string {
+	text = reinstallReplacer().Replace(text)
+	const start = "if [ \"$INIT_SYSTEM\" = systemd ]; then\n    unit_path=/etc/systemd/system/configflow-agent.service\n"
+	i := strings.Index(text, start)
+	if i < 0 {
+		return text
+	}
+	prefix, rest := text[:i], text[i+len(start):]
+	unit, rest, ok := strings.Cut(rest, "\nelse\n    unit_path=/etc/init.d/configflow-agent\n")
+	if !ok {
+		return text
+	}
+	rc, rest, ok := strings.Cut(rest, "\nfi\n# Stop the previous")
+	if !ok {
+		return text
+	}
+	const source = `cat > "$AGENT_ROLLBACK_DIR/unit"`
+	const install = `    cp "$AGENT_ROLLBACK_DIR/unit" "$unit_path"`
+	rest = strings.Replace(rest, install, strings.Replace(unit, source, "cat > /etc/systemd/system/configflow-agent.service", 1), 1)
+	rest = strings.Replace(rest, install, strings.Replace(rc, source, "cat > /etc/init.d/configflow-agent", 1), 1)
+	return prefix + "# Stop the previous" + rest
+}

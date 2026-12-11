@@ -5,6 +5,6 @@ package installer
 // (NUL, name, NUL, bytes in name order), then takes 32 SHA256 hex digits. Stored
 // links from the older, unsafe installer revision are served as StaleScript.
 // TestGeneratorFingerprintMatchesReleaseInputs checks every revision input.
-const GeneratorFingerprint = "ed70b42b43363adc12fe1f3f42182431"
+const GeneratorFingerprint = "341b93186cee7fc4bf1d8e06c93512c4"
 
 const legacyInstallerFingerprint = "4c01744e968c8fa791638b5943d5a61c"

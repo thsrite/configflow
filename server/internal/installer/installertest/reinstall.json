@@ -1,0 +1,22 @@
+[
+  [
+    "# Registration saves the same scalar settings in key order and consumes the\n# one-time credentials. Compare those records independently of their order.\nsame_agent_config() {\n    cmp -s \"$CONFIG_FILE\" \"$CONFIG_FILE.new\" && return 0\n    [ -n \"$EXISTING_ID\" ] && [ -n \"$EXISTING_TOKEN\" ] || return 1\n    awk '\n        /^  \"[a-z_]+\": / {\n            sub(/,$/, \"\")\n            if (FNR == NR) {\n                if ($0 ~ /^  \"upgrade_schema\": /) schema=$0\n                records[$0]++\n                next\n            }\n            if ($0 ~ /^  \"upgrade_schema\": /) compare_schema=1\n            if ($0 ~ /^  \"registration_(token|key)\": / && !($0 in records)) next\n            records[$0]--\n            next\n        }\n        /^[{}]$/ { next }\n        { invalid=1 }\n        END {\n            # The running Agent owns its migration schema.\n            if (schema && !compare_schema) delete records[schema]\n            for (line in records) if (records[line]) invalid=1\n            exit invalid\n        }\n    ' \"$CONFIG_FILE\" \"$CONFIG_FILE.new\"\n}\nkeep_running=false\nif [ -f \"$CONFIG_FILE\" ] && cmp -s \"$BINARY_TMP\" /usr/local/bin/configflow-agent &&\n    cmp -s \"$AGENT_ROLLBACK_DIR/unit\" \"$unit_path\" && same_agent_config; then\n    if [ \"$INIT_SYSTEM\" = systemd ]; then\n        systemctl is-active --quiet configflow-agent && keep_running=true\n    elif rc-service configflow-agent status >/dev/null 2>&1; then\n        supervisor=$(cat /run/configflow-agent.pid 2>/dev/null || true)\n        grep -qs \"^PPid:[[:space:]]*${supervisor:-missing}\\$\" /proc/[0-9]*/status && keep_running=true\n    fi\nfi\n",
+    ""
+  ],
+  [
+    "if [ \"$keep_running\" = true ]; then\n    cf_ui \"Agent 程序、配置及服务定义均未变化，保留运行中的服务。\"\nelif [ \"$INIT_SYSTEM\" = \"systemd\" ]; then",
+    "if [ \"$INIT_SYSTEM\" = \"systemd\" ]; then"
+  ],
+  [
+    "if [ \"$keep_running\" = false ]; then\n    mv \"$BINARY_TMP\" /usr/local/bin/configflow-agent\n    mv \"$CONFIG_FILE.new\" \"$CONFIG_FILE\"\nfi",
+    "mv \"$BINARY_TMP\" /usr/local/bin/configflow-agent\nmv \"$CONFIG_FILE.new\" \"$CONFIG_FILE\""
+  ],
+  [
+    "    if [ \"$keep_running\" = false ]; then systemctl start configflow-agent; fi",
+    "    systemctl start configflow-agent"
+  ],
+  [
+    "    if [ \"$keep_running\" = false ]; then rc-service configflow-agent start 3>&- 4>&-; fi",
+    "    rc-service configflow-agent start 3>&- 4>&-"
+  ]
+]

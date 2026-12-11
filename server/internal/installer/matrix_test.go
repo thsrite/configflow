@@ -341,6 +341,11 @@ func firstDifference(a, b string) string {
 func TestRenderMatrixMatchesPython(t *testing.T) {
 	t.Parallel()
 	cases := readJSONLines(t, "testdata/matrix.jsonl")
+	// This separate snapshot preserves the pinned Python archive and its provenance.
+	var revisions map[int64]string
+	if err := json.Unmarshal([]byte(readFile(t, "testdata/install_matrix_sha256.json")), &revisions); err != nil {
+		t.Fatal(err)
+	}
 	full := map[int64]string{}
 	if path := os.Getenv("INSTALLER_MATRIX_FULL"); path != "" {
 		for _, record := range readJSONLines(t, path) {
@@ -354,6 +359,9 @@ func TestRenderMatrixMatchesPython(t *testing.T) {
 		fn := mapStr(record, "fn")
 		k := kwargs{mapObj(record, "kwargs")}
 		output, err := renderCase(fn, k)
+		if digest, ok := revisions[id]; ok && (err != nil || sha256Hex(output) != digest) {
+			t.Errorf("case %d %s: current installer fingerprint differs", id, fn)
+		}
 		if handled, problem := n810ScalarMatch(record, output, err); handled {
 			if problem != "" {
 				t.Errorf("case %d approved integer policy: %s", id, problem)

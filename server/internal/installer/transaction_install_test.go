@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -378,4 +379,62 @@ func TestRegistrationTimeoutExplainsNextStep(t *testing.T) {
 	}
 	contains(t, r.stderr, "synthetic diagnostic")
 	contains(t, r.stderr, "已过期或已被使用")
+}
+
+func TestUnchangedRunningAgentKeepsProcess(t *testing.T) {
+	managers(t, func(t *testing.T, manager string) {
+		h := newNativeHarness(t, manager, "mihomo")
+		if r := h.run(t); r.code != 0 {
+			t.Fatal(r.stderr)
+		}
+		// The running binary migrates and saves its config with sorted keys.
+		var cfg map[string]any
+		if err := json.Unmarshal([]byte(readFile(t, h.config)), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		cfg["upgrade_schema"] = 1
+		registered, err := json.MarshalIndent(cfg, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, h.config, string(registered), 0600)
+		writeFile(t, filepath.Join(h.tmp, "events"), "", 0600)
+		if r := h.run(t); r.code != 0 {
+			t.Fatal(r.stderr)
+		}
+		for _, e := range h.events() {
+			if e == "systemctl stop configflow-agent" || e == "rc-service configflow-agent stop" || e == "systemctl start configflow-agent" || e == "rc-service configflow-agent start" {
+				t.Fatal(e)
+			}
+		}
+	})
+}
+
+func TestSingleAgentRestartsOnUnitChangeOrStoppedService(t *testing.T) {
+	h := newNativeHarness(t, "systemd", "mihomo")
+	if r := h.run(t); r.code != 0 {
+		t.Fatal(r.stderr)
+	}
+	unit := filepath.Join(h.tmp, "etc/systemd/system/configflow-agent.service")
+	writeFile(t, unit, readFile(t, unit)+"\n# edited\n", 0600)
+	for _, reason := range []string{"changed unit", "stopped service"} {
+		if reason == "stopped service" {
+			manager := filepath.Join(h.tmp, "commands/systemctl")
+			source := readFile(t, manager)
+			source = strings.Replace(source, "set -eu\n", `set -eu
+case "$*" in
+    "is-active --quiet configflow-agent") [ -e "$EVENTS.running" ] || exit 3 ;;
+    "start configflow-agent") touch "$EVENTS.running" ;;
+esac
+`, 1)
+			writeFile(t, manager, source, 0755)
+		}
+		writeFile(t, filepath.Join(h.tmp, "events"), "", 0600)
+		if r := h.run(t); r.code != 0 {
+			t.Fatal(reason, r.stderr)
+		}
+		if !slices.Contains(h.events(), "systemctl start configflow-agent") {
+			t.Fatalf("%s: service did not start", reason)
+		}
+	}
 }
