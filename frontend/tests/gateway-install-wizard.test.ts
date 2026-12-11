@@ -649,6 +649,17 @@ describe('gateway installation boundaries', () => {
   })
 })
 
+it('shows every blocker and warning from an embedded save without previewing', async () => {
+  const report = { blockers: ['缺少代理节点', '分组不可用'], warnings: ['检查 DNS 上游'] }
+  vi.mocked(gatewayOnboardingApi.save).mockRejectedValue({ response: { status: 400, data: report } })
+  const wrapper = await render(false, true)
+  await wrapper.get('#onboarding-server').setValue('https://example.com')
+  await button(wrapper, '生成安装命令').trigger('click'); await flushPromises()
+  for (const message of [...report.blockers, ...report.warnings]) expect(wrapper.text()).toContain(message)
+  expect(gatewayOnboardingApi.preview).not.toHaveBeenCalled()
+  expect(gatewayOnboardingApi.create).not.toHaveBeenCalled()
+})
+
 it('tells an embedded user to publish once both Agents have enrolled', async () => {
   vi.mocked(gatewayOnboardingApi.sessions).mockResolvedValue(response({ success: true, session: session('enrolled') }))
   const wrapper = await render(false, true)
@@ -702,7 +713,9 @@ describe.each([false, true])('shared automatic gateway flow (embedded=%s)', embe
     await wrapper.get('#onboarding-server').setValue('http://192.168.1.3:8000')
     if (!embedded) { await button(wrapper, '下一步：选择规则').trigger('click'); await flushPromises(); await button(wrapper, '检查配置与代理出口').trigger('click'); await flushPromises() }
     await button(wrapper, embedded ? '生成安装命令' : '保存并生成安装命令').trigger('click'); await flushPromises()
-    expect(gatewayOnboardingApi.preview).toHaveBeenCalledWith('office', expect.objectContaining(settings))
+    if (embedded) expect(gatewayOnboardingApi.preview).not.toHaveBeenCalled()
+    else expect(gatewayOnboardingApi.preview).toHaveBeenCalledWith('office', expect.objectContaining(settings))
+    expect(gatewayOnboardingApi.save).toHaveBeenCalledTimes(1)
     expect(gatewayOnboardingApi.create).toHaveBeenCalledWith(expect.objectContaining({ auto_network: true, agent_ip: '', config_revision: 8 }))
     expect(gatewayOnboardingApi.create.mock.calls[0][0]).not.toHaveProperty('network')
     expect(linuxGatewayApi.apply).not.toHaveBeenCalled()

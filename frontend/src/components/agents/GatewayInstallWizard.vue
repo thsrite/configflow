@@ -224,10 +224,7 @@ async function generatePreparedInstallation() {
   if (busy.value || locked.value || !config.value) return
   environmentAttempted.value = true
   if (environmentErrors.value.length) return
-  const captured = token()
-  await previewConfiguration()
-  if (current(captured) && configReady.value) await createInstallation()
-  else if (current(captured) && configurationPreview.value?.blockers?.length) error.value = configurationPreview.value.blockers.join('；')
+  await createInstallation()
 }
 async function load() {
   const captured = token()
@@ -278,7 +275,7 @@ async function previewConfiguration() {
   finally { if (current(captured)) action.value = '' }
 }
 async function createInstallation(useAsServerDomain = false) {
-  if (busy.value || locked.value || !configReady.value || environmentErrors.value.length || !config.value) return
+  if (busy.value || locked.value || (!props.embedded && !configReady.value) || environmentErrors.value.length || !config.value) return
   const captured = token()
   action.value = 'create'; error.value = ''; serverUrlMismatch.value = ''
   try {
@@ -286,6 +283,7 @@ async function createInstallation(useAsServerDomain = false) {
     if (savedConfiguration.value?.key !== key) {
       const saved = (await gatewayOnboardingApi.save(captured.profileId, settingsBody())).data
       if (!current(captured)) return
+      if (props.embedded) configurationPreview.value = saved
       if (!saved.success || !Number.isSafeInteger(saved.config_revision)) throw new Error(saved.message || saved.blockers?.join('；') || '配置没有保存成功。')
       config.value.config_revision = saved.config_revision!
       savedConfiguration.value = { key, revision: saved.config_revision! }
@@ -299,7 +297,11 @@ async function createInstallation(useAsServerDomain = false) {
     notify.success(data.phase === 'waiting' ? '配置已保存，请在目标 Linux 执行安装命令。' : '配置已更新，继续沿用已安装的设备，请重新发布。')
   } catch (failure: any) {
     if (!current(captured)) return
-    error.value = gatewayErrorMessage(failure)
+    const report = failure?.response?.data
+    if (props.embedded && report?.blockers?.length) {
+      configurationPreview.value = report
+      error.value = report.blockers.join('；')
+    } else error.value = gatewayErrorMessage(failure)
     if (failure?.response?.data?.code === 'server_url_mismatch') serverUrlMismatch.value = serverUrl.value.trim().replace(/\/$/, '')
   }
   finally { if (current(captured)) action.value = '' }
