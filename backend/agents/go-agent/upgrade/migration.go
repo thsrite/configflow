@@ -1,8 +1,10 @@
 package upgrade
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -145,10 +147,14 @@ func capture(path string, allowSymlink bool) (Snapshot, error) {
 }
 
 func AtomicWrite(path string, data []byte, mode os.FileMode) error {
+	return atomicWriteFrom(path, bytes.NewReader(data), mode)
+}
+
+func atomicWriteFrom(path string, reader io.Reader, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	return atomicfile.WriteWith(path, data, mode, atomicfile.Options{
+	return atomicfile.WriteFrom(path, reader, mode, atomicfile.Options{
 		Pattern: ".configflow-write-*",
 	})
 }

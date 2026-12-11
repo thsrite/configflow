@@ -231,11 +231,12 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 func copyAtomic(from, to string, mode os.FileMode) error {
-	b, err := os.ReadFile(from)
+	source, err := os.Open(from)
 	if err != nil {
 		return err
 	}
-	return AtomicWrite(to, b, mode)
+	defer source.Close()
+	return atomicWriteFrom(to, source, mode)
 }
 func command(name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
