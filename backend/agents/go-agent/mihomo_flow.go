@@ -201,10 +201,12 @@ func (s *mihomoFlowSampler) serve(ctx context.Context, w http.ResponseWriter, cl
 		Memory                     json.RawMessage
 		Connections                []mihomoFlowConn `json:"connections"`
 	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&body) != nil {
+	reader := io.LimitReader(resp.Body, 64<<20)
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(reader).Decode(&body) != nil {
 		mihomoPanelFail(w, http.StatusBadGateway, "INVALID_RESPONSE", "mihomo controller returned an invalid connections snapshot")
 		return
 	}
+	_, _ = io.Copy(io.Discard, reader)
 	reply := s.observe(body.Connections, now)
 	reply.UploadTotal, reply.DownloadTotal, reply.Memory = body.UploadTotal, body.DownloadTotal, body.Memory
 	s.lastController = *controller

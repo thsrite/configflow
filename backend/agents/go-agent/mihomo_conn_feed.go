@@ -153,7 +153,12 @@ func fetchMihomoConnections(ctx context.Context, client *http.Client, controller
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("unexpected status %d", resp.StatusCode)
 	}
-	return decodeConnSnapshot(io.LimitReader(resp.Body, 64<<20), prev, snapshot)
+	body := io.LimitReader(resp.Body, 64<<20)
+	if err := decodeConnSnapshot(body, prev, snapshot); err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, body)
+	return nil
 }
 
 // connDetails 只在静态字段变化时创建，快照发布后只读。
