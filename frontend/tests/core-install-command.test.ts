@@ -73,6 +73,7 @@ describe.each(['curl', 'wget'] as const)('short %s installation commands', downl
     const test = fixture({ missingDownloader: downloader === 'wget' ? 'curl' : undefined })
     const result = test.run(buildInstallCommand(quotedUrl), { CORE_TEST_DOWNLOAD_STATUS: '22' })
     expect(test.leftovers()).toEqual([])
+    expect(result.stderr).toContain('安装链接不存在或已过期，请在面板重新生成。')
     expect(result.status).toBe(22)
     expect(test.exists('download-complete')).toBe(false)
     expect(test.exists('result')).toBe(false)

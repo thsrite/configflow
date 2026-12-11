@@ -257,7 +257,7 @@
       "actualUI": true,
       "mock": false,
       "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
-      "recapturedAt": "2026-12-11T00:38:40.862Z"
+      "recapturedAt": "2026-12-11T00:39:39.127Z"
     }
   ],
   "browserErrors": []

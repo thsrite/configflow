@@ -755,7 +755,7 @@ describe('independent Mihomo + OxiDNS core installation', () => {
     expect(command).toContain(`'https://config.example.test${downloadPath}'`)
     expect(command).not.toMatch(/[\r\n]/)
     expect(command).toContain('curl -fsSL ')
-    expect(command).toContain(' && sh ')
+    expect(command).toContain('sh "$f"')
     expect(command).not.toContain('sh -c ')
     expect(command).not.toContain('/opt/custom')
     expect(command).not.toContain('agent_name')
