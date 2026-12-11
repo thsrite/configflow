@@ -56,7 +56,7 @@ Shell 命令安装的仍是 Go 单二进制。发布运行时不需要安装 Pyt
 
 ## Docker 部署与升级
 
-使用项目的 [AIO Compose 示例](../../../../docker/docker-compose-aio.yml)，或 Agent 管理生成的 Compose 配置；也可参考 [Mihomo 单服务示例](../../../../docker/docker-compose-mihomo.yaml) 和 [MosDNS 单服务示例](../../../../docker/docker-compose-mosdns.yaml)。需要已安装 Docker，使用 Compose 文件时还需 Docker Compose。
+使用项目的 [AIO Compose 示例](../../../../docker/docker-compose-aio.yml)，或 Agent 管理生成的 Compose 配置；也可参考 [Mihomo 单服务示例](../../../../docker/docker-compose-mihomo.yaml) 和 [MosDNS 单服务示例](../../../../docker/docker-compose-mosdns.yaml)。示例使用已发布的 Agent 镜像。请将 `SERVER_URL` 改为 Agent 可以访问的面板地址（默认端口 `5010`），并将 `AGENT_IP` 改为本机对外地址。需要已安装 Docker，使用 Compose 文件时还需 Docker Compose。
 
 Docker 镜像包含 Go Agent、Mihomo/MosDNS/OxiDNS 核心和 s6-overlay（Agent 1.9.3-go 起不含 Python），不需要为事务发布额外安装软件包。入口按配置生成 s6 服务后启动 s6；存在未完成部署时，Agent 只读检查并记录提示，不会执行自动恢复或阻止其他核心启动。已有事务的服务目录会保留现场，不用默认配置覆盖缺失的受管配置。
 

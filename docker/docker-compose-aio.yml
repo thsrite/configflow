@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   config-flow-agent-aio:
     image: thsrite/config-flow-agent:3
@@ -39,7 +37,7 @@ services:
     environment:
       # --- 必需配置 ---
       # ConfigFlow 服务器地址
-      - SERVER_URL=http://192.168.1.100:5801
+      - SERVER_URL=http://192.168.1.100:5010
       # Agent 的外部 IP 地址（用于注册到 ConfigFlow）
       - AGENT_IP=192.168.1.100
 
@@ -93,7 +91,7 @@ services:
 #       - "7890:7890"
 #       - "9090:9090"
 #     environment:
-#       - SERVER_URL=http://192.168.1.100:5801
+#       - SERVER_URL=http://192.168.1.100:5010
 #       - AGENT_IP=192.168.1.100
 #       - ENABLE_MIHOMO=true
 #       - ENABLE_MOSDNS=false
@@ -108,7 +106,7 @@ services:
 #       - "8081:8081"
 #       - "53:53/udp"
 #     environment:
-#       - SERVER_URL=http://192.168.1.100:5801
+#       - SERVER_URL=http://192.168.1.100:5010
 #       - AGENT_IP=192.168.1.100
 #       - ENABLE_MIHOMO=false
 #       - ENABLE_MOSDNS=true
