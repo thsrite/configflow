@@ -504,3 +504,21 @@ func TestIPv6PrepareUnsupportedPlatformDoesNotCreateOperationFiles(t *testing.T)
 		})
 	}
 }
+
+func TestIPv6PrepareAfterAgentReinstall(t *testing.T) {
+	f := newIPv6Fixture(t)
+	if _, err := prepareIPv6(f.cfg, "eth1", 3); err != nil {
+		t.Fatal(err)
+	}
+	path, err := ipv6StatePath(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	writes := f.writes
+	if _, err := prepareIPv6(f.cfg, "eth1", 3); err == nil || !strings.Contains(err.Error(), "未归属") || f.writes != writes {
+		t.Fatalf("缺少归属记录时的重新准备结果: %v, 写入 %d 次", err, f.writes-writes)
+	}
+}

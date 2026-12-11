@@ -1013,3 +1013,41 @@ func TestApplyRequiresRouterMAC(t *testing.T) {
 	}
 	assertNoWrites(t, host)
 }
+
+func TestUninstallRevokesReturnRoutingBeforeDeletingJournal(t *testing.T) {
+	host := &fakeHost{}
+	installFakeHost(t, host)
+	seedSendRedirects(t, "1")
+	cfg := testConfig(t, tunConfig)
+	if _, err := ApplyReturnRouting(cfg, sampleSpec()); err != nil {
+		t.Fatal(err)
+	}
+	host.readErrors = map[string]error{"nft -j list ruleset": fmt.Errorf("synthetic failure")}
+	w := httptest.NewRecorder()
+	UninstallHandler(cfg)(w, httptest.NewRequest(http.MethodPost, "/api/uninstall", nil))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "撤销失败") {
+		t.Fatalf("未报告卸载失败: %d %s", w.Code, w.Body)
+	}
+	if state, err := loadReturnState(cfg); err != nil || state == nil || !state.Active {
+		t.Fatalf("失败时丢失回程记录: %v %v", state, err)
+	}
+	host.readErrors = nil
+	unlock, err := prepareUninstallReturnRouting(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if len(host.routes) != 0 || len(host.rules) != 0 || len(host.nft) != 1 || host.nft[0]["table"] == nil {
+		t.Fatalf("卸载前撤销结果: %v %v %v", host.routes, host.rules, host.nft)
+	}
+	if _, err := ApplyReturnRouting(cfg, sampleSpec()); err == nil {
+		t.Fatal("卸载期间允许了并发发布")
+	}
+	// A fresh installation has no previous ownership journal.
+	cfg = testConfig(t, tunConfig)
+	if _, err := ApplyReturnRouting(cfg, sampleSpec()); err == nil {
+		t.Fatal("新安装接管了无归属的空表")
+	} else {
+		t.Log(err)
+	}
+}

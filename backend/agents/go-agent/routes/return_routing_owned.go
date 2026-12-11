@@ -701,6 +701,10 @@ func RemoveReturnRouting(cfg *Config, restoreLegacy bool) (ReturnRoutingRemoveRe
 		return ReturnRoutingRemoveResponse{}, err
 	}
 	defer unlock()
+	return removeReturnRoutingLocked(cfg)
+}
+
+func removeReturnRoutingLocked(cfg *Config) (ReturnRoutingRemoveResponse, error) {
 	state, err := loadReturnState(cfg)
 	if err != nil {
 		return ReturnRoutingRemoveResponse{}, err
