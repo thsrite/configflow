@@ -162,8 +162,15 @@ func nftMatch(left, right any, op string) map[string]any {
 func desiredReturnNFT(spec resolvedSpec, owner *returnOwnership) []map[string]any {
 	tag := ownerTag(owner)
 	pre, output := "cf_"+owner.Token+"_pre", "cf_"+owner.Token+"_out"
+	table := nftObject("table", map[string]any{"family": "inet", "name": managedReturnTable})
+	for _, recorded := range owner.NFT {
+		if recorded["table"] != nil {
+			table = recorded
+			break
+		}
+	}
 	objects := []map[string]any{
-		nftObject("table", map[string]any{"family": "inet", "name": managedReturnTable}),
+		table,
 		nftObject("chain", map[string]any{"family": "inet", "table": managedReturnTable, "name": pre,
 			"type": "filter", "hook": "prerouting", "prio": -150, "policy": "accept"}),
 		nftObject("chain", map[string]any{"family": "inet", "table": managedReturnTable, "name": output,
@@ -323,7 +330,7 @@ func removeOwnedReturn(cfg *Config, spec resolvedSpec, state *returnRoutingState
 			}
 			actual := current[kind].(map[string]any)
 			if kind == "table" {
-				tables = append(tables, current)
+				tables = append(tables, withoutContainerComment(current))
 				continue
 			}
 			oldHandle, a := resourceNumber(body["handle"])
@@ -564,6 +571,11 @@ func addOwnedReturn(cfg *Config, spec resolvedSpec, state *returnRoutingState) e
 	if err != nil {
 		return err
 	}
+	for i, object := range confirmed {
+		if object["table"] != nil {
+			confirmed[i] = withoutContainerComment(object)
+		}
+	}
 	owner.NFT = confirmed
 	if err = saveReturnState(cfg, state); err != nil {
 		return err
@@ -636,6 +648,9 @@ func ApplyReturnRouting(cfg *Config, input ReturnRoutingSpec) (ReturnRoutingAppl
 		if ownerErr != nil {
 			return ReturnRoutingApplyResponse{}, ownerErr
 		}
+		if objects := ownedNftObjects(resources); emptyReturnTable(objects) {
+			owner.NFT = []map[string]any{withoutContainerComment(objects[0])}
+		}
 		state = &returnRoutingState{Spec: spec.ReturnRoutingSpec, Ownership: owner}
 	}
 	state.Ownership.Pending = true
@@ -701,6 +716,10 @@ func RemoveReturnRouting(cfg *Config, restoreLegacy bool) (ReturnRoutingRemoveRe
 		return ReturnRoutingRemoveResponse{}, err
 	}
 	defer unlock()
+	return removeReturnRoutingLocked(cfg)
+}
+
+func removeReturnRoutingLocked(cfg *Config) (ReturnRoutingRemoveResponse, error) {
 	state, err := loadReturnState(cfg)
 	if err != nil {
 		return ReturnRoutingRemoveResponse{}, err

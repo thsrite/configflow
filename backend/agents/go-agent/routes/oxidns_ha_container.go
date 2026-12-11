@@ -55,6 +55,7 @@ type haCompanionEvidence struct {
 }
 
 type haEnvironmentInfo struct {
+	serviceState string
 	MissingTools *[]string `json:"missing_tools,omitempty"`
 	Kind         string    `json:"kind"`
 	Network      string    `json:"network,omitempty"`
@@ -406,7 +407,8 @@ func haEnvironment(cfg *Config) haEnvironmentInfo {
 			add(err.Error())
 		}
 	}
-	if haContainerState() == "" {
+	result.serviceState = haContainerState()
+	if result.serviceState == "" {
 		add("受管 keepalived 程序尚未就绪")
 	}
 	result.Ready = len(result.Blockers) == 0

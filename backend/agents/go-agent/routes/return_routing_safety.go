@@ -373,6 +373,12 @@ func ownedNftObjects(resources *returnResources) []map[string]any {
 	return result
 }
 
+// emptyReturnTable recognizes the table header only after the entire ruleset
+// was read. Any object in the table, including an unknown kind, disqualifies it.
+func emptyReturnTable(objects []map[string]any) bool {
+	return len(objects) == 1 && objects[0]["table"] != nil
+}
+
 func normalizeResource(value any, parent string) any {
 	switch v := value.(type) {
 	case map[string]any:
@@ -787,6 +793,12 @@ func checkReturnResources(spec resolvedSpec, state *returnRoutingState, resource
 	tables := map[uint64]bool{uint64(spec.Table): true}
 	priorities := map[uint64]bool{uint64(spec.Priority): true}
 	var ownRoutes, ownRules, ownNFT []map[string]any
+	if state == nil {
+		objects := ownedNftObjects(resources)
+		if emptyReturnTable(objects) {
+			ownNFT = objects
+		}
+	}
 	if ownership != nil {
 		ownRoutes, ownRules, ownNFT = ownership.Routes, ownership.Rules, ownership.NFT
 		if state.Spec.Table > 0 {

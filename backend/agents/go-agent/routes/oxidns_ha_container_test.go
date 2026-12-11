@@ -24,6 +24,7 @@ type haNamespaceInfo struct {
 func (info haNamespaceInfo) Sys() any { return &info.stat }
 
 type haContainerFixture struct {
+	statusCalls int
 	*haFixture
 	files           map[string][]byte
 	links           string
@@ -232,6 +233,10 @@ func TestHADockerApplyHandoffRecoveryAndDisableStayOwned(t *testing.T) {
 			if err := reconcileOxiDNSHA(f.cfg); err != nil || !f.running || len(f.commands) != 1 {
 				t.Fatalf("recreated helper not recovered once: %v %v", err, f.commands)
 			}
+			f.statusCalls = 0
+			if err := reconcileOxiDNSHA(f.cfg); err != nil || f.statusCalls != 1 {
+				t.Fatalf("健康巡检查询服务 %d 次: %v", f.statusCalls, err)
+			}
 			state = mustHAState(t, f.cfg)
 			state.Pending = true
 			if err := saveHAState(f.cfg, state); err != nil {
@@ -336,6 +341,7 @@ func (k *haFakeKeepalived) Stop(_ context.Context, name string) error {
 	return k.act(name, "stop", false)
 }
 func (k *haFakeKeepalived) Status(_ context.Context, name string) (svc.Status, error) {
+	k.f.statusCalls++
 	if err := k.check(name); err != nil {
 		return svc.Status{}, err
 	}

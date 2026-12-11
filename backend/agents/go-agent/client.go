@@ -189,8 +189,7 @@ func (c *Config) RegisterAgent() error {
 }
 
 // createHeartbeatRequest 创建心跳请求
-func (c *Config) createHeartbeatRequest() ([]byte, error) {
-	status := c.managedServiceStatus()
+func (c *Config) createHeartbeatRequest(status string) ([]byte, error) {
 	logDebugf("Service status: %s", status)
 
 	reqBody := HeartbeatRequest{
@@ -257,7 +256,7 @@ func newHeartbeatHTTPClient() *http.Client {
 var heartbeatHTTPClient = newHeartbeatHTTPClient()
 
 // sendHeartbeatRequest 发送心跳请求到服务器
-func (c *Config) sendHeartbeatRequest(jsonData []byte) error {
+func (c *Config) sendHeartbeatRequest(jsonData []byte, status string) error {
 	heartbeatURL := fmt.Sprintf("%s/api/agents/%s/heartbeat", c.ServerURL, c.AgentID)
 	logDebugf("Sending heartbeat to: %s", redactURLForLog(heartbeatURL))
 
@@ -306,7 +305,6 @@ func (c *Config) sendHeartbeatRequest(jsonData []byte) error {
 		serverReadsHeartbeatHost.Store(result.ReadsHost)
 		c.adoptConfirmedHost(result.ConfirmedHost)
 
-		status := c.managedServiceStatus()
 		// 心跳成功是常态，仅在服务状态发生变化时记录，避免日志无限累积
 		if status != lastReportedStatus {
 			logger.Infof("Heartbeat sent successfully (service status: %s -> %s)", lastReportedStatus, status)
@@ -331,13 +329,14 @@ func (c *Config) SendHeartbeat() {
 	}
 
 	// 创建心跳请求
-	jsonData, err := c.createHeartbeatRequest()
+	status := c.managedServiceStatus()
+	jsonData, err := c.createHeartbeatRequest(status)
 	if err != nil {
 		return
 	}
 
 	// 发送心跳请求
-	if err := c.sendHeartbeatRequest(jsonData); err != nil {
+	if err := c.sendHeartbeatRequest(jsonData, status); err != nil {
 		logger.Errorf("Error sending heartbeat: %v", err)
 	}
 }

@@ -261,7 +261,11 @@ func runAgent() int {
 	// 2. 如果未注册，执行注册流程
 	if cfg.AgentID == "" || cfg.Token == "" {
 		if err := cfg.RegisterAgent(); err != nil {
-			return fail("Fatal: Agent registration failed", err, "")
+			const fix = "请从设备核对面板地址是否可达，并检查安装命令是否已过期或已使用。如已失效，请在面板重新生成安装命令。"
+			if output == nil {
+				logger.Info(fix)
+			}
+			return fail("Fatal: Agent registration failed", err, fix)
 		}
 		// 注册成功后，配置已更新并保存
 	} else {

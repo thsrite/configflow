@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -45,6 +46,12 @@ func UninstallHandler(cfg *Config) http.HandlerFunc {
 			deploymentFailure(w, http.StatusConflict, err)
 			return
 		}
+		unlockReturn, err := prepareUninstallReturnRouting(cfg)
+		if err != nil {
+			release()
+			deploymentFailure(w, http.StatusConflict, err)
+			return
+		}
 		logger.Info("Received uninstall request.")
 
 		// 立即返回成功响应，避免连接中断
@@ -56,6 +63,7 @@ func UninstallHandler(cfg *Config) http.HandlerFunc {
 		// 在 goroutine 中异步执行卸载操作
 		go func() {
 			defer release()
+			defer unlockReturn()
 			// 等待 2 秒，确保响应已经发送
 			logger.Info("Waiting 2 seconds before starting uninstall...")
 			time.Sleep(2 * time.Second)
@@ -70,71 +78,70 @@ func UninstallHandler(cfg *Config) http.HandlerFunc {
 				logger.Infof("Uninstall stopped: recovery boot gate cleanup failed: %v", err)
 				return
 			}
+			removeDeployments := "rm -rf -- " + quoteNativeArgument(deploymentRoot(cfg)) + "\n"
 			if cfg.NativeAIO {
-				if err := nativeInstance.startUninstall(); err != nil {
+				if err := nativeInstance.validateDirectory(); err != nil {
+					logger.Infof("Native AIO uninstall failed: %v", err)
+					return
+				}
+				script := nativeInstance.uninstallScript() + removeDeployments
+				if err := runUninstallScript(nativeInstance.Manager, nativeInstance.Unit, script); err != nil {
 					logger.Infof("Native AIO uninstall failed: %v", err)
 				}
 				return
 			}
 
-			// 1. 删除二进制文件（先删除，避免服务停止后无法删除）
-			logger.Infof("Removing binary: /usr/local/bin/configflow-agent")
-			if err := os.Remove("/usr/local/bin/configflow-agent"); err != nil && !os.IsNotExist(err) {
-				logger.Warnf("Warning: failed to remove binary: %v", err)
+			if initSystem == "systemd" || initSystem == "openrc" {
+				script := standaloneUninstallScript(initSystem) + removeDeployments
+				if err := runUninstallScript(initSystem, "configflow-agent", script); err != nil {
+					logger.Infof("Agent uninstall failed: %v", err)
+				}
+				return
 			}
-
-			// 2. 删除 agent 配置目录
-			agentDir := "/opt/configflow-agent"
-			logger.Infof("Removing agent directory: %s", agentDir)
-			if err := os.RemoveAll(agentDir); err != nil {
-				logger.Warnf("Warning: failed to remove agent directory: %v", err)
+			for _, path := range []string{"/usr/local/bin/configflow-agent", "/var/log/configflow-agent.log"} {
+				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+					logger.Warnf("Warning: failed to remove %s: %v", path, err)
+				}
 			}
-
-			// 3. 删除 ConfigFlow Agent 的日志文件
-			logger.Infof("Removing log file: /var/log/configflow-agent.log")
-			if err := os.Remove("/var/log/configflow-agent.log"); err != nil && !os.IsNotExist(err) {
-				logger.Warnf("Warning: failed to remove log file: %v", err)
+			for _, path := range []string{"/opt/configflow-agent", "/usr/local/bin/.configflow-updates", deploymentRoot(cfg)} {
+				if err := os.RemoveAll(path); err != nil {
+					logger.Warnf("Warning: failed to remove %s: %v", path, err)
+				}
 			}
-
-			// 4. 删除服务文件和停止服务
 			if initSystem == svc.ContainerManager {
-				// Docker 镜像：停止核心，最后停止 Agent 自己（s6 不再拉起）
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
 				for _, program := range []string{cfg.ServiceName, "agent-" + cfg.ServiceName} {
 					logger.Infof("Stopping container program %s", program)
 					if err := containerServices.Stop(ctx, program); err != nil {
 						logger.Warnf("Warning: failed to stop %s: %v", program, err)
 					}
 				}
-				cancel()
-			} else if initSystem == "systemd" {
-				// systemd: 先删除服务文件
-				logger.Infof("Removing systemd service file...")
-				os.Remove("/etc/systemd/system/configflow-agent.service")
-
-				// 禁用并停止服务
-				executeCommand("systemctl disable configflow-agent")
-				executeCommand("systemctl stop configflow-agent")
-				executeCommand("systemctl daemon-reload")
-			} else if initSystem == "openrc" {
-				// OpenRC: 先删除服务文件
-				logger.Infof("Removing OpenRC service file...")
-				os.Remove("/etc/init.d/configflow-agent")
-
-				// 从运行级别移除并停止服务
-				executeCommand("rc-update del configflow-agent default")
-				executeCommand("rc-service configflow-agent stop")
-				executeCommand("rc-update -u")
 			}
-
-			// 注意：不删除服务（mihomo/mosdns）的配置文件和日志
-			// 因为这些服务可能是用户独立安装和配置的
-			// Agent 只是管理这些服务，卸载 Agent 不应该影响服务本身
-
-			logger.Info("Uninstall completed successfully.")
-			logger.Infof("Note: Service (%s) configuration and binaries are preserved", cfg.ServiceName)
-		}() // 结束 goroutine
+		}()
 	}
+}
+
+// Hold the journal lock until shutdown so a concurrent apply cannot recreate
+// routes between the successful removal and deletion of the Agent directory.
+func prepareUninstallReturnRouting(cfg *Config) (func(), error) {
+	unlock, err := lockReturnJournal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := removeReturnRoutingLocked(cfg); err != nil {
+		unlock()
+		return nil, fmt.Errorf("回程路由撤销失败，已停止卸载并保留归属记录：%w", err)
+	}
+	return unlock, nil
+}
+
+func standaloneUninstallScript(manager string) string {
+	const remove = "rm -f -- /usr/local/bin/configflow-agent /var/log/configflow-agent.log\nrm -rf -- /usr/local/bin/.configflow-updates /opt/configflow-agent\n"
+	if manager == "systemd" {
+		return "set -e\nsystemctl disable configflow-agent\nsystemctl stop configflow-agent\nrm -f -- /etc/systemd/system/configflow-agent.service\nsystemctl daemon-reload\n" + remove
+	}
+	return "set -e\nif [ -e /etc/runlevels/default/configflow-agent ] || [ -L /etc/runlevels/default/configflow-agent ]; then rc-update del configflow-agent default; fi\nrc-service configflow-agent stop\nrm -f -- /etc/init.d/configflow-agent\nrc-update -u\n" + remove
 }
 
 // detectInitSystem 检测系统使用的 init 系统
@@ -155,11 +162,4 @@ func detectInitSystem() string {
 	}
 
 	return "unknown"
-}
-
-// executeCommand 执行shell命令
-func executeCommand(command string) ([]byte, error) {
-	logger.Infof("Executing command: %s", command)
-	cmd := exec.Command("sh", "-c", command)
-	return cmd.CombinedOutput()
 }

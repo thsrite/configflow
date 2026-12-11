@@ -111,8 +111,8 @@ func TestOxiDNSDirectPublishPassesCurrentCoreCheckAndApplies(t *testing.T) {
 		t.Fatalf("valid direct publish failed: %+v", state)
 	}
 	checks, err := os.ReadFile(filepath.Join(root, "native-checks"))
-	if err != nil || string(checks) != "check\ncheck\n" {
-		t.Fatalf("direct publish should check prepare and activation: %q %v", checks, err)
+	if err != nil || string(checks) != "check\n" {
+		t.Fatalf("直接发布应只执行一次原生校验: %q %v", checks, err)
 	}
 	for path, expected := range files {
 		actual, err := os.ReadFile(filepath.Join(root, path))

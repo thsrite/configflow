@@ -497,7 +497,7 @@ func DeploymentHandler(cfg *Config) http.HandlerFunc {
 				_ = saveDeployment(cfg, s, "failed")
 				return
 			}
-			activateDeployment(cfg, s)
+			activateDeployment(cfg, s, false)
 		}()
 	}
 }
@@ -543,7 +543,7 @@ func prepareDeployment(cfg *Config, s *DeploymentState, activate bool) {
 		return
 	}
 	if activate {
-		activateDeployment(cfg, s)
+		activateDeployment(cfg, s, true)
 		return
 	}
 	if e = validateDeploymentDNS(cfg, s); e != nil {
@@ -990,7 +990,7 @@ func replaceDeployment(cfg *Config, s *DeploymentState) error {
 	}
 	return verifyManifestFiles(root, s.Manifest)
 }
-func activateDeployment(cfg *Config, s *DeploymentState) {
+func activateDeployment(cfg *Config, s *DeploymentState, justValidated bool) {
 	failBefore := func(e error) {
 		s.FailedStage = s.Status
 		s.Error, s.ErrorDetails = deploymentErrorFields(deploymentStageLocation(e, cfg, s.Status))
@@ -1025,7 +1025,7 @@ func activateDeployment(cfg *Config, s *DeploymentState) {
 			return
 		}
 	}
-	if cfg.ServiceType == "oxidns" {
+	if cfg.ServiceType == "oxidns" && !justValidated {
 		// A ready candidate may outlive the installed core or its environment.
 		// Recheck with the current binary before any service/file mutation; the
 		// staging validator also re-verifies the immutable manifest afterward.
