@@ -979,3 +979,23 @@ func TestFullTunInstallRefusesAHostStillOnTheGatewayTakeover(t *testing.T) {
 		notContains(t, h.eventsText(t), "sysctl")
 	}
 }
+
+func TestShellInstallerChecksDownloadedAgent(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("AGENTS_STATIC_DIR", directory)
+	name := filepath.Join(directory, "configflow-agent-linux-armv7")
+	writeFile(t, name, "synthetic binary", 0600)
+	checksums, err := ShellAgentChecksums()
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := writeTemp(t, "verify.sh", shellAgentVerification(checksums))
+	options := runOptions{env: []string{"AGENT_ARCH=linux-armv7", "BINARY_TMP=" + name}}
+	if r := runShell(t, "sh", verify, options); r.code != 0 {
+		t.Fatal(r.stderr)
+	}
+	writeFile(t, name, "changed", 0600)
+	if r := runShell(t, "sh", verify, options); r.code == 0 {
+		t.Fatal("modified binary accepted")
+	}
+}

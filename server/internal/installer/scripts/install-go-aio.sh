@@ -248,7 +248,7 @@ else
     fail "安装阶段需要 wget 或 curl 下载二进制"
 fi
 chmod 755 "$BINARY_TMP"
-"$BINARY_TMP" -version >/dev/null
+{agent_checksum}"$BINARY_TMP" -version >/dev/null
 cat > "$STAGE_DIR/mihomo-config.json" <<'CONFIGFLOW_MIHOMO_JSON_EOF'
 {mihomo_config_json}
 CONFIGFLOW_MIHOMO_JSON_EOF

@@ -20,6 +20,7 @@ type AIOInstallOptions struct {
 	ServerURL               string
 	AgentName               string
 	AgentIP                 string
+	AgentChecksums          map[string]string
 	BinaryDownloadURL       string
 	MihomoAgentPort         int
 	OxidnsAgentPort         int
@@ -165,6 +166,7 @@ func RenderAIOInstall(o AIOInstallOptions) (string, error) {
 		return "", invalidInput("Core configurations require separate directories for deployment journals")
 	}
 	replacements := map[string]string{
+		"agent_checksum":            shellAgentVerification(o.AgentChecksums),
 		"binary_download_url_shell": shlexQuote(strings.TrimRight(o.BinaryDownloadURL, "/")),
 		"mihomo_agent_port":         ports[0],
 		"oxidns_agent_port":         ports[1],
@@ -205,6 +207,9 @@ cf_step_done "TUN 准备完成（具体处理结果见日志）"`),
 		"ipv4_forwarding_uninstall":       pick(fwd, `cf_ui "IPv4 转发及其 sysctl.d 持久化设置保留，避免影响仍在运行的核心。"`),
 	} {
 		replacements[key] = value
+	}
+	if o.AgentChecksums != nil {
+		replacements["ipv4_forwarding_dependencies"] += " sha256sum"
 	}
 	services := []struct{ name, port, path, unit, binary string }{
 		{"mihomo", ports[0], paths[0], o.MihomoServiceUnit, o.MihomoServiceBinary},

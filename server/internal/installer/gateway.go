@@ -30,8 +30,8 @@ type CoreRelease struct {
 // $AGENTS_STATIC_DIR (default /opt/configflow/static/agents), or
 // backend/static/agents when that does not exist.
 func AgentsStaticDir() string {
-	directory := os.Getenv("AGENTS_STATIC_DIR")
-	if directory == "" {
+	directory, set := os.LookupEnv("AGENTS_STATIC_DIR")
+	if !set {
 		directory = "/opt/configflow/static/agents"
 	}
 	if _, err := os.Stat(directory); err != nil {
@@ -49,8 +49,12 @@ func LocalAgentChecksums() (map[string]string, error) {
 		// route is False, hence AgentsStaticDir's default there).
 		directory = "."
 	}
+	return localAgentChecksums(directory, []string{"linux-amd64", "linux-arm64"})
+}
+
+func localAgentChecksums(directory string, arches []string) (map[string]string, error) {
 	checksums := map[string]string{}
-	for _, arch := range []string{"linux-amd64", "linux-arm64"} {
+	for _, arch := range arches {
 		binary := filepath.Join(directory, "configflow-agent-"+arch)
 		info, err := os.Stat(binary)
 		if err != nil || !info.Mode().IsRegular() {
@@ -220,4 +224,13 @@ func RenderGatewayInstall(o GatewayInstallOptions) (string, error) {
 		}
 	}
 	return WithInstallOutput(substitute(installGatewayTemplate, values)), nil
+}
+
+// ShellAgentChecksums returns the checksums for architectures served to ordinary installers.
+func ShellAgentChecksums() (map[string]string, error) {
+	directory := AgentsStaticDir()
+	if !filepath.IsAbs(directory) {
+		directory = filepath.Join(resource.FromEnv().Path("backend"), directory)
+	}
+	return localAgentChecksums(directory, []string{"linux-amd64", "linux-arm64", "linux-armv7"})
 }

@@ -34,6 +34,7 @@ type AgentInstallOptions struct {
 	AgentIP                 string
 	ConfigPath              string
 	RestartCommand          string
+	AgentChecksums          map[string]string
 	BinaryDownloadURL       string
 	ServiceManager          string
 	ServiceUnit             string
@@ -180,7 +181,11 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 	if serviceType == "oxidns" {
 		coreDependencies = " zoneinfo"
 	}
+	if o.AgentChecksums != nil {
+		coreDependencies += " sha256sum"
+	}
 	replacements := map[string]string{
+		"agent_checksum":             shellAgentVerification(o.AgentChecksums),
 		"agent_install_rollback":     agentInstallRollback,
 		"service_type":               serviceType,
 		"service_unit":               unit,
@@ -327,4 +332,22 @@ exit 0`
 		rendered = strings.Join(head, "") + DNSHAPreparationInterface + "\n" + strings.Join(lines[len(head):], "")
 	}
 	return rendered, nil
+}
+
+func shellAgentVerification(checksums map[string]string) string {
+	if checksums == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("case \"$AGENT_ARCH\" in\n")
+	for _, arch := range []string{"linux-amd64", "linux-arm64", "linux-armv7"} {
+		b.WriteString("    " + arch + ") agent_sha=" + shlexQuote(checksums[arch]) + " ;;\n")
+	}
+	b.WriteString(`esac
+if ! printf '%s  %s\n' "$agent_sha" "$BINARY_TMP" | sha256sum -c - >/dev/null; then
+    echo "Agent 二进制 SHA256 校验失败，请在面板重新生成安装命令。" >&2
+    exit 1
+fi
+`)
+	return b.String()
 }

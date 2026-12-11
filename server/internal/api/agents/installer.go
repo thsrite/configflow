@@ -318,10 +318,14 @@ func renderInstallScript(c *httpx.Ctx, params installParams) (string, error) {
 			}
 		}
 	}
+	checksums, err := installer.ShellAgentChecksums()
+	if err != nil {
+		return "", err
+	}
 	var script string
-	var err error
 	if serviceType == "aio" {
 		o := installer.DefaultAIOOptions(serverURL, agentName)
+		o.AgentChecksums = checksums
 		o.AgentIP = agentIP
 		o.RegistrationTokens = map[string]string{"mihomo": paramDefault(params, "registration_token_mihomo", ""), "oxidns": paramDefault(params, "registration_token_oxidns", "")}
 		o.RegistrationKey = paramDefault(params, "registration_key", "")
@@ -353,7 +357,7 @@ func renderInstallScript(c *httpx.Ctx, params installParams) (string, error) {
 			return "", portErr
 		}
 		script, err = installer.RenderAgentInstall(installer.AgentInstallOptions{
-			ServerURL: serverURL, AgentName: agentName, ServiceType: serviceType, AgentPort: port,
+			AgentChecksums: checksums, ServerURL: serverURL, AgentName: agentName, ServiceType: serviceType, AgentPort: port,
 			AgentIP: agentIP, ConfigPath: configPath, RestartCommand: restartCommand,
 			BinaryDownloadURL: serverURL + "/api/agents/download",
 			ServiceManager:    strip("service_manager"), ServiceUnit: strip("service_unit"), ServiceBinary: strip("service_binary"),

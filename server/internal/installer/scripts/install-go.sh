@@ -295,7 +295,7 @@ else
     echo "安装阶段需要 wget 或 curl 下载二进制"; exit 1
 fi
 chmod 755 "$BINARY_TMP"
-"$BINARY_TMP" -version >/dev/null
+{agent_checksum}"$BINARY_TMP" -version >/dev/null
 cf_step_done "Agent 下载与校验通过"
 
 
