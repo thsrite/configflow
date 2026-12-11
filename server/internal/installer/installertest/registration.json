@@ -1,0 +1,14 @@
+[
+  [
+    "wait_agent_registration() {\n    attempt=0\n    while [ \"$attempt\" -lt 60 ]; do\n        if grep -q '\"agent_id\"[[:space:]]*:[[:space:]]*\"[^\"][^\"]*\"' \"$1\"; then\n            cf_ui \"$2 已注册到面板。\"\n            return 0\n        fi\n        attempt=$((attempt + 1))\n        sleep 2\n    done\n    if [ \"$INIT_SYSTEM\" = systemd ]; then\n        journalctl -u \"$2\" -n 10 --no-pager >&2 || true\n    else\n        tail -n 10 \"$3\" >&2 || true\n    fi\n    echo \"$2 尚未注册。请检查设备能否访问面板地址；安装命令可能已过期或已被使用，请在面板重新生成。\" >&2\n    return 1\n}\n\n",
+    ""
+  ],
+  [
+    "    wait_agent_registration \"$CONFIG_FILE\" configflow-agent /var/log/configflow-agent.log\n",
+    "    sleep 2\n"
+  ],
+  [
+    "for service in mihomo oxidns; do\n    select_service \"$service\"\n    wait_agent_registration \"$CONFIG_FILE\" \"$AGENT_UNIT\" \"$AGENT_LOG\"",
+    "sleep 2\nfor service in mihomo oxidns; do\n    select_service \"$service\""
+  ]
+]

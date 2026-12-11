@@ -134,7 +134,15 @@ func (h aioHarness) eventsText() string {
 	return string(data)
 }
 
-const aioManagerMock = `printf '%s %s\n' "${0##*/}" "$*" >> "$EVENTS"
+const aioMockRegistration = `case "$*" in
+    "start configflow-agent-"*|configflow-agent-*" start")
+        unit=$1; [ "$1" != start ] || unit=$2
+        cfg="${TEST_AGENT_ROOT:-${EVENTS%/*}/agent}/${unit#configflow-agent-}/config.json"
+        [ ! -f "$cfg" ] || sed -i 's/"agent_id": ""/"agent_id": "registered"/' "$cfg" ;;
+esac
+`
+
+const aioManagerMock = aioMockRegistration + `printf '%s %s\n' "${0##*/}" "$*" >> "$EVENTS"
 case "$*" in
     *--property=LoadState*) printf 'loaded\n' ;;
 esac
@@ -399,7 +407,7 @@ func TestNativeAIOInstallIsolatedIdentityAndRepeatable(t *testing.T) {
 					directory := h.path("agent/" + service)
 					var cfg map[string]any
 					json.Unmarshal([]byte(readFile(t, filepath.Join(directory, "config.json"))), &cfg)
-					wantID, wantToken := "", ""
+					wantID, wantToken := "registered", ""
 					if existing {
 						wantID, wantToken = "id-"+service, "token-"+service
 					}

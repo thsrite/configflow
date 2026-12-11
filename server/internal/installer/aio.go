@@ -166,6 +166,7 @@ func RenderAIOInstall(o AIOInstallOptions) (string, error) {
 		return "", invalidInput("Core configurations require separate directories for deployment journals")
 	}
 	replacements := map[string]string{
+		"agent_registration":        agentRegistration,
 		"install_arguments":         installArguments,
 		"agent_checksum":            shellAgentVerification(o.AgentChecksums),
 		"binary_download_url_shell": shlexQuote(strings.TrimRight(o.BinaryDownloadURL, "/")),

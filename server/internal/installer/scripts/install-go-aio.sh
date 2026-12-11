@@ -109,6 +109,7 @@ stop_existing_agent() {
 [ "$(id -u)" -eq 0 ] || fail "请使用 root 用户运行此脚本"
 {init_detection}
 
+{agent_registration}
 {agent_install_dependencies}
 {installation_description}
 {tun_prepare_notice}
@@ -407,9 +408,9 @@ for service in mihomo oxidns; do
     fi
 done
 # An Agent that exits right after starting must not count as started.
-sleep 2
 for service in mihomo oxidns; do
     select_service "$service"
+    wait_agent_registration "$CONFIG_FILE" "$AGENT_UNIT" "$AGENT_LOG"
     if [ "$INIT_SYSTEM" = systemd ]; then
         systemctl is-active --quiet "$AGENT_UNIT" || fail "$SERVICE Agent 启动后未保持运行，请查看 journalctl -u $AGENT_UNIT 或 $AGENT_LOG。"
     else

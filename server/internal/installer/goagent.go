@@ -195,6 +195,7 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 		coreDependencies += " sha256sum"
 	}
 	replacements := map[string]string{
+		"agent_registration":         agentRegistration,
 		"agent_checksum":             shellAgentVerification(o.AgentChecksums),
 		"agent_install_rollback":     agentInstallRollback,
 		"service_type":               serviceType,

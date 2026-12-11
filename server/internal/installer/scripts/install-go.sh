@@ -47,6 +47,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+{agent_registration}
 {agent_install_dependencies}
 {dns_ha_functions}{ipv4_forwarding_notice}{installation_choice}
 case "$choice" in
@@ -414,7 +415,7 @@ SERVICEEOF
     systemctl enable configflow-agent
     systemctl start configflow-agent
     # An Agent that exits right after starting must not count as started.
-    sleep 2
+    wait_agent_registration "$CONFIG_FILE" configflow-agent /var/log/configflow-agent.log
     if ! systemctl is-active --quiet configflow-agent; then
         echo "Agent 启动后未保持运行，请查看 journalctl -u configflow-agent -n 50。" >&2
         exit 1
@@ -456,7 +457,7 @@ SERVICEEOF
     # supervise-daemon keeps inherited descriptors: close the report fds, or a
     # piped or non-interactive SSH run would never return.
     rc-service configflow-agent start 3>&- 4>&-
-    sleep 2
+    wait_agent_registration "$CONFIG_FILE" configflow-agent /var/log/configflow-agent.log
     # supervise-daemon stays "started" while it waits to respawn an Agent that
     # exited, so also require the child of the supervisor named in its pidfile.
     agent_supervisor=$(cat /run/configflow-agent.pid 2>/dev/null || true)

@@ -369,3 +369,13 @@ func TestNativeReinstallRefusesToRewriteVendorDependencySymlink(t *testing.T) {
 }
 
 func inodeOf(info os.FileInfo) uint64 { return info.Sys().(*syscall.Stat_t).Ino }
+
+func TestRegistrationTimeoutExplainsNextStep(t *testing.T) {
+	path := writeTemp(t, "wait.sh", "cf_ui() { :; }; sleep() { :; }; INIT_SYSTEM=openrc\n"+agentRegistration+"\nwait_agent_registration \"$1\" configflow-agent \"$2\"\n")
+	r := runShell(t, "sh", path, runOptions{args: []string{writeTemp(t, "config.json", `{"agent_id":""}`), writeTemp(t, "agent.log", "synthetic diagnostic\n")}})
+	if r.code == 0 {
+		t.Fatal("reported success before registration")
+	}
+	contains(t, r.stderr, "synthetic diagnostic")
+	contains(t, r.stderr, "已过期或已被使用")
+}

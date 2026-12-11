@@ -188,6 +188,10 @@ func newSingleHarness(t *testing.T, s singleSetup) *singleHarness {
 	commands := filepath.Join(tmp, "commands")
 	agent := writeFile(t, filepath.Join(tmp, "fake-agent"), stubScript(t, "single-agent", ""), 0o755)
 	managerBody := `printf '%s %s\n' "$(basename "$0")" "$*" >> "$EVENTS"
+case "$*" in
+    "start configflow-agent"|"configflow-agent start")
+        sed -i 's/"agent_id": ""/"agent_id": "registered"/' "${EVENTS%/*}/root/opt/configflow-agent/config-$TEST_CORE.json" ;;
+esac
 case "$*" in *--property=LoadState*) printf '%s\n' "${CORE_LOAD_STATE:-loaded}" ;; esac
 `
 	mocks := map[string]string{
@@ -464,7 +468,7 @@ func newAIOCoreHarness(t *testing.T, manager string, existing, realCore bool) ai
 set -eu
 printf '%s %s\n' "$(basename "$0")" "$*" >> "$EVENTS"
 case "$*" in *--property=LoadState*) printf '%s\n' "${CORE_LOAD_STATE:-loaded}" ;; esac
-`
+` + aioMockRegistration
 	for _, name := range []string{"systemctl", "rc-service", "rc-update"} {
 		writeFile(t, filepath.Join(commands, name), managerMock, 0o755)
 	}
@@ -509,7 +513,7 @@ func TestAIOCorePhasePrecedesAgentWithIsolatedStateAndIdentity(t *testing.T) {
 			for _, service := range []string{"mihomo", "oxidns"} {
 				var cfg map[string]any
 				json.Unmarshal([]byte(readFile(t, h.path("agent/"+service+"/config.json"))), &cfg)
-				wantID, wantToken := "", ""
+				wantID, wantToken := "registered", ""
 				if existing {
 					wantID, wantToken = "id-"+service, "token-"+service
 				}
@@ -696,6 +700,7 @@ func TestNewCoreIsReadyBeforeAgentCoreChecks(t *testing.T) {
 func TestMissingAgentParentIsCreatedAfterCoreCompletion(t *testing.T) {
 	h := newAIOCoreHarness(t, "systemd", false, false)
 	parent := h.path("new-opt")
+	h.env = append(h.env, "TEST_AGENT_ROOT="+filepath.Join(parent, "configflow-agent"))
 	writeFile(t, h.installer, strings.ReplaceAll(readFile(t, h.installer), h.path("agent"), filepath.Join(parent, "configflow-agent")), 0o644)
 	r := h.run(t, "1")
 	if r.code != 0 {

@@ -291,6 +291,7 @@ case "$*" in *--property=LoadState*) printf 'loaded\n' ;; esac
 case "${0##*/}:$*" in
     "systemctl:start configflow-agent"|"rc-service:configflow-agent start")
         [ "${FAIL_AGENT_START:-}" != yes ] || exit 49
+        sed -i 's/"agent_id": ""/"agent_id": "registered"/' "${EVENTS%/*}/root/opt/configflow-agent/config-mihomo.json"
         hook=$(sed -n 's#^.*/bin/sh \([^ ]*enable-ipv4-forwarding\.sh\).*$#\1#p' "$AGENT_UNIT")
         if [ -n "$hook" ]; then /bin/sh "$hook"; fi
         ;;
