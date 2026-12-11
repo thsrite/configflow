@@ -50,7 +50,7 @@ func baseEnv() env { return env(os.Environ()) }
 func withFakeCore(t *testing.T, script, fake string) string {
 	t.Helper()
 	for _, forwarding := range []bool{false, true} {
-		core := pyRstrip(ok(GenerateCoreInstallScript(forwarding)))
+		core := pyRstrip(ok(PanelCoreInstallScript(forwarding, "https://config.test")))
 		if strings.Count(script, core) == 1 {
 			return strings.Replace(script, core, pyRstrip(fake), 1)
 		}
@@ -83,7 +83,7 @@ func writeCommands(t *testing.T, dir string, mocks map[string]string, prefix str
 }
 
 func runInstaller(t *testing.T, script string, e env, choice string, args ...string) runResult {
-	return runShell(t, "/bin/sh", script, runOptions{args: args, env: e, replace: true, input: choice + "\n", timeout: 60e9})
+	return runShell(t, "/bin/sh", script, runOptions{args: append(args, map[string][]string{"2": {"--uninstall"}, "3": {"--cancel"}}[choice]...), env: e, replace: true, input: choice + "\n", timeout: 60e9})
 }
 
 func eventsText(t *testing.T, path string) string {
@@ -188,6 +188,10 @@ func newSingleHarness(t *testing.T, s singleSetup) *singleHarness {
 	commands := filepath.Join(tmp, "commands")
 	agent := writeFile(t, filepath.Join(tmp, "fake-agent"), stubScript(t, "single-agent", ""), 0o755)
 	managerBody := `printf '%s %s\n' "$(basename "$0")" "$*" >> "$EVENTS"
+case "$*" in
+    "start configflow-agent"|"configflow-agent start")
+        sed -i 's/"agent_id": ""/"agent_id": "registered"/' "${EVENTS%/*}/root/opt/configflow-agent/config-$TEST_CORE.json" ;;
+esac
 case "$*" in *--property=LoadState*) printf '%s\n' "${CORE_LOAD_STATE:-loaded}" ;; esac
 `
 	mocks := map[string]string{
@@ -256,7 +260,7 @@ func TestSingleAgentOnlyPrintsProgressAndServiceSummary(t *testing.T) {
 		if r.code != 0 {
 			t.Fatal(r.stdout + r.stderr)
 		}
-		for _, needle := range []string{"请输入选项 [1-3]: ", "检查安装环境与依赖", "下载并校验 Agent", "检查核心接管与运行环境",
+		for _, needle := range []string{"检查安装环境与依赖", "下载并校验 Agent", "检查核心接管与运行环境",
 			"安装并启动 Agent 服务", label + " Agent：端口 8080，服务已启动", "完整日志："} {
 			contains(t, r.stdout, needle)
 		}
@@ -464,7 +468,7 @@ func newAIOCoreHarness(t *testing.T, manager string, existing, realCore bool) ai
 set -eu
 printf '%s %s\n' "$(basename "$0")" "$*" >> "$EVENTS"
 case "$*" in *--property=LoadState*) printf '%s\n' "${CORE_LOAD_STATE:-loaded}" ;; esac
-`
+` + aioMockRegistration
 	for _, name := range []string{"systemctl", "rc-service", "rc-update"} {
 		writeFile(t, filepath.Join(commands, name), managerMock, 0o755)
 	}
@@ -509,7 +513,7 @@ func TestAIOCorePhasePrecedesAgentWithIsolatedStateAndIdentity(t *testing.T) {
 			for _, service := range []string{"mihomo", "oxidns"} {
 				var cfg map[string]any
 				json.Unmarshal([]byte(readFile(t, h.path("agent/"+service+"/config.json"))), &cfg)
-				wantID, wantToken := "", ""
+				wantID, wantToken := "registered", ""
 				if existing {
 					wantID, wantToken = "id-"+service, "token-"+service
 				}
@@ -696,6 +700,7 @@ func TestNewCoreIsReadyBeforeAgentCoreChecks(t *testing.T) {
 func TestMissingAgentParentIsCreatedAfterCoreCompletion(t *testing.T) {
 	h := newAIOCoreHarness(t, "systemd", false, false)
 	parent := h.path("new-opt")
+	h.env = append(h.env, "TEST_AGENT_ROOT="+filepath.Join(parent, "configflow-agent"))
 	writeFile(t, h.installer, strings.ReplaceAll(readFile(t, h.installer), h.path("agent"), filepath.Join(parent, "configflow-agent")), 0o644)
 	r := h.run(t, "1")
 	if r.code != 0 {

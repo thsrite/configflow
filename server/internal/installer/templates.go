@@ -30,6 +30,7 @@ const forwardingHookJournal = "agent_rollback_save \"$AGENT_DIR/enable-ipv4-forw
 var (
 	cliOutputHelpers           = script("cli-output.sh")
 	installOutputHelpers       = script("install-output.sh")
+	agentRegistration          = script("agent-registration.sh")
 	agentInstallRollback       = script("agent-install-rollback.sh")
 	installGoScriptTemplate    = script("install-go.sh")
 	installGoAIOScriptTemplate = script("install-go-aio.sh")

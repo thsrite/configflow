@@ -23,10 +23,12 @@ import (
 // the Docker Agent snippets. GET /api/agents/download/<filename> stays with A10.
 
 type installerHandler struct {
-	deps Deps
+	cores coreDownloads
+	deps  Deps
 }
 
 func (h *installerHandler) register(r *httpx.Router) {
+	r.GET("/api/agents/core-download/<filename>", "agents.download_core", h.downloadCore)
 	r.GET("/api/agents/core-install-script", "agents.get_core_install_script", h.getCoreInstallScript)
 	r.GET("/api/agents/gateway-network-probe.sh", "agents.get_gateway_network_probe", h.getGatewayNetworkProbe)
 	r.POST("/api/agents/install-command", "agents.create_install_command", auth.Require(h.createInstallCommand))
@@ -47,8 +49,18 @@ func scriptDownload(status int, script, filename string) *httpx.Response {
 
 // coreInstallScript is get_core_install_script's body: the script, or the
 // 500 response.
-func coreInstallScript() (string, *httpx.Response) {
-	script, err := installer.GenerateCoreInstallScript(false)
+func panelURL(c *httpx.Ctx) string {
+	serverURL := strings.TrimRight(latin1(c.URLRoot()), "/")
+	proto, _ := c.Header("X-Forwarded-Proto")
+	host, _ := c.Header("X-Forwarded-Host")
+	if proto != "" && host != "" {
+		serverURL = latin1(proto) + "://" + latin1(host)
+	}
+	return serverURL
+}
+
+func coreInstallScript(c *httpx.Ctx) (string, *httpx.Response) {
+	script, err := installer.PanelCoreInstallScript(false, panelURL(c))
 	if err != nil {
 		logger.Exception("生成双核心安装脚本失败", err)
 		return "", failure(500, "核心安装脚本不可用，请更新 ConfigFlow 后重试。")
@@ -57,7 +69,7 @@ func coreInstallScript() (string, *httpx.Response) {
 }
 
 func (h *installerHandler) getCoreInstallScript(c *httpx.Ctx) (*httpx.Response, error) {
-	script, failed := coreInstallScript()
+	script, failed := coreInstallScript(c)
 	if failed != nil {
 		return failed, nil
 	}
@@ -299,12 +311,7 @@ func renderInstallScript(c *httpx.Ctx, params installParams) (string, error) {
 
 	serverURL := strings.TrimSpace(paramDefault(params, "server_url", ""))
 	if serverURL == "" {
-		serverURL = strings.TrimRight(latin1(c.URLRoot()), "/")
-		proto, _ := c.Header("X-Forwarded-Proto")
-		host, _ := c.Header("X-Forwarded-Host")
-		if proto != "" && host != "" {
-			serverURL = latin1(proto) + "://" + latin1(host)
-		}
+		serverURL = panelURL(c)
 	}
 
 	if serviceType != "aio" {
@@ -318,10 +325,14 @@ func renderInstallScript(c *httpx.Ctx, params installParams) (string, error) {
 			}
 		}
 	}
+	checksums, err := installer.ShellAgentChecksums()
+	if err != nil {
+		return "", err
+	}
 	var script string
-	var err error
 	if serviceType == "aio" {
 		o := installer.DefaultAIOOptions(serverURL, agentName)
+		o.AgentChecksums = checksums
 		o.AgentIP = agentIP
 		o.RegistrationTokens = map[string]string{"mihomo": paramDefault(params, "registration_token_mihomo", ""), "oxidns": paramDefault(params, "registration_token_oxidns", "")}
 		o.RegistrationKey = paramDefault(params, "registration_key", "")
@@ -353,7 +364,7 @@ func renderInstallScript(c *httpx.Ctx, params installParams) (string, error) {
 			return "", portErr
 		}
 		script, err = installer.RenderAgentInstall(installer.AgentInstallOptions{
-			ServerURL: serverURL, AgentName: agentName, ServiceType: serviceType, AgentPort: port,
+			AgentChecksums: checksums, ServerURL: serverURL, AgentName: agentName, ServiceType: serviceType, AgentPort: port,
 			AgentIP: agentIP, ConfigPath: configPath, RestartCommand: restartCommand,
 			BinaryDownloadURL: serverURL + "/api/agents/download",
 			ServiceManager:    strip("service_manager"), ServiceUnit: strip("service_unit"), ServiceBinary: strip("service_binary"),
@@ -450,7 +461,7 @@ func (h *installerHandler) createCoreInstallCommand(c *httpx.Ctx) (*httpx.Respon
 	if target != "both" && target != "mihomo" && target != "oxidns" {
 		return failure(400, "请选择 both、mihomo 或 oxidns 核心。"), nil
 	}
-	rendered, failed := coreInstallScript()
+	rendered, failed := coreInstallScript(c)
 	if failed != nil {
 		return failed, nil
 	}

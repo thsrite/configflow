@@ -1,9 +1,7 @@
 #!/bin/sh
 # ConfigFlow native Mihomo + OxiDNS: manage existing cores with isolated Agents.
 set -eu
-for cf_argument do
-    case "$cf_argument" in --verbose|-v) ;; *) cf_error "未知参数：$cf_argument"; exit 2 ;; esac
-done
+{install_arguments}
 
 AGENT_ROOT="/opt/configflow-agent"
 MIHOMO_CONFIG_PATH={mihomo_config_path_shell}
@@ -111,17 +109,12 @@ stop_existing_agent() {
 [ "$(id -u)" -eq 0 ] || fail "请使用 root 用户运行此脚本"
 {init_detection}
 
+{agent_registration}
 {agent_install_dependencies}
 {installation_description}
 {tun_prepare_notice}
 {ipv4_forwarding_notice}
-if [ "${_CF_NESTED:-0}" -eq 0 ]; then
-    cf_ui "1) {installation_action}"
-    cf_ui "2) 卸载两个 Agent（保留两个核心、核心配置及发布记录）"
-    cf_ui "3) 取消"
-    cf_prompt '请输入选项 [1-3]: '
-fi
-read -r choice < /dev/tty
+[ "$choice" != 1 ] || cf_ui "{installation_action}"
 case "$choice" in
     1)
         cf_step "检查安装环境与依赖"
@@ -248,7 +241,7 @@ else
     fail "安装阶段需要 wget 或 curl 下载二进制"
 fi
 chmod 755 "$BINARY_TMP"
-"$BINARY_TMP" -version >/dev/null
+{agent_checksum}"$BINARY_TMP" -version >/dev/null
 cat > "$STAGE_DIR/mihomo-config.json" <<'CONFIGFLOW_MIHOMO_JSON_EOF'
 {mihomo_config_json}
 CONFIGFLOW_MIHOMO_JSON_EOF
@@ -288,7 +281,7 @@ cf_step "检查运行环境"
     :
 else
     environment_status=$?
-    echo "若提示未知 -check-environment 参数，请更新 ConfigFlow 并重新构建/提供 1.8.19-go 或更高的 Agent 下载文件；否则按上方环境问题修复后重跑。" >&2
+    echo "若提示未知 -check-environment 参数，请更新 ConfigFlow 并重新构建/提供支持环境检查的 Agent 下载文件；否则按上方环境问题修复后重跑。" >&2
     exit "$environment_status"
 fi
 {ipv4_forwarding_environment_end}cf_step_done "运行环境检查通过"
@@ -406,18 +399,20 @@ for service in mihomo oxidns; do
     select_service "$service"
     if [ "$INIT_SYSTEM" = systemd ]; then
         systemctl enable "$AGENT_UNIT"
+        mark_agent_registration "$AGENT_LOG" > "$STAGE_DIR/$SERVICE.registration"
         systemctl start "$AGENT_UNIT"
     else
         rc-update add "$AGENT_UNIT" default
         # supervise-daemon keeps inherited descriptors: close the report fds,
         # or a piped or non-interactive SSH run would never return.
+        mark_agent_registration "$AGENT_LOG" > "$STAGE_DIR/$SERVICE.registration"
         rc-service "$AGENT_UNIT" start 3>&- 4>&-
     fi
 done
 # An Agent that exits right after starting must not count as started.
-sleep 2
 for service in mihomo oxidns; do
     select_service "$service"
+    wait_agent_registration "$CONFIG_FILE" "$AGENT_UNIT" "$AGENT_LOG" "$STAGE_DIR/$SERVICE.registration"
     if [ "$INIT_SYSTEM" = systemd ]; then
         systemctl is-active --quiet "$AGENT_UNIT" || fail "$SERVICE Agent 启动后未保持运行，请查看 journalctl -u $AGENT_UNIT 或 $AGENT_LOG。"
     else

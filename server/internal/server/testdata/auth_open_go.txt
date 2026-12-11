@@ -8,6 +8,7 @@ GET /api/profiles/<profile_id>/rules/local/<name> profiles.profile_local_rule
 GET /api/rule-library/content/<rule_id> rule_library.get_rule_library_content
 GET /api/profiles/<profile_id>/rule-library/content/<rule_id> profiles.profile_rule_library_content
 POST /api/agents/register agents.register_agent
+GET /api/agents/core-download/<filename> agents.download_core
 GET /api/agents/core-install-script agents.get_core_install_script
 GET /api/agents/gateway-network-probe.sh agents.get_gateway_network_probe
 GET /api/agents/i/<token> agents.download_install_command

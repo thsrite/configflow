@@ -50,7 +50,7 @@ func TestGatewayInvalidInputRejected(t *testing.T) {
 
 func TestOptInDoesNotChangeOrdinaryAIOAndShSyntax(t *testing.T) {
 	ordinary := ok(RenderAIOInstall(DefaultAIOOptions("https://cf.test", "ordinary")))
-	contains(t, ordinary, "read -r choice < /dev/tty")
+	notContains(t, ordinary, "read -r choice < /dev/tty")
 	notContains(t, ordinary, `"installation_token":`)
 	notContains(t, ordinary, "configflow-gateway")
 	contains(t, ordinary, "-prepare-tun")
@@ -675,10 +675,10 @@ func statFile(t *testing.T, path string) fileState {
 	return fileState{readFile(t, path), info.ModTime().UnixNano(), info.Mode()}
 }
 
-func githubDownloads(log string) []string {
+func panelCoreDownloads(log string) []string {
 	var out []string
 	for _, line := range lines(log) {
-		if strings.HasPrefix(line, "download https://github.com/") {
+		if strings.HasPrefix(line, "download ") && strings.Contains(line, "/api/agents/core-download/") {
 			out = append(out, line)
 		}
 	}
@@ -716,7 +716,7 @@ func TestOneExternalCoreIsPreservedWhileOnlyMissingPeerIsInstalled(t *testing.T)
 			t.Fatal(r.stdout + r.stderr)
 		}
 		log := h.eventsText(t)
-		downloads := githubDownloads(log)
+		downloads := panelCoreDownloads(log)
 		want := "oxidns-"
 		if missing == "mihomo" {
 			want = "mihomo-linux-"
@@ -761,7 +761,7 @@ func TestOwnedMissingBinaryDownloadsOnlyThatCoreAndChecksPreservedConfig(t *test
 			t.Fatal(r.stdout + r.stderr)
 		}
 		log := h.eventsText(t)
-		downloads := githubDownloads(log)
+		downloads := panelCoreDownloads(log)
 		want := "oxidns-"
 		if kind == "mihomo" {
 			want = "mihomo-linux-"
@@ -977,5 +977,25 @@ func TestFullTunInstallRefusesAHostStillOnTheGatewayTakeover(t *testing.T) {
 	}
 	if exists(h.events) {
 		notContains(t, h.eventsText(t), "sysctl")
+	}
+}
+
+func TestShellInstallerChecksDownloadedAgent(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("AGENTS_STATIC_DIR", directory)
+	name := filepath.Join(directory, "configflow-agent-linux-armv7")
+	writeFile(t, name, "synthetic binary", 0600)
+	checksums, err := ShellAgentChecksums()
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := writeTemp(t, "verify.sh", shellAgentVerification(checksums))
+	options := runOptions{env: []string{"AGENT_ARCH=linux-armv7", "BINARY_TMP=" + name}}
+	if r := runShell(t, "sh", verify, options); r.code != 0 {
+		t.Fatal(r.stderr)
+	}
+	writeFile(t, name, "changed", 0600)
+	if r := runShell(t, "sh", verify, options); r.code == 0 {
+		t.Fatal("modified binary accepted")
 	}
 }

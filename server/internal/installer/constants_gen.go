@@ -52,11 +52,14 @@ var FullTunText = []textItem{
 // CoreReleases is CORE_RELEASES (services in order).
 var CoreReleases = []CoreRelease{
 	{Service: "mihomo", Version: "v1.19.32", Assets: map[string]ReleaseAsset{
-		"linux-amd64": {URL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.32/mihomo-linux-amd64-compatible-v1.19.32.gz", SHA256: "ba3ce607747a07f948fc35780e108a4a7c7f552a38b9bd4d115f313ebcb89c20"},
-		"linux-arm64": {URL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.32/mihomo-linux-arm64-v1.19.32.gz", SHA256: "9dd862e28b46ff7d775f169cceebc28deccaa0a9e804237d421cd2571e0caba0"},
+		"linux-amd64":    {URL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.32/mihomo-linux-amd64-compatible-v1.19.32.gz", SHA256: "ba3ce607747a07f948fc35780e108a4a7c7f552a38b9bd4d115f313ebcb89c20"},
+		"linux-arm64":    {URL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.32/mihomo-linux-arm64-v1.19.32.gz", SHA256: "9dd862e28b46ff7d775f169cceebc28deccaa0a9e804237d421cd2571e0caba0"},
+		"linux-amd64-v1": {URL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.32/mihomo-linux-amd64-v1-v1.19.32.gz", SHA256: "306f81e723e60ce6b828899a6fe83e1d00e9ecefb2dc8d4d849312a5bc00efdc"},
+		"linux-armv7":    {URL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.32/mihomo-linux-armv7-v1.19.32.gz", SHA256: "f622cbe903ba1a11d30e9071d1c5373929c675b854856ff3e7f977255a25bb66"},
 	}},
 	{Service: "oxidns", Version: "v1.6.1", Assets: map[string]ReleaseAsset{
 		"linux-amd64": {URL: "https://github.com/svenshi/oxidns/releases/download/v1.6.1/oxidns-x86_64-unknown-linux-musl.tar.gz", SHA256: "2ac8e103e03407a73c29da848f6ce2d524e751ce1da8a744aa9168fc1384e3b0"},
 		"linux-arm64": {URL: "https://github.com/svenshi/oxidns/releases/download/v1.6.1/oxidns-aarch64-unknown-linux-musl.tar.gz", SHA256: "d879d4b9199c5c911d296af4df8d9e974523fb98a6ee2418ae7274d152365e42"},
+		"linux-armv7": {URL: "https://github.com/svenshi/oxidns/releases/download/v1.6.1/oxidns-armv7-unknown-linux-musleabihf.tar.gz", SHA256: "369739e626e2664131d91b7f2b9b4cf396475672ed3086d07358675f390e9786"},
 	}},
 }
