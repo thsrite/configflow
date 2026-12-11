@@ -54,6 +54,16 @@ type AgentInstallOptions struct {
 	RegistrationKey         string
 }
 
+const installArguments = `choice=1
+for cf_argument do
+    case "$cf_argument" in
+        --verbose|-v) ;;
+        --uninstall) choice=2 ;;
+        --cancel) choice=3 ;;
+        *) cf_error "未知参数：$cf_argument"; exit 2 ;;
+    esac
+done`
+
 // standaloneForwardingFunctions is _standalone_forwarding_functions().
 func standaloneForwardingFunctions() (string, error) {
 	if !strings.HasPrefix(installGoAIOForwarding, aioForwardingHead) ||
@@ -199,8 +209,8 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 		"core_dependencies":          coreDependencies,
 		"installation_action":        "安装或升级 Go Agent（包含事务发布与失败回滚）",
 		"core_install_phase":         "",
-		"install_arguments":          "for cf_argument do\n    case \"$cf_argument\" in --verbose|-v) ;; *) cf_error \"未知参数：$cf_argument\"; exit 2 ;; esac\ndone",
-		"installation_choice":        "cf_ui \"1) {installation_action}\"\ncf_ui \"2) 卸载 Agent\"\ncf_ui \"3) 取消\"\ncf_prompt '请输入选项 [1-3]: '\nread -r choice < /dev/tty",
+		"install_arguments":          installArguments,
+		"installation_choice":        `cf_ui "{installation_action}"`,
 		"dns_ha_functions":           "",
 		"dns_ha_prepare":             "",
 		"dns_ha_existing_config":     "",
@@ -281,15 +291,7 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 	replacements["installation_choice"] = strings.ReplaceAll(replacements["installation_choice"], "{installation_action}", replacements["installation_action"])
 	if o.PrepareDNSHA {
 		replacements["init_detection"] = coreInitDetection
-		replacements["install_arguments"] = `choice=1
-for cf_argument do
-    case "$cf_argument" in
-        --verbose|-v) ;;
-        --uninstall) choice=2 ;;
-        --cancel) choice=3 ;;
-        *) cf_error "未知参数：$cf_argument"; exit 2 ;;
-    esac
-done`
+
 		replacements["installation_choice"] = `cf_ui "OxiDNS 高可用：自动准备环境并安装；VIP 在面板配对时设置。"`
 		replacements["dns_ha_functions"] = strings.ReplaceAll(dnsHAPreparation, "{agent_port}", portText) + "\n"
 		replacements["dns_ha_prepare"] = "agent_prepare_dns_ha\n"

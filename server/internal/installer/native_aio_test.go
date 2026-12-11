@@ -114,7 +114,7 @@ func (h aioHarness) path(rel string) string { return filepath.Join(h.tmp, rel) }
 
 func (h aioHarness) run(t *testing.T, choice string, extra ...string) runResult {
 	return runShell(t, "sh", h.installer, runOptions{env: append(append([]string{}, h.env...), extra...), replace: true,
-		input: choice + "\n", timeout: 30e9})
+		args: map[string][]string{"2": {"--uninstall"}, "3": {"--cancel"}}[choice], timeout: 30e9})
 }
 
 func (h aioHarness) events(t *testing.T) []string {
@@ -482,7 +482,7 @@ func TestNativeAIOSummaryPreservesExistingCoreDNSGuidanceWithoutVerboseOutput(t 
 	if r.code != 0 {
 		t.Fatal(r.stdout + r.stderr)
 	}
-	for _, needle := range []string{"请输入选项 [1-3]: ", "检查安装环境与依赖", "检查核心接管与下载 Agent", "检查运行环境", "安装并启动 Agent 服务",
+	for _, needle := range []string{"检查安装环境与依赖", "检查核心接管与下载 Agent", "检查运行环境", "安装并启动 Agent 服务",
 		"Mihomo Agent：端口 8080，服务已启动", "OxiDNS Agent：端口 8082，服务已启动", "完整日志："} {
 		contains(t, r.stdout, needle)
 	}

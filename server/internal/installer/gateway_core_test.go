@@ -50,7 +50,7 @@ func TestGatewayInvalidInputRejected(t *testing.T) {
 
 func TestOptInDoesNotChangeOrdinaryAIOAndShSyntax(t *testing.T) {
 	ordinary := ok(RenderAIOInstall(DefaultAIOOptions("https://cf.test", "ordinary")))
-	contains(t, ordinary, "read -r choice < /dev/tty")
+	notContains(t, ordinary, "read -r choice < /dev/tty")
 	notContains(t, ordinary, `"installation_token":`)
 	notContains(t, ordinary, "configflow-gateway")
 	contains(t, ordinary, "-prepare-tun")

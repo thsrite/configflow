@@ -55,6 +55,7 @@ func RollbackModule() (string, error) {
 // PythonBaseline reverses the approved D3 additions in fully rendered scripts.
 // All other bytes remain available for strict Python-reference comparisons.
 func PythonBaseline(text string) (string, error) {
+	text = menuBaseline(text)
 	text = strings.ReplaceAll(text, "提供支持环境检查的 Agent 下载文件", "提供 1.8.19-go 或更高的 Agent 下载文件")
 	text = BootstrapBaseline(text)
 	set, err := load()

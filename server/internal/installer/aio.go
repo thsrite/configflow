@@ -166,6 +166,7 @@ func RenderAIOInstall(o AIOInstallOptions) (string, error) {
 		return "", invalidInput("Core configurations require separate directories for deployment journals")
 	}
 	replacements := map[string]string{
+		"install_arguments":         installArguments,
 		"agent_checksum":            shellAgentVerification(o.AgentChecksums),
 		"binary_download_url_shell": shlexQuote(strings.TrimRight(o.BinaryDownloadURL, "/")),
 		"mihomo_agent_port":         ports[0],
@@ -305,9 +306,6 @@ fi`
 			"# Minimal systems may not yet have /opt, needed for physical path checks.\nmkdir -p \"$(dirname \"$AGENT_ROOT\")\"\n"
 	}
 	template := installGoAIOScriptTemplate
-	if o.NonInteractive {
-		template = strings.ReplaceAll(template, "read -r choice < /dev/tty", "choice=1 # Gateway setup already selected install in the web wizard")
-	}
 	if o.VerifiedAgentPath != "" {
 		start := strings.Index(template, "if command -v wget >/dev/null 2>&1; then\n    wget -q -O \"$BINARY_TMP\"")
 		end := -1

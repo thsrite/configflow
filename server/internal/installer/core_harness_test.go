@@ -83,7 +83,7 @@ func writeCommands(t *testing.T, dir string, mocks map[string]string, prefix str
 }
 
 func runInstaller(t *testing.T, script string, e env, choice string, args ...string) runResult {
-	return runShell(t, "/bin/sh", script, runOptions{args: args, env: e, replace: true, input: choice + "\n", timeout: 60e9})
+	return runShell(t, "/bin/sh", script, runOptions{args: append(args, map[string][]string{"2": {"--uninstall"}, "3": {"--cancel"}}[choice]...), env: e, replace: true, input: choice + "\n", timeout: 60e9})
 }
 
 func eventsText(t *testing.T, path string) string {
@@ -256,7 +256,7 @@ func TestSingleAgentOnlyPrintsProgressAndServiceSummary(t *testing.T) {
 		if r.code != 0 {
 			t.Fatal(r.stdout + r.stderr)
 		}
-		for _, needle := range []string{"请输入选项 [1-3]: ", "检查安装环境与依赖", "下载并校验 Agent", "检查核心接管与运行环境",
+		for _, needle := range []string{"检查安装环境与依赖", "下载并校验 Agent", "检查核心接管与运行环境",
 			"安装并启动 Agent 服务", label + " Agent：端口 8080，服务已启动", "完整日志："} {
 			contains(t, r.stdout, needle)
 		}

@@ -1,9 +1,7 @@
 #!/bin/sh
 # ConfigFlow native Mihomo + OxiDNS: manage existing cores with isolated Agents.
 set -eu
-for cf_argument do
-    case "$cf_argument" in --verbose|-v) ;; *) cf_error "未知参数：$cf_argument"; exit 2 ;; esac
-done
+{install_arguments}
 
 AGENT_ROOT="/opt/configflow-agent"
 MIHOMO_CONFIG_PATH={mihomo_config_path_shell}
@@ -115,13 +113,7 @@ stop_existing_agent() {
 {installation_description}
 {tun_prepare_notice}
 {ipv4_forwarding_notice}
-if [ "${_CF_NESTED:-0}" -eq 0 ]; then
-    cf_ui "1) {installation_action}"
-    cf_ui "2) 卸载两个 Agent（保留两个核心、核心配置及发布记录）"
-    cf_ui "3) 取消"
-    cf_prompt '请输入选项 [1-3]: '
-fi
-read -r choice < /dev/tty
+cf_ui "{installation_action}"
 case "$choice" in
     1)
         cf_step "检查安装环境与依赖"
