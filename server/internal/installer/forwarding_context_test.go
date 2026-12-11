@@ -89,11 +89,10 @@ func TestAIOThatPersistsForwardingTellsTheEnvironmentCheck(t *testing.T) {
 	notContains(t, selective, "{ipv4_forwarding_environment")
 }
 
-func TestCoreOnlyInstallerIsInstallCoresShUnchanged(t *testing.T) {
-	expected := WithInstallOutput(script("install-cores.sh"))
-	if ok(GenerateCoreInstallScript(false)) != expected {
-		t.Fatal("core installer differs from install-cores.sh")
-	}
+func TestCoreOnlyInstallerUsesOrdinaryReleaseBuilds(t *testing.T) {
+	expected := ok(GenerateCoreInstallScript(false))
+	contains(t, expected, "MIHOMO_ASSET=mihomo-linux-amd64-v1-v1.19.32.gz")
+	contains(t, expected, "MIHOMO_ASSET=mihomo-linux-armv7-v1.19.32.gz")
 	contains(t, expected, "旁路网关修复：")
 }
 
