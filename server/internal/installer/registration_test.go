@@ -16,7 +16,7 @@ func registrationFailure(t *testing.T) string {
 		t.Fatal("missing registration failure matcher")
 	}
 	source := readFile(t, "../../../backend/agents/go-agent/main.go")
-	fatal := regexp.MustCompile(`cfg\.RegisterAgent\(\); err != nil \{\s*return fail\("([^"]+)"`).FindStringSubmatch(source)
+	fatal := regexp.MustCompile(`(?s)cfg\.RegisterAgent\(\); err != nil \{.*?return fail\("([^"]+)"`).FindStringSubmatch(source)
 	if len(fatal) != 2 || !strings.Contains(fatal[1], fragment) {
 		t.Fatalf("Agent registration diagnostic %q does not contain shell matcher %q", fatal, fragment)
 	}
