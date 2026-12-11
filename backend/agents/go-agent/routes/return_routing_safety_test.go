@@ -125,14 +125,14 @@ func TestSafetyReadResourcesRejectsFailedOrIncompleteEvidence(t *testing.T) {
 
 func TestSafetyNewOwnershipRejectsOccupiedResources(t *testing.T) {
 	cases := map[string]*returnResources{
-		"route with no policy rule":                 {Routes: []map[string]any{{"table": 104, "dst": "10.0.0.0/8"}}},
-		"same priority without mark":                {Rules: []map[string]any{{"priority": 104, "table": 200, "src": "10.0.0.0/8"}}},
-		"table referenced without routes":           {Rules: []map[string]any{{"priority": 50, "table": 104}}},
-		"priority referenced by goto":               {Rules: []map[string]any{{"priority": 50, "goto": 104}}},
-		"masked mark zero still reserves bit":       {Rules: []map[string]any{{"priority": 80, "table": 200, "fwmark": "0x0", "fwmask": "0x400000"}}},
-		"unmasked mark uses full value":             {Rules: []map[string]any{{"priority": 80, "table": 200, "fwmark": "0x2"}}},
-		"nft name alone cannot establish ownership": {NFT: []map[string]any{{"table": map[string]any{"family": "inet", "name": managedReturnTable}}}},
-		"empty vrf table is reserved":               {VRFs: []map[string]any{{"linkinfo": map[string]any{"info_kind": "vrf", "info_data": map[string]any{"table": 104}}}}},
+		"route with no policy rule":           {Routes: []map[string]any{{"table": 104, "dst": "10.0.0.0/8"}}},
+		"same priority without mark":          {Rules: []map[string]any{{"priority": 104, "table": 200, "src": "10.0.0.0/8"}}},
+		"table referenced without routes":     {Rules: []map[string]any{{"priority": 50, "table": 104}}},
+		"priority referenced by goto":         {Rules: []map[string]any{{"priority": 50, "goto": 104}}},
+		"masked mark zero still reserves bit": {Rules: []map[string]any{{"priority": 80, "table": 200, "fwmark": "0x0", "fwmask": "0x400000"}}},
+		"unmasked mark uses full value":       {Rules: []map[string]any{{"priority": 80, "table": 200, "fwmark": "0x2"}}},
+		"foreign nft set":                     {NFT: []map[string]any{{"set": map[string]any{"family": "inet", "table": managedReturnTable, "name": "foreign"}}}},
+		"empty vrf table is reserved":         {VRFs: []map[string]any{{"linkinfo": map[string]any{"info_kind": "vrf", "info_data": map[string]any{"table": 104}}}}},
 	}
 	for name, resources := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -143,7 +143,7 @@ func TestReturnAllocationRejectsExhaustedOrUnknownResources(t *testing.T) {
 		{"all marks occupied", &returnResources{}, func(r *mihomoRouting) { r.marks["routing-mark"] = ^uint32(0) }},
 		{"implicit full rule mask", &returnResources{Rules: []map[string]any{{"priority": 5, "table": 254, "fwmark": "0x1"}}}, nil},
 		{"unexplained NFT mark operation", &returnResources{NFT: []map[string]any{allocationMarkNFT(map[string]any{"mangle": map[string]any{"key": map[string]any{"meta": map[string]any{"key": "mark"}}, "value": map[string]any{"map": "dynamic_marks"}}})}}, nil},
-		{"unknown fixed NFT table", &returnResources{NFT: []map[string]any{{"table": map[string]any{"family": "inet", "name": managedReturnTable}}}}, nil},
+		{"unknown fixed NFT set", &returnResources{NFT: []map[string]any{{"set": map[string]any{"family": "inet", "table": managedReturnTable, "name": "foreign"}}}}, nil},
 		{"incomplete route", &returnResources{Routes: []map[string]any{{}}}, nil},
 		{"unknown route table", &returnResources{Routes: []map[string]any{{"dst": "default", "table": "custom_alias"}}}, nil},
 		{"unknown rule priority", &returnResources{Rules: []map[string]any{{"priority": "bad", "table": 254}}}, nil},

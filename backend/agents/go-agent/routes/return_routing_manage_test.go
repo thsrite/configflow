@@ -540,7 +540,7 @@ func TestReturnRoutingOccupiedResourcesRefusedWithoutWrites(t *testing.T) {
 		"rule_priority": {rules: []map[string]any{{"priority": 104, "src": "all", "table": 105}}},
 		"rule_table":    {rules: []map[string]any{{"priority": 200, "src": "all", "table": 104}}},
 		"mark_overlap":  {rules: []map[string]any{{"priority": 200, "src": "all", "fwmark": "0x400000", "fwmask": "0x400000", "table": 105}}},
-		"nft_table":     {nft: []map[string]any{{"table": map[string]any{"family": "inet", "name": managedReturnTable, "handle": 1, "comment": "manual"}}}},
+		"nft_table":     {nft: []map[string]any{{"table": map[string]any{"family": "inet", "name": managedReturnTable, "handle": 1, "comment": "manual"}}, {"flowtable": map[string]any{"family": "inet", "table": managedReturnTable, "name": "foreign"}}}},
 		"vrf_table":     {vrfs: []map[string]any{{"ifindex": 5, "ifname": "vrf-existing", "linkinfo": map[string]any{"info_kind": "vrf", "info_data": map[string]any{"table": 104}}}}},
 	}
 	for name, host := range cases {
@@ -1045,9 +1045,17 @@ func TestUninstallRevokesReturnRoutingBeforeDeletingJournal(t *testing.T) {
 	}
 	// A fresh installation has no previous ownership journal.
 	cfg = testConfig(t, tunConfig)
-	if _, err := ApplyReturnRouting(cfg, sampleSpec()); err == nil {
-		t.Fatal("新安装接管了无归属的空表")
-	} else {
-		t.Log(err)
+	table := host.nft[0]["table"].(map[string]any)
+	table["comment"] = "external"
+	handle := table["handle"]
+	if _, err := ApplyReturnRouting(cfg, sampleSpec()); err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadReturnState(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameJSON(host.nft[0]["table"].(map[string]any)["handle"], handle) || !returnResourcesComplete(state) {
+		t.Fatal("未保留原空表或未登记新规则")
 	}
 }
