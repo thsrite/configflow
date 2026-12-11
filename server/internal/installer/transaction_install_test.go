@@ -301,7 +301,7 @@ func TestNativeEnvironmentFailureKeepsExistingAgentAndCore(t *testing.T) {
 			if r.code != 48 {
 				t.Fatalf("exit %d %s", r.code, r.stderr)
 			}
-			for _, needle := range []string{"端口", "修复建议", "未知 -check-environment 参数", "1.8.19-go 或更高"} {
+			for _, needle := range []string{"端口", "修复建议", "未知 -check-environment 参数", "支持环境检查"} {
 				contains(t, r.stderr, needle)
 			}
 			sameFiles(t, before)

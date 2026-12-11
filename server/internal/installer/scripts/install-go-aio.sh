@@ -288,7 +288,7 @@ cf_step "检查运行环境"
     :
 else
     environment_status=$?
-    echo "若提示未知 -check-environment 参数，请更新 ConfigFlow 并重新构建/提供 1.8.19-go 或更高的 Agent 下载文件；否则按上方环境问题修复后重跑。" >&2
+    echo "若提示未知 -check-environment 参数，请更新 ConfigFlow 并重新构建/提供支持环境检查的 Agent 下载文件；否则按上方环境问题修复后重跑。" >&2
     exit "$environment_status"
 fi
 {ipv4_forwarding_environment_end}cf_step_done "运行环境检查通过"
