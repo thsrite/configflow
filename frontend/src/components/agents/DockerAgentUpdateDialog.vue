@@ -36,29 +36,14 @@ onMounted(async () => {
 const validService = computed(() => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(service.value.trim()))
 const validImage = computed(() => /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$/.test(image.value.trim()))
 const composeCommand = computed(() => !readingImage.value && validService.value && validImage.value
-  ? `(
+  ? String.raw`(
 set -e
 file=compose.yaml
 service='${service.value.trim()}' image='${image.value.trim()}'
-old=$(service="$service" yq -er '
-  .services | select(anchor == "") | to_entries[] | select(.key == strenv(service))
-  | .value | select(kind == "map" and anchor == "") | to_entries[] | select(.key == "image")
-  | .value | select(tag == "!!str" and anchor == "")
-' "$file") || { echo '找不到该服务独立的 image 行，请核对 Compose 文件。' >&2; exit 1; }
-case "$old" in thsrite/config-flow-agent:*|thsrite/config-flow-agent@*) ;; *) echo '请核对原 Agent 镜像。' >&2; exit 1;; esac
-edit='.services[strenv(service)].image = strenv(image)'
-before=$(docker compose config --format json)
-expected=$(printf '%s' "$before" | service="$service" old="$old" image="$image" yq -p=json -o=json -I=0 -e 'select(.services[strenv(service)].image == strenv(old)) | '"$edit") || { echo '生效的镜像与文件不一致，请检查覆盖文件。' >&2; exit 1; }
-backup=$(mktemp)
-trap 'rm -f "$backup"' EXIT
-cp "$file" "$backup"
-service="$service" image="$image" yq -i "$edit" "$file"
-if ! after=$(docker compose config --format json) || [ "$(printf '%s' "$after" | yq -p=json -o=json -I=0 '.')" != "$expected" ]; then
-  cp "$backup" "$file"
-  echo '修改未单独作用于目标服务，已恢复原文件，请检查项目和覆盖文件。' >&2
-  exit 1
-fi
-docker compose pull "$service" && docker compose up -d --no-deps "$service"
+line="^([[:blank:]]*image:[[:blank:]]*)(['\"]?)thsrite/config-flow-agent[:@][[:alnum:]_.:@-]+(['\"]?)([[:space:]]*(#.*)?)$"
+grep -Eq "$line" "$file" || { echo '未找到官方 Agent 镜像行，请核对 Compose 文件。' >&2; exit 1; }
+sed -E -i.bak "s|$line|\1\2$image\3\4|" "$file"
+docker compose -f "$file" pull "$service" && docker compose -f "$file" up -d --no-deps "$service"
 )`
   : '')
 const pullCommand = computed(() => validImage.value ? `docker pull '${image.value.trim()}'` : '')
@@ -96,7 +81,7 @@ async function copyCommand(command: string) {
 
         <template v-if="method === 'compose'">
           <ol class="m-0 list-decimal space-y-3 pl-5">
-            <li>进入原 Compose 文件所在目录，沿用原项目名、环境文件和启动参数。备份 Compose 文件及挂载的数据。下方命令使用 Mike Farah 的 yq v4 修改该服务的镜像字段。</li>
+            <li>进入原 Compose 文件所在目录，沿用原项目名、环境文件和启动参数。备份挂载的数据。命令会在原文件旁保留一份 .bak 备份。</li>
             <li>
               确认 Agent 的服务名。可运行 <code>docker compose config --services</code> 查看，它不是容器名称。
               <FormField class="mt-2" label="Compose 服务名" html-for="docker-update-service" hint="安装页面生成的默认服务名为 agent；自行修改过的请填写实际名称。">
@@ -105,7 +90,7 @@ async function copyCommand(command: string) {
               <p v-if="!validService" role="alert" class="mt-1 text-destructive">请填写单个服务名，仅使用字母、数字、点、下划线或连字符，且以字母或数字开头。</p>
             </li>
             <li>
-              将 <code>file=compose.yaml</code> 改为定义该服务的实际文件。命令将镜像改为 <code>{{ image }}</code>，再拉取并重建该服务。若原命令使用 <code>-f</code>、<code>-p</code> 或 <code>--env-file</code>，请在下方每个 <code>docker compose</code> 后补上相同参数。
+              将 <code>file=compose.yaml</code> 改为定义该服务的实际文件。命令将该文件中所有官方 Agent 镜像统一改为 <code>{{ image }}</code>，再拉取并重建该服务。若原命令还指定了其他 Compose 文件、项目名或 <code>--env-file</code>，请在下方每个 <code>docker compose</code> 后补上相同参数。
               <p v-if="readingImage" role="status">正在读取目标镜像…</p>
               <div v-else-if="composeCommand" class="mt-2 rounded-md border border-border bg-muted/40 p-3">
                 <pre class="m-0 max-h-52 overflow-auto whitespace-pre-wrap break-all text-xs" tabindex="0" aria-label="Compose 更新命令"><code>{{ composeCommand }}</code></pre>

@@ -48,8 +48,11 @@ it('copies commands scoped to the chosen service, and refuses shell fragments', 
  await click('复制 Compose 命令')
  const command = writeText.mock.lastCall?.[0]
  expect(command).toContain("service='my-dns' image='thsrite/config-flow-agent:3.0.0'")
- expect(command).toContain('.services[strenv(service)].image = strenv(image)')
- expect(command).toContain('docker compose up -d --no-deps "$service"')
+ expect(command).toContain('grep -Eq "$line" "$file"')
+ expect(command).toContain('未找到官方 Agent 镜像行，请核对 Compose 文件。')
+ expect(command).toContain('sed -E -i.bak')
+ expect(command).toContain('docker compose -f "$file" pull "$service"')
+ expect(command).toContain('docker compose -f "$file" up -d --no-deps "$service"')
  for (const invalid of ['', 'agent; echo injected', '$(whoami)', '--all', 'agent other']) {
   await input('docker-update-service', invalid)
   expect(document.querySelector('[role="alert"]')).not.toBeNull()
