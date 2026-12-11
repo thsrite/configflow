@@ -12,6 +12,8 @@
 | `generate-profile-token.jpg` | 配置生成页选择空间专属令牌后的订阅地址 | 合成令牌及文档用服务地址 |
 | `panel-service-settings.jpg` | 服务域名、访问令牌所在位置 | 示例地址使用 RFC 5737 文档地址（`192.0.2.x`）；独立开发服务不支持容器 Web 监听端口设置，这不是官方容器里的端口状态 |
 | `settings-login-security.jpg` | 系统设置：登录与安全（已开启登录） | 账号是截图脚本填写的演示账号 |
+| `agent-shell-command.jpg` | Shell 一键安装命令 | 临时面板生成，未在设备执行 |
+| `agent-compose-update.jpg` | Docker Agent 更新步骤 | 使用合成设备，仅打开更新说明 |
 | `agent-shell-single-default.jpg` | 普通 Shell 单独 Mihomo | 两个勾选均保留默认关闭；名称和端口是示例 |
 | `agent-shell-single-choices.jpg` | 补装 Mihomo 核心并跳过管理 IPv4 转发 | 两项由截图脚本手动勾选，不是默认状态 |
 | `agent-shell-aio.jpg` | Shell 同机 Mihomo + OxiDNS | 安装核心默认未勾选 |

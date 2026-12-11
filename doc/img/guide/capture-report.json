@@ -246,6 +246,30 @@
       "mock": false,
       "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
       "recapturedAt": "2026-12-02T08:32:14.251Z"
+    },
+    {
+      "file": "agent-shell-command.jpg",
+      "scene": "Shell 一键安装命令：自动选择下载工具并清理临时文件",
+      "viewport": {
+        "width": 1280,
+        "height": 1700
+      },
+      "actualUI": true,
+      "mock": false,
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-11T00:39:39.127Z"
+    },
+    {
+      "file": "agent-compose-update.jpg",
+      "scene": "Docker Agent 更新：核对服务名、设置目标镜像并重建",
+      "viewport": {
+        "width": 1280,
+        "height": 1000
+      },
+      "actualUI": true,
+      "mock": false,
+      "note": "隔离临时数据库（Go 面板）；地址与名称为合成演示数据；未执行设备安装、配置发布或 HA 配对。",
+      "recapturedAt": "2026-12-11T00:55:26.007Z"
     }
   ],
   "browserErrors": []

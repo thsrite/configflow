@@ -31,7 +31,9 @@ download() {
     fi
 }
 verified_download() {
-    download "$1" "$3" || fail "下载失败；请检查访问 GitHub/ConfigFlow 的网络后重跑。"
+    if [ "$#" = 4 ] && download "$CORE_BASE/${1##*/}" "$3"; then :
+    else download "$1" "$3" || fail "下载失败；请检查访问 GitHub/ConfigFlow 的网络后重跑。"
+    fi
     printf '%s  %s\n' "$2" "$3" | sha256sum -c - >/dev/null || fail '下载文件 SHA256 不匹配；本次未执行下载文件，请重新生成安装命令。'
 }
 select_core() {
@@ -192,12 +194,13 @@ mkdir -p /usr/local
 GATEWAY_STAGE=$(mktemp -d /usr/local/.configflow-gateway.XXXXXX)
 export GATEWAY_STAGE
 BINARY_BASE={binary_download_url_shell}
+CORE_BASE={core_base_shell}
 cf_step "校验核心并下载所需程序"
 if [ "$MIHOMO_DOWNLOAD" -eq 1 ]; then
-    verified_download "$MIHOMO_URL" "$MIHOMO_SHA" "$GATEWAY_STAGE/mihomo.gz"
+    verified_download "$MIHOMO_URL" "$MIHOMO_SHA" "$GATEWAY_STAGE/mihomo.gz" core
 fi
 if [ "$OXIDNS_DOWNLOAD" -eq 1 ]; then
-    verified_download "$OXIDNS_URL" "$OXIDNS_SHA" "$GATEWAY_STAGE/oxidns.tar.gz"
+    verified_download "$OXIDNS_URL" "$OXIDNS_SHA" "$GATEWAY_STAGE/oxidns.tar.gz" core
 fi
 verified_download "$BINARY_BASE/configflow-agent-$GATEWAY_ARCH" "$AGENT_SHA" "$GATEWAY_STAGE/configflow-agent"
 MIHOMO_VERSION={mihomo_version_shell}

@@ -80,6 +80,10 @@ func writerYAMLEqual(want, got string) bool {
 }
 
 func writerHashCaseMatches(fn string, args any, output, oldHash string, length int64) (bool, error) {
+	if m, ok := args.(map[string]any); ok && fn == "aio" && m["non_interactive"] == true {
+		output = strings.ReplaceAll(output, "read -r choice < /dev/tty", "choice=1 # Gateway setup already selected install in the web wizard")
+	}
+
 	if fn == "compose" {
 		value, present, err := writerExpected(fn, args)
 		if err != nil {

@@ -466,7 +466,7 @@ var publicPrefixes = []string{"/api/rule-library/content/", "/api/rules/local/",
 // short-lived session capabilities, and routes that check Agent credentials
 // themselves.
 var publicEndpoints = map[string]bool{
-	"agents.download_agent_binary": true, "agents.download_install_command": true,
+	"agents.download_core": true, "agents.download_agent_binary": true, "agents.download_install_command": true,
 	"agents.gateway_installation_script": true, "agents.gateway_installation_enroll": true,
 	"agents.docker_oxidns_ha_enroll": true,
 	"agents.agent_heartbeat":         true, "agents.agent_traffic_report": true, "agents.agent_traffic_history_report": true,

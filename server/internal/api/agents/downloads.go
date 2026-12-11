@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"configflow/internal/httpx"
+	"configflow/internal/installer"
 	"configflow/internal/pathx"
 	"configflow/internal/resource"
 )
@@ -33,14 +34,7 @@ func (h *downloadsHandler) register(r *httpx.Router) {
 // os.getenv('AGENTS_STATIC_DIR', '/opt/configflow/static/agents') when
 // os.path.exists() (so an empty value falls back), else backend/static/agents.
 func agentBinaryDirectory() string {
-	directory, set := os.LookupEnv("AGENTS_STATIC_DIR")
-	if !set {
-		directory = "/opt/configflow/static/agents"
-	}
-	if !pathx.Accessible(directory) {
-		directory = resource.FromEnv().Backend("static/agents")
-	}
-	return directory
+	return installer.AgentsStaticDir()
 }
 
 // pyJoin is os.path.join(a, b) for a relative b.

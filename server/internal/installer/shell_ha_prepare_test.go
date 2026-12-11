@@ -41,7 +41,7 @@ func TestMarkersAndAutoInstallKeepNormalInstallerUnchanged(t *testing.T) {
 	}
 	ordinary := plain(false)
 	notContains(t, ordinary, DNSHAPreparationInterface)
-	contains(t, ordinary, "read -r choice < /dev/tty")
+	notContains(t, ordinary, "read -r choice < /dev/tty")
 	notContains(t, ordinary, "agent_prepare_dns_ha")
 }
 
