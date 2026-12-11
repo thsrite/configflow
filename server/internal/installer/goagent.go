@@ -64,6 +64,9 @@ for cf_argument do
     esac
 done`
 
+// installOnly keeps the install notices out of an --uninstall or --cancel run.
+const installOnly = `[ "$choice" != 1 ] || `
+
 // standaloneForwardingFunctions is _standalone_forwarding_functions().
 func standaloneForwardingFunctions() (string, error) {
 	if !strings.HasPrefix(installGoAIOForwarding, aioForwardingHead) ||
@@ -211,7 +214,7 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 		"installation_action":        "安装或升级 Go Agent（包含事务发布与失败回滚）",
 		"core_install_phase":         "",
 		"install_arguments":          installArguments,
-		"installation_choice":        `cf_ui "{installation_action}"`,
+		"installation_choice":        installOnly + `cf_ui "{installation_action}"`,
 		"dns_ha_functions":           "",
 		"dns_ha_prepare":             "",
 		"dns_ha_existing_config":     "",
@@ -228,7 +231,7 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 		forwardingFunctions = "fail() { echo \"$*\" >&2; exit 1; }\nSERVICE=mihomo\nSTAGE_DIR=\"\"\n" + helpers + "IPV4_FORWARDING_READY=1\n"
 	}
 	forwarding := map[string]string{
-		"ipv4_forwarding_notice": "cf_ui \"Mihomo 单独安装将开启并持久化本机 IPv4 转发（作为主路由的代理网关时需要）；" +
+		"ipv4_forwarding_notice": installOnly + "cf_ui \"Mihomo 单独安装将开启并持久化本机 IPv4 转发（作为主路由的代理网关时需要）；" +
 			"不需要时请在面板勾选「不开启 IPv4 转发」后重新生成命令。\"\n",
 		"ipv4_forwarding_dependencies":    " sysctl cmp ln",
 		"ipv4_forwarding_environment":     standaloneGatewayRecordRefusal + InstallerForwardingEnvironment,
@@ -293,7 +296,7 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 	if o.PrepareDNSHA {
 		replacements["init_detection"] = coreInitDetection
 
-		replacements["installation_choice"] = `cf_ui "OxiDNS 高可用：自动准备环境并安装；VIP 在面板配对时设置。"`
+		replacements["installation_choice"] = installOnly + `cf_ui "OxiDNS 高可用：自动准备环境并安装；VIP 在面板配对时设置。"`
 		replacements["dns_ha_functions"] = strings.ReplaceAll(dnsHAPreparation, "{agent_port}", portText) + "\n"
 		replacements["dns_ha_prepare"] = "agent_prepare_dns_ha\n"
 		replacements["dns_ha_existing_config"] = `if [ -n "$DNS_HA_EXISTING_CONFIG" ]; then

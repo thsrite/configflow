@@ -4,6 +4,7 @@ import "strings"
 
 // menuBaseline restores the recorded interactive CLI for the old release oracle.
 func menuBaseline(text string) string {
+	text = strings.ReplaceAll(text, `[ "$choice" != 1 ] || cf_ui `, `cf_ui `)
 	if !strings.Contains(text, "OxiDNS 高可用：自动准备环境并安装") {
 		text = strings.ReplaceAll(text, `choice=1
 for cf_argument do

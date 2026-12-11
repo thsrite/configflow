@@ -114,7 +114,7 @@ stop_existing_agent() {
 {installation_description}
 {tun_prepare_notice}
 {ipv4_forwarding_notice}
-cf_ui "{installation_action}"
+[ "$choice" != 1 ] || cf_ui "{installation_action}"
 case "$choice" in
     1)
         cf_step "检查安装环境与依赖"

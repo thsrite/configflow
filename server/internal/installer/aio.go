@@ -185,7 +185,7 @@ func RenderAIOInstall(o AIOInstallOptions) (string, error) {
 	}
 	tun, fwd := o.ManageTun, o.ManageIPv4Forwarding
 	for key, value := range map[string]string{
-		"tun_prepare_notice": pick(tun, `cf_ui "Mihomo 已启用 TUN 时，自动检查运行环境；本机加载 TUN 驱动并设置开机加载，容器缺少设备时给出宿主机处理提示。"`),
+		"tun_prepare_notice": pick(tun, installOnly+`cf_ui "Mihomo 已启用 TUN 时，自动检查运行环境；本机加载 TUN 驱动并设置开机加载，容器缺少设备时给出宿主机处理提示。"`),
 		"tun_prepare": pick(tun, `cf_step "准备 TUN 驱动与开机加载"
 if "$BINARY_TMP" -config "$STAGE_DIR/mihomo-config.json" `+tunFlags+`; then
     :
@@ -199,7 +199,7 @@ cf_step_done "TUN 准备完成（具体处理结果见日志）"`),
 		"ipv4_forwarding_dependencies":    pick(fwd, " sysctl cmp ln"),
 		"ipv4_forwarding_environment":     pick(fwd, InstallerForwardingEnvironment),
 		"ipv4_forwarding_environment_end": pick(fwd, InstallerForwardingEnvironmentEnd),
-		"ipv4_forwarding_notice":          pick(fwd, `cf_ui "普通 Shell 同机安装将自动开启并持久化当前 Linux 的 IPv4 转发。"`),
+		"ipv4_forwarding_notice":          pick(fwd, installOnly+`cf_ui "普通 Shell 同机安装将自动开启并持久化当前 Linux 的 IPv4 转发。"`),
 		"ipv4_forwarding_prepare":         pick(fwd, "prepare_ipv4_forwarding"),
 		"ipv4_forwarding_ownership":       pick(fwd, "check_ipv4_forwarding_ownership"),
 		"ipv4_forwarding_hook":            pick(fwd, forwardingHookJournal+"    install_ipv4_forwarding_hook"),
@@ -279,7 +279,7 @@ elif command -v systemctl >/dev/null 2>&1; then
 else
     fail "需要 systemd 或 OpenRC 管理已安装的 Mihomo 和 OxiDNS。"
 fi`
-	replacements["installation_description"] = "cf_ui " + shlexQuote(o.InstallationDescription)
+	replacements["installation_description"] = installOnly + "cf_ui " + shlexQuote(o.InstallationDescription)
 	replacements["installation_action"] = "安装或升级两个独立 Agent"
 	replacements["agent_arch_detection"] = strings.Join(archDetection, "\n")
 	replacements["agent_install_dependencies"] = AgentInstallDependencies
@@ -293,7 +293,7 @@ fi`
 			return "", err
 		}
 		replacements["init_detection"] = coreInitDetection
-		replacements["installation_description"] = `cf_ui "安装 Mihomo 与 OxiDNS，并自动安装管理 Agent；已有核心与配置保留。"`
+		replacements["installation_description"] = installOnly + `cf_ui "安装 Mihomo 与 OxiDNS，并自动安装管理 Agent；已有核心与配置保留。"`
 		replacements["installation_action"] = "安装 Mihomo 与 OxiDNS 以及对应 Agent"
 		replacements["core_phase_state"] = "CORE_PHASE_COMPLETED=false\n"
 		replacements["core_cleanup_message"] = `        if [ "$CORE_PHASE_COMPLETED" = true ]; then
