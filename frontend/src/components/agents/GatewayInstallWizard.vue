@@ -647,7 +647,7 @@ onBeforeUnmount(() => { disposed = true; generation++; stopPolling(); emit('busy
               <Button variant="ghost" size="sm" class="px-2 text-xs" aria-label="复制安装命令" :disabled="!installCommand" @click="copyCommand"><Copy class="size-3.5" aria-hidden="true" />复制</Button>
             </div>
             <Textarea id="onboarding-command" :model-value="installCommand" readonly :rows="3" class="min-h-24 max-h-48 font-mono text-xs" />
-            <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-relaxed text-muted-foreground"><p class="m-0">请在目标 Linux 的 root 终端执行。</p><p class="m-0 break-words">{{ commandExpiry }}</p></div>
+            <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-relaxed text-muted-foreground"><p class="m-0">使用 root，或按提示输入 sudo 密码。</p><p class="m-0 break-words">{{ commandExpiry }}</p></div>
           </div>
           <p class="m-0 text-xs leading-relaxed">安装命令含临时凭据，请勿公开分享。完成检查前，请勿修改客户端网关或 DNS。</p>
           <div class="divide-y divide-border border-y border-border">
