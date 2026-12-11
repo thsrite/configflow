@@ -46,7 +46,10 @@ it('copies commands scoped to the chosen service, and refuses shell fragments', 
  await flushPromises()
  await input('docker-update-service', 'my-dns')
  await click('复制 Compose 命令')
- expect(writeText).toHaveBeenCalledWith("docker compose pull 'my-dns' &&\ndocker compose up -d --no-deps 'my-dns'")
+ const command = writeText.mock.lastCall?.[0]
+ expect(command).toContain("service='my-dns' image='thsrite/config-flow-agent:3.0.0'")
+ expect(command).toContain('.services[strenv(service)].image = strenv(image)')
+ expect(command).toContain('docker compose up -d --no-deps "$service"')
  for (const invalid of ['', 'agent; echo injected', '$(whoami)', '--all', 'agent other']) {
   await input('docker-update-service', invalid)
   expect(document.querySelector('[role="alert"]')).not.toBeNull()
@@ -87,7 +90,7 @@ it('copies within the real dialog focus scope when the Clipboard API is absent',
  const fallback = vi.fn(() => {
   const field = document.activeElement as HTMLTextAreaElement
   expect(field.closest('[role="dialog"]')).not.toBeNull()
-  expect(field.value.slice(field.selectionStart, field.selectionEnd)).toContain("docker compose pull 'agent'")
+  expect(field.value.slice(field.selectionStart, field.selectionEnd)).toContain("service='agent'")
   return true
  })
  Object.defineProperty(document, 'execCommand', { configurable: true, value: fallback })

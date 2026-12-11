@@ -137,7 +137,7 @@ describe('real view regressions with synthetic API data', () => {
   const dialog = document.querySelector('[role="dialog"]')
   expect(dialog?.textContent).toContain('Docker Agent 更新步骤')
   expect(dialog?.textContent).toContain('192.0.2.10')
-  expect(dialog?.textContent).toContain("docker compose up -d --no-deps 'agent'")
+  expect(dialog?.textContent).toContain('docker compose up -d --no-deps "$service"')
   expect(feedback.confirmState.open).toBe(false)
   expect(agentApi.update).not.toHaveBeenCalled()
   await clickText('刷新 Agent 列表')

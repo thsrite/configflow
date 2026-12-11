@@ -91,7 +91,10 @@ v3.0.0 起，面板镜像与 Docker Agent 镜像按**同一版本号**同步发�
 使用时请注意：
 
 1. **新装 Docker Agent**：请使用 v3.0.0 面板重新生成部署命令。面板生成的 `docker run`、Compose 与 OxiDNS 高可用文件会自动填入与面板同版本的 `thsrite/config-flow-agent:<版本>`。手写 Compose 请同步修改为同一版本号；开启登录后，旧版 `latest` 镜像不识别一次性注册凭据，新装会被 403 拒绝。
-2. **更新已有 Docker Agent（重要）**：「Docker Agent 更新步骤」对话框的目标镜像默认填与面板配套的版本（例如 `thsrite/config-flow-agent:3.0.0`）。已有 Compose 文件或命令里写的是 `latest` 的，**请改为 `3` 或与面板相同的版本号**再拉取重建：`latest` 在冻结期内仍是 Python 时期的 Agent。
+2. **更新已有 Docker Agent（重要）**：「Docker Agent 更新步骤」对话框的目标镜像默认填与面板配套的版本（例如 `thsrite/config-flow-agent:3.0.0`）。使用 Compose 时，进入原项目目录，核对服务名与文件名，复制命令执行。命令使用 yq v4（Mike Farah）修改该服务直接声明的官方镜像，确认目标标签生效后拉取并重建。使用变量、共享锚点或自建镜像时，请按项目原有方式修改镜像。Docker Run 用户需将原启动命令的镜像改为目标版本后重建。
+
+![Docker Agent 的 Compose 更新命令](../img/guide/agent-compose-update.jpg)
+
 3. **无 Python 与 s6-overlay 变化**：Agent `1.9.3-go` 镜像已移除 Python 与 `supervisord`，改用 `s6-overlay` 管理进程；核心标准输出与错误输出合并写入 `/var/log/configflow/<核心>/current`（Agent 日志来源不再单列“错误输出”）。Host 模式 OxiDNS 高可用的辅助容器须与主容器使用**同一镜像**一起重建。
 
 <a id="steps"></a>

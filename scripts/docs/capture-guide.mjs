@@ -276,7 +276,7 @@ try {
 
   // Import a configuration-only backup containing synthetic demo Agents (no run records)
   // to trigger the restore banner and per-card "待重新发布" markers.
-  const needRestored = !only.size || only.has('agents-backup-restored-desktop-light') || only.has('agents-backup-restored-mobile-dark')
+  const needRestored = !only.size || only.has('agent-compose-update') || only.has('agents-backup-restored-desktop-light') || only.has('agents-backup-restored-mobile-dark')
   if (needRestored) {
     const exportedRes = await fetch(`http://127.0.0.1:${apiPort}/api/config/export`, { headers: authorized })
     if (!exportedRes.ok) throw new Error(`config/export: ${exportedRes.status} ${await exportedRes.text()}`)
@@ -324,6 +324,12 @@ try {
     await page.locator('[data-state-restored]').waitFor()
     await page.locator('[data-agent-state-restored]').first().waitFor()
     await capture('agents-backup-restored-desktop-light', 'Agent 页：从不含运行记录的备份恢复后（桌面浅色），顶部横幅与卡片待重新发布标记', page.locator('main'))
+
+    if (!only.size || only.has('agent-compose-update')) {
+      await page.locator('[data-notification-agent="demo-agent-oxidns"]').getByRole('button', { name: '更新', exact: true }).click()
+      await capture('agent-compose-update', 'Docker Agent 更新：核对服务名、设置目标镜像并重建', page.getByRole('dialog'))
+      await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).first().click()
+    }
 
     const mobilePage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
     mobilePage.on('pageerror', error => browserErrors.push(error.message))
