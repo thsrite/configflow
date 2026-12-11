@@ -57,15 +57,15 @@ FROM metacubex/mihomo:latest AS mihomo-bin
 FROM irinesistiana/mosdns:latest AS mosdns-bin
 FROM svenshi/oxidns:v1.6.1@sha256:78e322898a99900ed63e5aa0c6fe406210597ca5f2380ff2fd5ec8bec3a04381 AS oxidns-bin
 
-# 汇总所有二进制与配置，在最终镜像中只占一层
-FROM scratch AS rootfs
-COPY --chmod=755 --from=builder /configflow-agent /usr/local/bin/configflow-agent
+# 核心程序及其资源共用一层。
+FROM scratch AS cores
 COPY --chmod=755 --from=mihomo-bin /mihomo /usr/local/bin/mihomo
 COPY --chmod=755 --from=mosdns-bin /usr/bin/mosdns /usr/local/bin/mosdns
 COPY --chmod=755 --from=oxidns-bin /usr/local/bin/oxidns /usr/local/bin/oxidns
 COPY --from=oxidns-bin /etc/oxidns/webui /usr/share/oxidns/webui
 COPY --from=oxidns-bin /usr/share/licenses/oxidns/LICENSE /usr/share/licenses/oxidns/LICENSE
-COPY --from=s6-overlay /out/ /
+
+FROM scratch AS scripts
 COPY --chmod=755 docker/docker-agent-entrypoint-service.sh /entrypoint.sh
 COPY --chmod=755 docker/docker-ha-companion-entrypoint.sh /ha-companion-entrypoint.sh
 # 只为旧面板生成的脚本和旧部署过渡，计划在下一个大版本删除（见 behaviour-changes）
@@ -80,15 +80,19 @@ FROM alpine:latest
 
 # 优先使用国内镜像源加速；镜像源不可用时（DNS 抖动、临时故障）
 # 自动回退官方源，避免 CI 因单一镜像源随机失败
+# 显式保留原由 bash 引入的 readline 及其终端数据库，维持镜像中其他文件不变。
 RUN { sed -i 's/dl-cdn.alpinelinux.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apk/repositories && apk update; } || \
     { echo "镜像源不可用，回退官方源" && \
       sed -i 's/mirrors.tuna.tsinghua.edu.cn/dl-cdn.alpinelinux.org/g' /etc/apk/repositories && apk update; } && \
-    apk add --no-cache ca-certificates tzdata su-exec bash keepalived iproute2 && \
+    apk add --no-cache ca-certificates tzdata readline keepalived iproute2 && \
     rm -rf /var/cache/apk/* && \
     mkdir -p /etc/mihomo /etc/mosdns /etc/oxidns/state /var/log/configflow /run && \
     chmod -R 755 /etc/mihomo && chmod -R 775 /etc/mosdns
 
-COPY --link --from=rootfs / /
+COPY --link --from=cores / /
+COPY --link --from=s6-overlay /out/ /
+COPY --link --from=scripts / /
+COPY --link --chmod=755 --from=builder /configflow-agent /usr/local/bin/configflow-agent
 
 ENV SERVER_URL="" AGENT_IP="" HEARTBEAT_INTERVAL="30" TZ=Asia/Shanghai \
     S6_BEHAVIOUR_IF_STAGE2_FAILS=2 S6_VERBOSITY=1 S6_KILL_GRACETIME=1000
