@@ -297,7 +297,7 @@ func (h *Handler) download(c *httpx.Ctx, d auth.Download) (*httpx.Response, erro
 	format, _ := c.Arg("format")
 	return h.serve(c, config, d.Head, id, func(ctx context.Context) (*httpx.Response, error) {
 		ctx = h.withRepo(ctx)
-		result, err := h.generateConfig(ctx, *agg, config, generation.Options{Persist: true, Format: format})
+		result, err := h.generateConfig(ctx, *agg, config, generation.Options{Persist: true, Format: format, ContentOnly: format != "surge" && format != "loon"})
 		if err != nil {
 			return renderFailure(err), nil
 		}

@@ -60,6 +60,7 @@ type Result struct {
 // Options selects dry rendering or atomic publication. Supplied Main and Fetch
 // are used by the provider bundle so a source is materialized only once.
 type Options struct {
+	ContentOnly    bool
 	Main           json.RawMessage
 	Persist        bool
 	SourcePrepared bool

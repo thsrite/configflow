@@ -1,6 +1,6 @@
 #!/bin/sh
 # Container entrypoint (under tini): optionally update from source, validate startup, then run the server.
-# The update step is opt-in (CONFIGFLOW_AUTO_UPDATE=1) and never blocks startup.
+# 启用自动更新时先检查源码、按需构建。面板在此期间不可用，失败后回退再启动。
 if [ "${CONFIGFLOW_AUTO_UPDATE:-0}" = "1" ]; then
     /usr/local/bin/configflow-autoupdate || echo "[auto-update] skipped after an unexpected error"
 fi

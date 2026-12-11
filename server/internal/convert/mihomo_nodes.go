@@ -369,6 +369,15 @@ func EnsureConversions(ctx context.Context) context.Context {
 	return WithConversions(ctx, NewConversions(), true)
 }
 
+type conversionNameKey struct{}
+
+// LogRemoteConversion records a named node conversion when the client sends it.
+func LogRemoteConversion(ctx context.Context) {
+	if name, ok := ctx.Value(conversionNameKey{}).(string); ok {
+		mihomoLog.Infof(msgProxyRemoteLog, name)
+	}
+}
+
 // NodeProxy converts one typed stored node to an owned Mihomo proxy graph.
 func NodeProxy(ctx context.Context, node model.Node, converter NodeConverter) (*yamlx.Node, error) {
 	if node.ProxyString != nil && *node.ProxyString != "" {
@@ -378,7 +387,7 @@ func NodeProxy(ctx context.Context, node model.Node, converter NodeConverter) (*
 			return nil, err
 		}
 		if proxy != nil {
-			mihomoLog.Info(fmt.Sprintf(msgProxyLocalLog, node.Name))
+			mihomoLog.Debugf(msgProxyLocalLog, node.Name)
 		}
 		if proxy == nil {
 			scope, _ := ctx.Value(conversionScopeKey{}).(*conversionScope)
@@ -393,8 +402,7 @@ func NodeProxy(ctx context.Context, node model.Node, converter NodeConverter) (*
 				if converter == nil {
 					return nil, errors.New(msgProxyConverterMissing)
 				}
-				mihomoLog.Info(fmt.Sprintf(msgProxyRemoteLog, node.Name))
-				proxy, err = converter.ConvertProxy(ctx, text)
+				proxy, err = converter.ConvertProxy(context.WithValue(ctx, conversionNameKey{}, node.Name), text)
 				if err != nil {
 					return nil, err
 				}

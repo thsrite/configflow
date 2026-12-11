@@ -44,6 +44,21 @@ func (f Fields) Get(name string) (json.RawMessage, bool) {
 	return nil, false
 }
 
+// StringValue decodes a string member directly from its stored bytes.
+func (f Fields) StringValue(name string) (string, bool) {
+	i := f.index(name)
+	if i < 0 {
+		return "", false
+	}
+	raw := bytes.TrimSpace(f.entries[i].value)
+	if len(raw) == 0 || raw[0] != '"' {
+		return "", false
+	}
+	var value string
+	err := json.Unmarshal(raw, &value)
+	return value, err == nil
+}
+
 // Has reports whether a member is present, including an explicit null.
 func (f Fields) Has(name string) bool { return f.index(name) >= 0 }
 

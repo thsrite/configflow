@@ -3,6 +3,7 @@ package autoupdate
 import (
 	"archive/tar"
 	"compress/gzip"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -87,11 +88,85 @@ func copyTree(src, dst string) error {
 	})
 }
 
+// sameFile compares the bytes and metadata replaceFile or copyFile would install.
+func sameFile(src, dst string, source fs.FileInfo, mode fs.FileMode) bool {
+	target, err := os.Lstat(dst)
+	if err != nil || !target.Mode().IsRegular() || target.Mode() != mode ||
+		target.Size() != source.Size() || !target.ModTime().Equal(source.ModTime()) {
+		return false
+	}
+	left, err := fileDigest(src)
+	if err != nil {
+		return false
+	}
+	right, err := fileDigest(dst)
+	return err == nil && left == right
+}
+
+func fileDigest(path string) ([sha256.Size]byte, error) {
+	var sum [sha256.Size]byte
+	f, err := os.Open(path)
+	if err != nil {
+		return sum, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	_, err = io.Copy(h, f)
+	h.Sum(sum[:0])
+	return sum, err
+}
+
+// sameTree compares the installed directory including extra entries and link targets.
+func sameTree(src, dst string) bool {
+	source, err := os.Lstat(src)
+	if err != nil {
+		return false
+	}
+	target, err := os.Lstat(dst)
+	if err != nil || source.Mode().Type() != target.Mode().Type() {
+		return false
+	}
+	switch {
+	case source.IsDir():
+		if target.Mode() != fs.ModeDir|source.Mode().Perm()|0o700 {
+			return false
+		}
+		left, err := os.ReadDir(src)
+		if err != nil {
+			return false
+		}
+		right, err := os.ReadDir(dst)
+		if err != nil || len(left) != len(right) {
+			return false
+		}
+		for i, entry := range left {
+			name := entry.Name()
+			if name != right[i].Name() || !sameTree(filepath.Join(src, name), filepath.Join(dst, name)) {
+				return false
+			}
+		}
+		return true
+	case source.Mode().IsRegular():
+		return sameFile(src, dst, source, source.Mode().Perm())
+	case source.Mode()&fs.ModeSymlink != 0:
+		left, err := os.Readlink(src)
+		if err != nil {
+			return false
+		}
+		right, err := os.Readlink(dst)
+		return err == nil && left == right
+	}
+	return false
+}
+
 // replaceDir replaces dst with a copy of src. Directories from image
 // layers cannot be renamed on overlayfs (EXDEV), so delete and copy; the
 // server is not running yet, and a failure is undone by restoring the
 // preserved image copy.
 func replaceDir(src, dst string) error {
+	if sameTree(src, dst) {
+		return nil
+	}
 	if info, err := os.Stat(dst); err == nil && info.IsDir() {
 		if err := os.RemoveAll(dst); err != nil {
 			return fmt.Errorf("replace %s: %w", dst, err)
@@ -102,6 +177,9 @@ func replaceDir(src, dst string) error {
 
 // replaceFile installs src at dst atomically with mode.
 func replaceFile(src, dst string, mode os.FileMode) error {
+	if info, err := os.Stat(src); err == nil && info.Mode().IsRegular() && sameFile(src, dst, info, mode) {
+		return nil
+	}
 	tmp := dst + ".tmp"
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return fmt.Errorf("replace %s: %w", dst, err)

@@ -284,15 +284,19 @@ func ReadMetrics(text string) (*Observations, error) {
 		if sampleCount > MaxSamples {
 			return nil, &MetricsError{"OxiDNS metrics exceed sample limit"}
 		}
-		name, labelText, hasLabels, valueText, ok := parseSample(line)
-		if !ok {
-			continue
+		name := line
+		if end := strings.IndexAny(line, "{ \t"); end >= 0 {
+			name = line[:end]
 		}
 		family := strings.TrimPrefix(name, "oxidns_")
 		serverField, isServer := lookupField(serverFields, family)
 		upstreamField, isUpstream := lookupField(upstreamFields, family)
 		cacheField, isCache := lookupField(cacheFields, family)
 		if !isServer && !isUpstream && !isCache && family != "cache_hit_total" {
+			continue
+		}
+		_, labelText, hasLabels, valueText, ok := parseSample(line)
+		if !ok {
 			continue
 		}
 		l := labels(labelText, hasLabels)

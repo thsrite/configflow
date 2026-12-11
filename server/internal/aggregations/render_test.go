@@ -171,6 +171,10 @@ func TestPublishedSnapshotSurvivesArtifactReplacement(t *testing.T) {
 	if result.FilePath == nil || result.TotalCount != 1 || len(result.Proxies) != 1 {
 		t.Fatalf("incomplete publication: %+v", result)
 	}
+	content, err := aggSvc.Generate(srv.Context(), agg, cfg, aggregations.Options{Main: json.RawMessage(`{"proxies":[],"proxy-groups":[]}`), Persist: true, ContentOnly: true})
+	if err != nil || content.Content != result.Content || content.TotalCount != result.TotalCount || content.Proxies != nil {
+		t.Fatalf("content-only result: %+v %v", content, err)
+	}
 	before := result.Content
 	_, err = srv.Repo.WriteProfileText(srv.Context(), "default", "providers/a.yaml", []byte("proxies: []\n"))
 	if err != nil {

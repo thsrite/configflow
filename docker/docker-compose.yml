@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   config-flow:
     image: thsrite/config-flow:3

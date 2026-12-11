@@ -297,3 +297,41 @@ func TestRawResponseDepthAndNullBytes(t *testing.T) {
 		}
 	}
 }
+func FuzzIndexedRedaction(f *testing.F) {
+	for _, raw := range []string{`{"a":[{},null,1.020e9,"s%65cret"],"rule_proxy_token":"x"}`, `{"secret":1,"[REDACTED]":2,"\u0073ecret":3}`, `{"success":true,"token":"secret","settings":{"native_config":{"rule_proxy_token":"secret"}}}`, `"\ud800\u2028<&>"`, strings.Repeat("[", 129) + "1" + strings.Repeat("]", 129)} {
+		f.Add([]byte(raw), uint8(0))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte, mode uint8) {
+		if !json.Valid(raw) {
+			return
+		}
+		endpoints := []string{"ordinary", "agents.register_agent", "oxidns.apply_oxidns_native_settings", "generate.generate_artifact", "settings.handle_rule_fetch_proxy"}
+		ctx := &Ctx{Endpoint: endpoints[int(mode)%len(endpoints)], Request: &http.Request{Method: []string{"GET", "POST"}[mode>>1&1]}}
+		status := []int{200, 201, 400}[int(mode>>2)%3]
+		secrets := redact.Secrets{"secret", "token"}
+		got, err := transformResponse(raw, secrets, mode&1 == 0, ctx, status)
+		want, oldErr := legacyTransformResponse(raw, secrets, mode&1 == 0, ctx, status)
+		if (err == nil) != (oldErr == nil) || !bytes.Equal(got, want) {
+			t.Fatalf("%q: %q %v != %q %v", raw, got, err, want, oldErr)
+		}
+	})
+}
+
+func BenchmarkConnections300KB(b *testing.B) {
+	row := `{"id":"synthetic","metadata":{"host":"example.com","destination":{"address":"192.0.2.1"}},"chains":["DIRECT"]}`
+	raw := []byte(`{"connections":[` + strings.TrimSuffix(strings.Repeat(row+",", 307200/(len(row)+1)), ",") + "]}")
+	for _, tt := range []struct {
+		name string
+		run  func([]byte, redact.Secrets, bool, *Ctx, int) ([]byte, error)
+	}{{"baseline", legacyTransformResponse}, {"indexed", transformResponse}} {
+		b.Run(tt.name, func(b *testing.B) {
+			c := &Ctx{Request: &http.Request{Method: "GET"}}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := tt.run(raw, redact.Secrets{"synthetic-token"}, true, c, 200); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

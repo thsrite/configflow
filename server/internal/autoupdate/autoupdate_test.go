@@ -611,3 +611,61 @@ func TestRunDisabled(t *testing.T) {
 		t.Fatal("disabled run touched the image")
 	}
 }
+
+func TestUnchangedInstallKeepsFiles(t *testing.T) {
+	w := newWorld(t)
+	u := New(w.cfg)
+	if err := u.PreserveImage(); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manifest{SHA: "1234567"}
+	if _, err := u.Install(m); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{w.cfg.ServerBin, filepath.Join(w.cfg.HTML, "index.html"), filepath.Join(w.cfg.Agents, "configflow-agent-linux-amd64"), filepath.Join(w.cfg.NodeProbe, "configflow-node-probe")}
+	// Keep hard links so a removed inode cannot be reused by the next copy.
+	for i, path := range paths {
+		if err := os.Link(path, filepath.Join(w.base, filepath.Base(path)+".original")); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	for _, manifest := range []*Manifest{m, {}} {
+		if _, err := u.Install(manifest); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range paths {
+			before, err := os.Stat(filepath.Join(w.base, filepath.Base(path)+".original"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !os.SameFile(before, after) {
+				t.Errorf("rewrote %s (%d bytes)", filepath.Base(path), after.Size())
+			}
+		}
+	}
+}
+
+func TestRestoreDirectoryPermissions(t *testing.T) {
+	w := newWorld(t)
+	u := New(w.cfg)
+	if err := u.PreserveImage(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(w.cfg.HTML, os.ModeSticky|0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.RestoreImage(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(w.cfg.HTML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode() != os.ModeDir|0o755 {
+		t.Fatalf("restored directory mode %v", info.Mode())
+	}
+}
