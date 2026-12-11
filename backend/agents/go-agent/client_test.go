@@ -165,7 +165,7 @@ func TestHeartbeatTransportErrorPreservesIdentityWithoutLeakingError(t *testing.
 	heartbeatHTTPClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, want })}
 	t.Cleanup(func() { heartbeatHTTPClient = old })
 
-	err := (&Config{ServerURL: "https://example.test", AgentID: "agent", Token: "secret"}).sendHeartbeatRequest([]byte(`{}`))
+	err := (&Config{ServerURL: "https://example.test", AgentID: "agent", Token: "secret"}).sendHeartbeatRequest([]byte(`{}`), "running")
 	if !errors.Is(err, want) {
 		t.Fatalf("errors.Is(err, want) = false: %v", err)
 	}
@@ -206,5 +206,30 @@ func TestRegisterRejectionCarriesServerReason(t *testing.T) {
 	}
 	if got := registerRejection(strings.NewReader(`{"message":"` + strings.Repeat("长", 400) + `"}`)); len([]rune(got)) != 303 {
 		t.Fatalf("bounded message has %d runes", len([]rune(got)))
+	}
+}
+
+func TestHeartbeatLogsStatusReportedInRequest(t *testing.T) {
+	dir := t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body HeartbeatRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ServiceStatus != "active" {
+			t.Errorf("心跳状态 %v: %v", body.ServiceStatus, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "stopped"), nil, 0600); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	cfg := heartbeatTransportConfig(t, server, false)
+	cfg.ConfigPath = filepath.Join(dir, "config.yaml")
+	cfg.StopCommand, cfg.StartCommand = "true", "true"
+	cfg.StatusCommand = "echo check >> calls; test ! -e stopped"
+	metrics := false
+	cfg.EnableMetrics = &metrics
+	cfg.SendHeartbeat()
+	data, err := os.ReadFile(filepath.Join(dir, "calls"))
+	if err != nil || string(data) != "check\n" || lastReportedStatus != "active" {
+		t.Fatalf("查询记录 %q，日志状态 %s: %v", data, lastReportedStatus, err)
 	}
 }
