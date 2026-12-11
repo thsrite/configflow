@@ -288,7 +288,7 @@ func TestDeploymentReadyTamperingAndIdempotentUpload(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	os.WriteFile(filepath.Join(deploymentPath(cfg, "staged"), "stage/config.yaml"), []byte("tamper"), 0600)
-	activateDeployment(cfg, s)
+	activateDeployment(cfg, s, false)
 	if s.Status != "failed" {
 		t.Fatal(s.Status)
 	}
@@ -668,7 +668,7 @@ func TestOlderStagedCandidateCannotDeleteNewerPersistentGeoResource(t *testing.T
 	if fresh.Status != "succeeded" {
 		t.Fatal(fresh)
 	}
-	activateDeployment(cfg, staged)
+	activateDeployment(cfg, staged, false)
 	if staged.Status != "succeeded" {
 		t.Fatal(staged)
 	}
