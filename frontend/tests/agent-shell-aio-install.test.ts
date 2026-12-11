@@ -607,7 +607,7 @@ describe('curl and wget installation commands', () => {
     { mode: 'single', type: 'oxidns', includeCore: true },
     { mode: 'aio', type: 'aio', includeCore: false },
     { mode: 'aio', type: 'aio', includeCore: true }
-  ])('switches $mode $type includeCore=$includeCore without requesting another script', async ({ mode, type, includeCore }) => {
+  ])('generates the automatic download command for $mode $type includeCore=$includeCore without requesting another script', async ({ mode, type, includeCore }) => {
     if (mode === 'aio') await radio('aio')
     else if (type !== 'mihomo') await radio(type)
     if (includeCore) {
@@ -619,27 +619,18 @@ describe('curl and wget installation commands', () => {
     const output = () => document.querySelector('[aria-label="一键安装命令"] textarea') as HTMLTextAreaElement
     const curlCommand = output().value
     const url = commandUrl(curlCommand)
-    const builder = buildInstallCommand
-    expect(curlCommand).toBe(builder(url, 'curl'))
-    expect(document.querySelector('[aria-label="安装命令下载方式"] [value="curl"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(curlCommand).toBe(buildInstallCommand(url))
     expect(document.body.textContent).toContain('以 root 执行')
     expect(document.querySelectorAll('[aria-label="一键安装命令"] textarea')).toHaveLength(1)
     vi.mocked(Element.prototype.scrollIntoView).mockClear()
 
-    await radio('wget')
-    expect(output().value).toBe(builder(url, 'wget'))
-    expect(output().value).toContain(' && sh ')
-    expect(output().value).not.toMatch(/\|\s*(?:sudo\s+)?(?:ba)?sh/)
-    expect(agentApi.generateInstallCommand).toHaveBeenCalledTimes(1)
-    await radio('curl')
-    expect(output().value).toBe(curlCommand)
     expect(agentApi.generateInstallCommand).toHaveBeenCalledTimes(1)
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
     await input('agent-name', 'another-agent')
     expect(document.querySelector('[aria-label="一键安装命令"]')).toBeNull()
   })
 
-  it('switches the independent core downloader while retaining its selected core and preview', async () => {
+  it('retains the selected independent core and preview', async () => {
     await radio('aio')
     await expand('仅安装核心')
     await radio('oxidns')
@@ -647,9 +638,7 @@ describe('curl and wget installation commands', () => {
     const output = () => document.getElementById('core-install-command') as HTMLTextAreaElement
     const curlCommand = output().value
     const url = commandUrl(curlCommand)
-    expect(curlCommand).toBe(buildInstallCommand(url, 'curl'))
-    await radio('wget')
-    expect(output().value).toBe(buildInstallCommand(url, 'wget'))
+    expect(curlCommand).toBe(buildInstallCommand(url))
     expect(agentApi.generateCoreInstallCommand).toHaveBeenCalledTimes(1)
     await click('查看核心安装脚本')
     expect((document.querySelector('[aria-label="OxiDNS的独立安装脚本"]') as HTMLTextAreaElement).value).toContain('cores-installed')
@@ -659,7 +648,6 @@ describe('curl and wget installation commands', () => {
     await expand('仅安装核心')
     await click('生成OxiDNS的安装命令')
     expect(output().value).toBe(curlCommand)
-    expect(document.querySelector('[aria-label="核心安装命令下载方式"] [value="curl"]')?.getAttribute('aria-checked')).toBe('true')
   })
 
   it.each(['javascript:alert(1)', 'https://config.example.test/?token=abc', 'https://user:pass@config.example.test'])('rejects an invalid Agent-only installation URL: %s', async url => {

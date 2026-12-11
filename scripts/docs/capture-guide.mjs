@@ -201,6 +201,12 @@ try {
   await page.locator('#agent-name').fill('demo-mihomo')
   await page.locator('#agent-port').fill('18080')
   await capture('agent-shell-single-default', '普通 Shell 单独 Mihomo：两个勾选的默认状态', dialog)
+  if (!only.size || only.has('agent-shell-command')) {
+    await dialog.getByRole('button', { name: '生成安装命令', exact: true }).click()
+    const result = dialog.locator('[aria-label="一键安装命令"]')
+    await result.waitFor()
+    await capture('agent-shell-command', 'Shell 一键安装命令：自动选择下载工具并清理临时文件', result)
+  }
   await page.locator('#agent-install-core').click()
   await page.locator('#agent-skip-forwarding').click()
   await capture('agent-shell-single-choices', '普通 Shell 单独 Mihomo：安装核心并跳过管理 IPv4 转发', dialog)

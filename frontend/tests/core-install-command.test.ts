@@ -1,21 +1,22 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildInstallCommand, type InstallerDownloader } from '@/lib/coreInstallCommand'
+import { buildInstallCommand } from '@/lib/coreInstallCommand'
 
 const directories: string[] = []
 const quotedUrl = "https://config.example.test/base'$(printf_injected)`ignored`/api/agents/i/test-link"
 
-function fixture(options: { missingDownloader?: InstallerDownloader } = {}) {
+function fixture(options: { missingDownloader?: string } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'configflow-download-'))
   directories.push(directory)
   const bin = join(directory, 'bin')
   mkdirSync(bin)
   const script = (name: string, content: string) => writeFileSync(join(bin, name), `#!/bin/sh\n${content}\n`, { mode: 0o755 })
-  symlinkSync('/bin/sh', join(bin, 'sh'))
+  for (const name of ['sh', 'rm', 'mktemp']) symlinkSync('/bin/' + name, join(bin, name))
+  mkdirSync(join(directory, 'temp'))
   for (const downloader of ['curl', 'wget'] as const) {
     if (options.missingDownloader === downloader) continue
     script(downloader, `
@@ -38,10 +39,11 @@ printf '%s\\n' '#!/bin/sh' '[ -f "$CORE_TEST_DIR/download-complete" ] || exit 33
     run(command: string, extraEnv: Record<string, string> = {}) {
       // Isolated working directory and PATH: no real download or package installation.
       return spawnSync('/bin/sh', ['-c', command], {
-        cwd: directory, env: { PATH: bin, CORE_TEST_DIR: directory, ...extraEnv },
+        cwd: directory, env: { PATH: bin, TMPDIR: join(directory, 'temp'), CORE_TEST_DIR: directory, ...extraEnv },
         input: 'interactive-choice\n', encoding: 'utf8', timeout: 5000,
       })
     },
+    leftovers() { return readdirSync(join(directory, 'temp')) },
     read(name: string) { return readFileSync(join(directory, name), 'utf8') },
     write(name: string, content: string) { writeFileSync(join(directory, name), content) },
     exists(name: string) { return existsSync(join(directory, name)) },
@@ -54,48 +56,31 @@ afterEach(() => {
 
 describe.each(['curl', 'wget'] as const)('short %s installation commands', downloader => {
   it('downloads completely before running, preserving the literal URL and stdin', () => {
-    const test = fixture()
-    const command = buildInstallCommand(quotedUrl, downloader)
+    const test = fixture({ missingDownloader: downloader === 'wget' ? 'curl' : undefined })
+    const command = buildInstallCommand(quotedUrl)
     expect(command).not.toMatch(/[\r\n]/)
-    expect(command.startsWith(`${downloader} `)).toBe(true)
     const result = test.run(command)
     expect(result.status, result.stderr).toBe(0)
     expect(test.read('url')).toBe(quotedUrl)
     expect(test.read('downloader')).toBe(downloader)
     expect(test.read('input')).toBe('interactive-choice')
     expect(test.read('result')).toBe('executed')
-    expect(test.exists('configflow-install.sh')).toBe(true)
+    expect(test.exists('configflow-install.sh')).toBe(false)
+    expect(test.leftovers()).toEqual([])
   })
 
   it('never executes a failed or partial download', () => {
-    const test = fixture()
-    const result = test.run(buildInstallCommand(quotedUrl, downloader), { CORE_TEST_DOWNLOAD_STATUS: '22' })
+    const test = fixture({ missingDownloader: downloader === 'wget' ? 'curl' : undefined })
+    const result = test.run(buildInstallCommand(quotedUrl), { CORE_TEST_DOWNLOAD_STATUS: '22' })
+    expect(test.leftovers()).toEqual([])
     expect(result.status).toBe(22)
     expect(test.exists('download-complete')).toBe(false)
     expect(test.exists('result')).toBe(false)
   })
 
-  it('does not execute a previously downloaded file if the selected downloader is missing', () => {
-    const test = fixture({ missingDownloader: downloader })
-    test.write('configflow-install.sh', '#!/bin/sh\nprintf stale > "$CORE_TEST_DIR/result"\n')
-    expect(test.run(buildInstallCommand(quotedUrl, downloader)).status).toBe(127)
-    expect(test.exists('result')).toBe(false)
-    expect(test.exists('url')).toBe(false)
-  })
-
   it('preserves an installation failure exit code', () => {
-    const test = fixture()
-    expect(test.run(buildInstallCommand(quotedUrl, downloader), { CORE_TEST_INSTALL_STATUS: '19' }).status).toBe(19)
+    const test = fixture({ missingDownloader: downloader === 'wget' ? 'curl' : undefined })
+    expect(test.run(buildInstallCommand(quotedUrl), { CORE_TEST_INSTALL_STATUS: '19' }).status).toBe(19)
     expect(test.read('result')).toBe('executed')
-  })
-})
-
-describe('short installation command defaults', () => {
-  it('uses curl by default without extra installer options', () => {
-    expect(buildInstallCommand('https://config.example.test/api/agents/i/short')).toBe("curl -fsSL 'https://config.example.test/api/agents/i/short' -o configflow-install.sh && sh configflow-install.sh")
-  })
-
-  it('rejects unsupported downloaders', () => {
-    expect(() => buildInstallCommand(quotedUrl, 'curl; injected' as InstallerDownloader)).toThrow('请选择 curl 或 wget')
   })
 })

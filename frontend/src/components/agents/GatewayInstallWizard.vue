@@ -11,7 +11,7 @@ import type { SetupGoal } from '@/api/setup'
 import { gatewayEnvironmentErrors, installationHostMatches, installationMatches, onboardingSettingsKey } from '@/lib/gatewayOnboarding'
 import { copyText } from '@/lib/clipboard'
 import { forwardFilterWarning } from '@/lib/forwardFilter'
-import { buildInstallCommand, type InstallerDownloader } from '@/lib/coreInstallCommand'
+import { buildInstallCommand } from '@/lib/coreInstallCommand'
 import { confirm, confirmDanger, notify } from '@/lib/feedback'
 import { forwardingLabel, forwardingTone, fullTunReady, gatewayLeftover, routerSplitErrorMessage, tunLabel, tunTone, type StatusTone } from '@/lib/routerSplit'
 import SettingsWorkspace from '@/components/generate/SettingsWorkspace.vue'
@@ -26,7 +26,6 @@ import FieldHelp from '@/components/common/FieldHelp.vue'
 import GatewayNetworkFields from '@/components/agents/GatewayNetworkFields.vue'
 import GatewayClientInstructions from '@/components/agents/GatewayClientInstructions.vue'
 import GatewayDetectedNetwork from '@/components/agents/GatewayDetectedNetwork.vue'
-import InstallerDownloaderPicker from '@/components/agents/InstallerDownloaderPicker.vue'
 import { gatewayCopy } from '@/lib/gatewayCopy'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -77,10 +76,8 @@ const fullTun = computed(() => takeover.value === 'full_tun')
 const legacy = computed(() => takeover.value === 'legacy')
 const steps = computed(() => ['设备与网络', '分流规则', '安装核心', '发布并检查', fullTun.value ? '转发与 TUN' : '启用与验证'])
 const tunPrepareNote = ref('')
-// Same curl / wget choice as the Agent page; native Alpine ships only BusyBox wget.
-const installerDownloader = ref<InstallerDownloader>('curl')
 const installCommand = computed(() => installation.value?.expired ? '' : installation.value?.download_url
-  ? buildInstallCommand(installation.value.download_url, installerDownloader.value) : installation.value?.command || '')
+  ? buildInstallCommand(installation.value.download_url) : installation.value?.command || '')
 const locked = computed(() => !!installation.value)
 const availableStep = computed(() => !installation.value ? step.value : installation.value.phase === 'published' ? 4 : installation.value.phase === 'waiting' ? 2 : 3)
 const commandExpiry = computed(() => {
@@ -647,12 +644,8 @@ onBeforeUnmount(() => { disposed = true; generation++; stopPolling(); emit('busy
               <label for="onboarding-command" class="text-xs font-medium">安装命令</label>
               <Button variant="ghost" size="sm" class="px-2 text-xs" aria-label="复制安装命令" :disabled="!installCommand" @click="copyCommand"><Copy class="size-3.5" aria-hidden="true" />复制</Button>
             </div>
-            <div v-if="installation?.download_url && !installation.expired" class="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <InstallerDownloaderPicker v-model="installerDownloader" aria-label="安装命令下载方式" />
-              <p class="m-0 text-xs text-muted-foreground">原生 Alpine 未自带 curl，请选择 wget。</p>
-            </div>
             <Textarea id="onboarding-command" :model-value="installCommand" readonly :rows="3" class="min-h-24 max-h-48 font-mono text-xs" />
-            <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-relaxed text-muted-foreground"><p class="m-0">使用 root，或按提示输入 sudo 密码。</p><p class="m-0 break-words">{{ commandExpiry }}</p></div>
+            <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-relaxed text-muted-foreground"><p class="m-0">请在目标 Linux 的 root 终端执行。</p><p class="m-0 break-words">{{ commandExpiry }}</p></div>
           </div>
           <p class="m-0 text-xs leading-relaxed">安装命令含临时凭据，请勿公开分享。完成检查前，请勿修改客户端网关或 DNS。</p>
           <div class="divide-y divide-border border-y border-border">
