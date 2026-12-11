@@ -15,7 +15,7 @@ import (
 	"agent/svc"
 )
 
-const Version = "1.9.6-go"
+const Version = "1.9.7-go"
 
 type Config struct {
 	Path   string
