@@ -1,14 +1,30 @@
 [
   [
-    "wait_agent_registration() {\n    attempt=0\n    while [ \"$attempt\" -lt 60 ]; do\n        if grep -q '\"agent_id\"[[:space:]]*:[[:space:]]*\"[^\"][^\"]*\"' \"$1\"; then\n            cf_ui \"$2 已注册到面板。\"\n            return 0\n        fi\n        attempt=$((attempt + 1))\n        sleep 2\n    done\n    if [ \"$INIT_SYSTEM\" = systemd ]; then\n        journalctl -u \"$2\" -n 10 --no-pager >&2 || true\n    else\n        tail -n 10 \"$3\" >&2 || true\n    fi\n    echo \"$2 尚未注册。请检查设备能否访问面板地址；安装命令可能已过期或已被使用，请在面板重新生成。\" >&2\n    return 1\n}\n\n",
+    "# Save the journal timestamp and the append log position immediately before start.\nmark_agent_registration() {\n    registration_since=-\n    registration_inode=-\n    registration_lines=0\n    if [ -f \"$1\" ]; then\n        registration_inode=$(stat -c %i \"$1\")\n        registration_lines=$(awk 'END {print NR}' \"$1\")\n    fi\n    if [ \"$INIT_SYSTEM\" = systemd ]; then\n        registration_since=$(date +@%s.%6N)\n    fi\n    printf '%s %s %s\\n' \"$registration_since\" \"$registration_inode\" \"$registration_lines\"\n}\n\nregistration_output() {\n    if [ \"$INIT_SYSTEM\" = systemd ]; then\n        journalctl -u \"$1\" --since \"$registration_since\" --no-pager 2>/dev/null\n    fi\n    if [ -f \"$2\" ]; then\n        first_line=1\n        # OpenRC start_pre can rotate the single-Agent log before exec.\n        if [ \"$(stat -c %i \"$2\")\" = \"$registration_inode\" ]; then\n            first_line=$((registration_lines + 1))\n        fi\n        tail -n \"+$first_line\" \"$2\"\n    fi\n}\n\nwait_agent_registration() {\n    read -r registration_since registration_inode registration_lines < \"$4\"\n    attempt=0\n    while [ \"$attempt\" -lt 60 ]; do\n        if grep -q '\"agent_id\"[[:space:]]*:[[:space:]]*\"[^\"][^\"]*\"' \"$1\"; then\n            cf_ui \"$2 已注册到面板。\"\n            return 0\n        fi\n        if registration_output \"$2\" \"$3\" | grep -Fq 'Agent registration failed'; then break; fi\n        attempt=$((attempt + 1))\n        sleep 2\n    done\n    if [ \"$INIT_SYSTEM\" = systemd ]; then\n        journalctl -u \"$2\" -n 10 --no-pager >&2 || true\n    fi\n    if [ -f \"$3\" ]; then\n        tail -n 10 \"$3\" >&2 || true\n    fi\n    echo \"$2 尚未注册。请检查设备能否访问面板地址；安装命令可能已过期或已被使用，请在面板重新生成。\" >&2\n    return 1\n}\n\n",
     ""
   ],
   [
-    "    wait_agent_registration \"$CONFIG_FILE\" configflow-agent /var/log/configflow-agent.log\n",
+    "    wait_agent_registration \"$CONFIG_FILE\" configflow-agent \"\" \"$AGENT_ROLLBACK_DIR/registration\"\n",
     "    sleep 2\n"
   ],
   [
-    "for service in mihomo oxidns; do\n    select_service \"$service\"\n    wait_agent_registration \"$CONFIG_FILE\" \"$AGENT_UNIT\" \"$AGENT_LOG\"",
+    "    wait_agent_registration \"$CONFIG_FILE\" configflow-agent /var/log/configflow-agent.log \"$AGENT_ROLLBACK_DIR/registration\"\n",
+    "    sleep 2\n"
+  ],
+  [
+    "for service in mihomo oxidns; do\n    select_service \"$service\"\n    wait_agent_registration \"$CONFIG_FILE\" \"$AGENT_UNIT\" \"$AGENT_LOG\" \"$STAGE_DIR/$SERVICE.registration\"",
     "sleep 2\nfor service in mihomo oxidns; do\n    select_service \"$service\""
+  ],
+  [
+    "    mark_agent_registration \"\" > \"$AGENT_ROLLBACK_DIR/registration\"\n",
+    ""
+  ],
+  [
+    "    mark_agent_registration /var/log/configflow-agent.log > \"$AGENT_ROLLBACK_DIR/registration\"\n",
+    ""
+  ],
+  [
+    "        mark_agent_registration \"$AGENT_LOG\" > \"$STAGE_DIR/$SERVICE.registration\"\n",
+    ""
   ]
 ]

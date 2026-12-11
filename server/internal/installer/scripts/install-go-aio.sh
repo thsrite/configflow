@@ -399,18 +399,20 @@ for service in mihomo oxidns; do
     select_service "$service"
     if [ "$INIT_SYSTEM" = systemd ]; then
         systemctl enable "$AGENT_UNIT"
+        mark_agent_registration "$AGENT_LOG" > "$STAGE_DIR/$SERVICE.registration"
         systemctl start "$AGENT_UNIT"
     else
         rc-update add "$AGENT_UNIT" default
         # supervise-daemon keeps inherited descriptors: close the report fds,
         # or a piped or non-interactive SSH run would never return.
+        mark_agent_registration "$AGENT_LOG" > "$STAGE_DIR/$SERVICE.registration"
         rc-service "$AGENT_UNIT" start 3>&- 4>&-
     fi
 done
 # An Agent that exits right after starting must not count as started.
 for service in mihomo oxidns; do
     select_service "$service"
-    wait_agent_registration "$CONFIG_FILE" "$AGENT_UNIT" "$AGENT_LOG"
+    wait_agent_registration "$CONFIG_FILE" "$AGENT_UNIT" "$AGENT_LOG" "$STAGE_DIR/$SERVICE.registration"
     if [ "$INIT_SYSTEM" = systemd ]; then
         systemctl is-active --quiet "$AGENT_UNIT" || fail "$SERVICE Agent 启动后未保持运行，请查看 journalctl -u $AGENT_UNIT 或 $AGENT_LOG。"
     else

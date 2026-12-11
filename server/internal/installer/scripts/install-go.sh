@@ -491,9 +491,10 @@ if [ "$INIT_SYSTEM" = "systemd" ]; then
     cp "$AGENT_ROLLBACK_DIR/unit" "$unit_path"
     systemctl daemon-reload
     systemctl enable configflow-agent
+    mark_agent_registration "" > "$AGENT_ROLLBACK_DIR/registration"
     if [ "$keep_running" = false ]; then systemctl start configflow-agent; fi
     # An Agent that exits right after starting must not count as started.
-    wait_agent_registration "$CONFIG_FILE" configflow-agent /var/log/configflow-agent.log
+    wait_agent_registration "$CONFIG_FILE" configflow-agent "" "$AGENT_ROLLBACK_DIR/registration"
     if ! systemctl is-active --quiet configflow-agent; then
         echo "Agent 启动后未保持运行，请查看 journalctl -u configflow-agent -n 50。" >&2
         exit 1
@@ -505,8 +506,9 @@ else
     rc-update -u
     # supervise-daemon keeps inherited descriptors: close the report fds, or a
     # piped or non-interactive SSH run would never return.
+    mark_agent_registration /var/log/configflow-agent.log > "$AGENT_ROLLBACK_DIR/registration"
     if [ "$keep_running" = false ]; then rc-service configflow-agent start 3>&- 4>&-; fi
-    wait_agent_registration "$CONFIG_FILE" configflow-agent /var/log/configflow-agent.log
+    wait_agent_registration "$CONFIG_FILE" configflow-agent /var/log/configflow-agent.log "$AGENT_ROLLBACK_DIR/registration"
     # supervise-daemon stays "started" while it waits to respawn an Agent that
     # exited, so also require the child of the supervisor named in its pidfile.
     agent_supervisor=$(cat /run/configflow-agent.pid 2>/dev/null || true)
