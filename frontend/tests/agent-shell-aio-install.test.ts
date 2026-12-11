@@ -4,7 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import Agents from '@/views/Agents.vue'
 import AgentDNSHA from '@/components/agents/AgentDNSHA.vue'
 import OxiDNSHAPairing from '@/components/agents/OxiDNSHAPairing.vue'
-import api, { agentApi, profileApi } from '@/api'
+import api, { agentApi, profileApi, serverDomainApi } from '@/api'
 import { notify } from '@/lib/feedback'
 import { setActiveProfileId } from '@/profileContext'
 import { AGENT_CORE_INSTALL_INTERFACE, DNS_HA_PREPARE_INTERFACE, buildInstallCommand } from '@/lib/coreInstallCommand'
@@ -12,6 +12,7 @@ import { AGENT_CORE_INSTALL_INTERFACE, DNS_HA_PREPARE_INTERFACE, buildInstallCom
 vi.mock('@/api', () => ({
   default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
   agentApi: { getAll: vi.fn(), getDeployment: vi.fn(), getUpgrade: vi.fn(), generateInstallCommand: vi.fn(), generateCoreInstallCommand: vi.fn() },
+  serverDomainApi: { get: vi.fn() },
   profileApi: { list: vi.fn() }
 }))
 vi.mock('@/lib/feedback', () => ({
@@ -43,7 +44,8 @@ afterAll(() => {
 
 beforeEach(async () => {
   vi.clearAllMocks()
-  localStorage.setItem('serverDomain', 'https://config.example.test')
+  vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: 'https://config.example.test' } } as any)
+  localStorage.setItem('serverDomain', 'https://stale.example.com')
   setActiveProfileId('default')
   vi.mocked(agentApi.getAll).mockResolvedValue({ data: [] } as any)
   vi.mocked(profileApi.list).mockResolvedValue({ data: [{ id: 'default', name: 'Default' }] } as any)
@@ -650,8 +652,14 @@ describe('curl and wget installation commands', () => {
     expect(output().value).toBe(curlCommand)
   })
 
+  it('uses the browser origin when the system address is empty', async () => {
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: '' } } as any)
+    await click('生成安装命令')
+    expect(agentApi.generateInstallCommand).toHaveBeenCalledWith(expect.objectContaining({ server_url: window.location.origin }))
+  })
+
   it.each(['javascript:alert(1)', 'https://config.example.test/?token=abc', 'https://user:pass@config.example.test'])('rejects an invalid Agent-only installation URL: %s', async url => {
-    localStorage.setItem('serverDomain', url)
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: url } } as any)
     await click('生成安装命令')
     expect(agentApi.generateInstallCommand).not.toHaveBeenCalled()
     expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('HTTP / HTTPS'))
@@ -661,7 +669,7 @@ describe('curl and wget installation commands', () => {
 
 describe('short installation links', () => {
   it.each(['agent', 'core'])('keeps the configured reverse-proxy prefix for %s downloads', async kind => {
-    localStorage.setItem('serverDomain', 'https://config.example.test/panel/configflow/')
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: 'https://config.example.test/panel/configflow/' } } as any)
     if (kind === 'core') { await radio('aio'); await expand('仅安装核心') }
     await click(kind === 'core' ? '生成两个核心的安装命令' : '生成安装命令')
     const command = kind === 'core' ? (document.getElementById('core-install-command') as HTMLTextAreaElement).value
@@ -837,7 +845,7 @@ describe('independent Mihomo + OxiDNS core installation', () => {
   })
 
   it.each(['javascript:alert(1)', 'https://config.example.test/?token=abc', 'https://user:pass@config.example.test'])('rejects an invalid installation service URL: %s', async baseUrl => {
-    localStorage.setItem('serverDomain', baseUrl)
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: baseUrl } } as any)
     await radio('aio')
     await expand('仅安装核心')
     await click('生成两个核心的安装命令')
@@ -866,7 +874,7 @@ describe('independent Mihomo + OxiDNS core installation', () => {
   })
 
   it('quotes special URL characters in the generated one-line command', async () => {
-    localStorage.setItem('serverDomain', "https://config.example.test/base'$(printf_injected)/")
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: "https://config.example.test/base'$(printf_injected)/" } } as any)
     await radio('aio')
     await expand('仅安装核心')
     await click('生成两个核心的安装命令')

@@ -13,6 +13,7 @@ import { ruleLocationDetails } from './fixtures/agent-failure'
 vi.mock('@/api', () => ({
   default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
   agentApi: { getAll: vi.fn(), getOne: vi.fn(), getDeployment: vi.fn(), getUpgrade: vi.fn(), bindProfile: vi.fn(), pushConfig: vi.fn() },
+  serverDomainApi: { get: vi.fn(async () => ({ data: { server_domain: 'https://example.com' } })) },
   profileApi: { list: vi.fn() }
 }))
 

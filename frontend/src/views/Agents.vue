@@ -432,7 +432,8 @@
             </nav>
             <ShellHAPreparation v-if="shellHAStep === 'install'" :existing-agent="!!shellHAAgentId" />
           </section>
-          <DockerHAInstallGuide v-if="showDockerHAGuide" :profile-id="haGuideProfile.id" :profile-name="haGuideProfile.name" :server-url="guideServerUrl" @changed="loadAgents" />
+          <DockerHAInstallGuide v-if="showDockerHAGuide && guideServerUrl" :profile-id="haGuideProfile.id" :profile-name="haGuideProfile.name" :server-url="guideServerUrl" @changed="loadAgents" />
+          <p v-else-if="showDockerHAGuide" role="status">{{ guideServerError || '正在读取服务地址…' }}</p>
           <OxiDNSHAPairing v-if="showShellHAGuide && shellHAPairingVisited" v-show="shellHAStep === 'pair'" :active="shellHAStep === 'pair'" :profile-id="haGuideProfile.id" :profile-name="haGuideProfile.name" :initial-agent-id="shellHAAgentId" @changed="loadAgents" />
           <template v-if="showInstallForm">
           <div class="grid grid-cols-2 gap-4 border-t border-border/60 pt-4">
@@ -953,6 +954,7 @@ import { copyText } from '@/lib/clipboard'
 import { listItemStyle } from '@/lib/motion'
 import { agentApi, type AgentInstallScriptParams, type AgentLogSource } from '@/api'
 import api from '@/api'
+import { installServerUrl } from '@/lib/installServerUrl'
 import type { Agent } from '@/types'
 import { useProfileStore } from '@/stores/profile'
 import { createDeploymentId, deploymentNeedsNotice, useAgentDeployments, type AgentDeployment } from '@/composables/useAgentDeployments'
@@ -1129,7 +1131,8 @@ const shellHASteps = [{ value: 'install', label: '1. 安装与准备' }, { value
 const shellHAAgentId = ref('')
 const shellHAPairingVisited = ref(false)
 const haGuideProfile = ref({ id: '', name: '' })
-const guideServerUrl = localStorage.getItem('serverDomain') || window.location.origin
+const guideServerUrl = ref('')
+const guideServerError = ref('')
 const openOxiDNSHAGuide = (agent: Agent) => {
   installationMode.value = 'ordinary'
   if (agent.deployment_method === 'docker') {
@@ -1263,6 +1266,19 @@ const isShellOxiDNS = computed(() => scriptForm.value.installType === 'shell' &&
 const isOxiDNSInstallation = computed(() => isDockerOxiDNS.value || isShellOxiDNS.value)
 const showDockerHAGuide = computed(() => installationMode.value === 'ordinary' && isDockerOxiDNS.value && oxidnsInstallMode.value === 'ha')
 const showShellHAGuide = computed(() => installationMode.value === 'ordinary' && isShellOxiDNS.value && oxidnsInstallMode.value === 'ha')
+watch(showDockerHAGuide, async (shown, _, onCleanup) => {
+  guideServerUrl.value = ''
+  guideServerError.value = ''
+  if (!shown) return
+  let active = true
+  onCleanup(() => { active = false })
+  try {
+    const url = await installServerUrl()
+    if (active) guideServerUrl.value = url
+  } catch (error) {
+    if (active) guideServerError.value = installCommandError(error, '读取服务地址失败')
+  }
+})
 const showInstallForm = computed(() => installationMode.value === 'ordinary' && !showDockerHAGuide.value && !(showShellHAGuide.value && shellHAStep.value === 'pair'))
 watch([showShellHAGuide, shellHAStep], ([shown, step]) => {
   if (!shown) shellHAPairingVisited.value = false
@@ -1341,9 +1357,11 @@ const generateCoreInstallCommand = async () => {
   const request = ++coreInstallRequest
   coreInstallLoading.value = true
   try {
+    const domain = await installServerUrl()
+    if (request !== coreInstallRequest) return
     let baseUrl: URL
     try {
-      baseUrl = new URL((localStorage.getItem('serverDomain') || window.location.origin).trim())
+      baseUrl = new URL(domain)
     } catch {
       throw new Error('服务地址无效，请先设置完整的 HTTP / HTTPS 地址')
     }
@@ -2336,13 +2354,13 @@ const generateScript = async () => {
   const loadingToast = notify.loading(scriptForm.value.installType === 'docker' ? '正在生成 Docker 部署命令...' : '正在生成安装命令...')
 
   try {
+    const domain = await installServerUrl()
+    if (request !== scriptRequest || !scriptDialogVisible.value) return
     if (scriptForm.value.installType === 'docker') {
-      // 生成 Docker Compose 和 Docker Run
-      const serverUrl = localStorage.getItem('serverDomain') || window.location.origin
 
       const dockerParams = {
         format: 'both',
-        server_url: serverUrl,
+        server_url: domain,
         agent_name: scriptForm.value.containerName || scriptForm.value.name,
         agent_ip: scriptForm.value.agent_ip || '',
         network_mode: dockerDNSHA.value ? scriptForm.value.haNetworkMode : scriptForm.value.networkMode,
@@ -2374,7 +2392,7 @@ const generateScript = async () => {
       dockerRunCommand.value = response.data.run
       notify.success('Docker 部署命令已生成，请复制到目标机器执行')
     } else {
-      let serverUrl = localStorage.getItem('serverDomain') || window.location.origin
+      let serverUrl = domain
       let parsed: URL
       try { parsed = new URL(serverUrl.trim()) } catch { throw new Error('服务地址无效，请先设置完整的 HTTP / HTTPS 地址') }
       if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash || parsed.username || parsed.password) {

@@ -4,7 +4,8 @@ import { Loader2, RefreshCw } from '@lucide/vue'
 import { buildInstallCommand, DNS_HA_PREPARE_INTERFACE } from '@/lib/coreInstallCommand'
 import { readInstallCommand } from '@/lib/readInstallCommand'
 import DockerHAGuideCommand from './DockerHAGuideCommand.vue'
-import { agentApi, serverDomainApi } from '@/api'
+import { agentApi } from '@/api'
+import { installServerUrl } from '@/lib/installServerUrl'
 import { confirm, confirmDanger, notify } from '@/lib/feedback'
 import { oxidnsHaCopy } from '@/lib/oxidnsHaCopy'
 import { Button } from '@/components/ui/button'
@@ -215,8 +216,7 @@ async function generatePreparation() {
   generating.value = true
   error.value = ''
   try {
-    const { data } = await serverDomainApi.get()
-    const base = new URL(data.server_domain || localStorage.getItem('serverDomain') || window.location.origin)
+    const base = new URL(await installServerUrl())
     const response = await agentApi.generateInstallCommand({ type: 'oxidns', name: props.agent.name, port: Number(props.agent.port),
       agent_ip: props.agent.host, server_url: base.toString().replace(/\/$/, ''), prepare_dns_ha: true, prepare_existing: true })
     const result = readInstallCommand(response.data, base)
