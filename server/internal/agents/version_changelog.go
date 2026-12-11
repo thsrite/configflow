@@ -8,7 +8,7 @@ const LatestAgentVersion = "1.9.7-go"
 
 // versionChangelog is VERSION_CHANGELOG in its declaration order (newest first).
 var versionChangelog = []ChangelogEntry{
-	{Version: "1.9.7-go", Date: "2026-12-11", Features: []string{"心跳和 Docker DNS 高可用巡检减少重复状态查询，注册失败时提示核对面板地址与安装凭据。", "发布健康检查复用配置解析结果，OxiDNS 即时激活减少重复校验，Mihomo Unix 控制器的 providers 探测支持 8 MiB 响应。", "升级时流式复制二进制，启动文件未变时省去迁移重载。卸载前撤销受管回程规则，失败时保留归属记录；成功后清理升级和发布备份，保留核心、共享 nft 表及转发设置。"}},
+	{Version: "1.9.7-go", Date: "2026-12-11", Features: []string{"心跳和 Docker DNS 高可用巡检减少重复状态查询，注册失败时提示核对面板地址与安装凭据。", "发布健康检查复用配置解析结果，OxiDNS 即时激活减少重复校验，Mihomo Unix 控制器的 providers 探测支持 8 MiB 响应。", "升级时流式复制二进制，启动文件未变时省去迁移重载。卸载前撤销受管回程规则，失败时保留归属记录；成功后清理升级和发布备份，保留核心、共享 nft 表及转发设置。卸载后重装可以重新接管回程路由和 IPv6 准备。"}},
 	{Version: "1.9.6-go", Date: "2026-12-10", Features: []string{"减少 Mihomo 域名发现和流量记录在长连接较多时的处理开销，配置未变化时复用看门狗探测目标和面板连接设置。Mihomo 概览的流量数字与连接拓扑共用采样，约每 3 秒刷新。"}},
 	{Version: "1.9.5-go", Date: "2026-11-28", Features: []string{"IPv6 验收不再由 Agent 自选一个节点测速：之前会误选 PASS-RULE 等内置出站并报「通过节点访问检测网站失败」；节点是否用 IPv6 改为只看检测客户端实际经过的节点", "客户端分流验收能识别订阅（proxy-providers）里的节点，并按 Mihomo 记录的实际节点远端判断这次连接用的是 IPv6 还是 IPv4；支持 AnyTLS、Shadowsocks、VMess、VLESS、Trojan、TUIC 等节点，开启 smux、使用 dialer-proxy 或远端为域名时显示无法确认"}},
 	{Version: "1.9.4-go", Date: "2026-11-26", Features: []string{"修复 Shell 安装选择自定义生命周期（service_manager=command）后 Agent 因旧版服务迁移而启动即退出；重复安装和脚本升级同样可用", "核心服务配置检查按服务类型和管理方式显示结果，仅在 OxiDNS/systemd 实际校验工作目录时报告校验完成"}},
