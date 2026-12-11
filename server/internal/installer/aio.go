@@ -287,7 +287,7 @@ fi`
 	replacements["core_cleanup_message"] = ""
 	replacements["core_install_phase"] = ""
 	if o.InstallCore {
-		core, err := GenerateCoreInstallScript(o.ManageIPv4Forwarding)
+		core, err := PanelCoreInstallScript(o.ManageIPv4Forwarding, o.ServerURL)
 		if err != nil {
 			return "", err
 		}

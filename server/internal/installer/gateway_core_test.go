@@ -675,10 +675,10 @@ func statFile(t *testing.T, path string) fileState {
 	return fileState{readFile(t, path), info.ModTime().UnixNano(), info.Mode()}
 }
 
-func githubDownloads(log string) []string {
+func panelCoreDownloads(log string) []string {
 	var out []string
 	for _, line := range lines(log) {
-		if strings.HasPrefix(line, "download https://github.com/") {
+		if strings.HasPrefix(line, "download ") && strings.Contains(line, "/api/agents/core-download/") {
 			out = append(out, line)
 		}
 	}
@@ -716,7 +716,7 @@ func TestOneExternalCoreIsPreservedWhileOnlyMissingPeerIsInstalled(t *testing.T)
 			t.Fatal(r.stdout + r.stderr)
 		}
 		log := h.eventsText(t)
-		downloads := githubDownloads(log)
+		downloads := panelCoreDownloads(log)
 		want := "oxidns-"
 		if missing == "mihomo" {
 			want = "mihomo-linux-"
@@ -761,7 +761,7 @@ func TestOwnedMissingBinaryDownloadsOnlyThatCoreAndChecksPreservedConfig(t *test
 			t.Fatal(r.stdout + r.stderr)
 		}
 		log := h.eventsText(t)
-		downloads := githubDownloads(log)
+		downloads := panelCoreDownloads(log)
 		want := "oxidns-"
 		if kind == "mihomo" {
 			want = "mihomo-linux-"

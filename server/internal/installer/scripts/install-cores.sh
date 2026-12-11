@@ -374,12 +374,15 @@ esac
 STAGE=$(mktemp -d /usr/local/.configflow-cores.XXXXXX)
 chmod 700 "$STAGE"
 for service in ${NEW_CORES}; do mkdir "$STAGE/$service"; done
-download() {
+download_release() {
     if [ "$DOWNLOAD" = curl ]; then
-        curl --fail --silent --show-error --location --connect-timeout 15 --max-time 300 --retry 2 --output "$2" "$1" || fail "下载失败：$1。请检查到 GitHub 的网络和系统时间；若证书验证失败，请安装或修复 ca-certificates / 自定义 CA 信任后重试，不要关闭证书校验。"
+        curl --fail --silent --show-error --location --connect-timeout 15 --max-time 300 --retry 2 --output "$2" "$1"
     else
-        wget -T 60 -O "$2" "$1" || fail "下载失败：$1。请检查到 GitHub 的网络和系统时间；若证书验证失败，请安装或修复 ca-certificates / 自定义 CA 信任后重试，不要关闭证书校验。"
+        wget -T 60 -O "$2" "$1"
     fi
+}
+download() {
+{panel_core_download}    download_release "$1" "$2" || fail "下载失败：$1。请检查到 GitHub 的网络和系统时间；若证书验证失败，请安装或修复 ca-certificates / 自定义 CA 信任后重试，不要关闭证书校验。"
 }
 printf '%s\n' "本次下载并安装：${NEW_CORES}。使用官方 Mihomo $MIHOMO_VERSION / OxiDNS $OXIDNS_VERSION full 发布文件，并校验固定 SHA256。"
 : > "$STAGE/download.sha256"

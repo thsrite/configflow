@@ -31,7 +31,7 @@ func TestO9EveryNonPublicRouteRequiresLogin(t *testing.T) {
 	app := srv.HTTP
 	param := regexp.MustCompile(`<(?:[a-z]+:)?[A-Za-z_]+>`)
 	selfAuthenticating := map[string]bool{
-		"agents.download_agent_binary": true, "agents.download_install_command": true,
+		"agents.download_core": true, "agents.download_agent_binary": true, "agents.download_install_command": true,
 		"agents.gateway_installation_script": true, "agents.gateway_installation_enroll": true,
 		"agents.docker_oxidns_ha_enroll": true, "agents.agent_heartbeat": true, "agents.agent_traffic_report": true,
 		"agents.agent_traffic_history_report": true, "agents.get_agent_config": true, "agents.get_agent_upgrade": true,

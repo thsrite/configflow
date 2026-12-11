@@ -256,7 +256,7 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 			coreName = "Mihomo"
 		}
 		replacements["installation_action"] = "安装 " + coreName + " 核心及 Agent"
-		core, err := GenerateCoreInstallScript(manageForwarding)
+		core, err := PanelCoreInstallScript(manageForwarding, o.ServerURL)
 		if err != nil {
 			return "", err
 		}

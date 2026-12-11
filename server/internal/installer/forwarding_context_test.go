@@ -101,7 +101,7 @@ func TestCorePhaseOfAForwardingInstallerDefersToTheAgentStep(t *testing.T) {
 		"single": ok(standaloneGenerated("mihomo", func(o *AgentInstallOptions) { o.ManageIPv4Forwarding = ForwardingAuto; o.InstallCore = true })),
 		"aio":    ok(aioGenerated(t, func(o *AIOInstallOptions) { o.InstallCore = true })),
 	} {
-		contains(t, source, pyRstrip(ok(GenerateCoreInstallScript(true))))
+		contains(t, source, pyRstrip(ok(PanelCoreInstallScript(true, "https://config.test"))))
 		notContains(t, source, "旁路网关修复：")
 		notContains(t, source, "99-configflow-forward.conf")
 		notContains(t, source, "cf_note forwarding 'IPv4 转发：当前已开启")

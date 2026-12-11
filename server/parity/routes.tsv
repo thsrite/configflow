@@ -81,6 +81,7 @@ GET	/api/agents/<agent_id>/upgrade	routes.agents.get_agent_upgrade	api/agents	do
 POST	/api/agents/<agent_id>/upgrade/report	routes.agents.report_agent_upgrade	api/agents	done
 GET	/api/agents/<agent_id>/upstream-routers	routes.upstream_router_pending.upstream_router_pending	internal/api/routers	done
 POST	/api/agents/core-install-command	routes.agents.create_core_install_command	internal/api/agents	done
+GET	/api/agents/core-download/<filename>	-	internal/api/agents	done
 GET	/api/agents/core-install-script	routes.agents.get_core_install_script	internal/api/agents	done
 GET	/api/agents/docker-agent-compose	routes.agents.get_docker_agent_compose	internal/api/agents	done
 GET	/api/agents/docker-agent-run	routes.agents.get_docker_agent_run	internal/api/agents	done

@@ -20,7 +20,7 @@ outline: 2
 2. 确认目标设备能访问该地址，面板也能访问目标设备的 Agent IP 和端口。不同网段、Docker bridge、NAS 防火墙尤其要检查。
 3. 为需要被其他设备访问的核心保留固定局域网 IP。
 4. 已有核心时，先记下它使用的程序、配置路径、服务名称，并备份原配置。不要仅凭某个目录“看起来像默认目录”就接管。
-5. Shell 路线准备 root、systemd 或 OpenRC，以及 curl／wget 中至少一种下载工具，生成命令时选择目标设备已有的那一种；原生 Alpine 只自带 wget。安装器会用系统包管理器（apk、apt-get、dnf、yum、pacman、zypper）补装缺少的工具，例如 Linux 网关需要的 nftables、iproute2，OxiDNS 需要的时区数据；已有的跳过，补装后再检查一遍。目标设备仍需能访问软件源和下载地址；补装失败时终端会给出可直接复制的手动安装命令。
+5. Shell 路线准备 root、systemd 或 OpenRC，以及 curl／wget 中至少一种下载工具，生成命令时选择目标设备已有的那一种；原生 Alpine 只自带 wget。安装器会用系统包管理器（apk、apt-get、dnf、yum、pacman、zypper）补装缺少的工具，例如 Linux 网关需要的 nftables、iproute2，OxiDNS 需要的时区数据；已有的跳过，补装后再检查一遍。核心发布文件优先从面板缓存下载，面板无法提供时设备直连 GitHub，两条路径都校验 SHA256。目标设备仍需能访问软件源和下载地址；补装失败时终端会给出可直接复制的手动安装命令。
 6. Linux 网关或主路由分流装在 Proxmox LXC 里时，非特权容器即可：开启 nesting，并在宿主机执行 `pct set <ID> --dev0 /dev/net/tun` 映射 TUN，重启容器后再执行安装命令。
 7. Docker 路线准备 Docker、可写的数据目录，以及没有冲突的 DNS、Agent、代理端口。
 

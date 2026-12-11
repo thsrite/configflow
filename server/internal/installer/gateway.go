@@ -200,6 +200,7 @@ func RenderGatewayInstall(o GatewayInstallOptions) (string, error) {
 		return "", err
 	}
 	values := map[string]string{
+		"core_base_shell":            shlexQuote(strings.TrimRight(serverURL, "/") + "/api/agents/core-download"),
 		"aio_script":                 aio,
 		"agent_install_dependencies": strings.TrimRight(AgentInstallDependencies, "\n"),
 		"binary_download_url_shell":  shlexQuote(binaryDownloadURL),

@@ -50,7 +50,7 @@ func baseEnv() env { return env(os.Environ()) }
 func withFakeCore(t *testing.T, script, fake string) string {
 	t.Helper()
 	for _, forwarding := range []bool{false, true} {
-		core := pyRstrip(ok(GenerateCoreInstallScript(forwarding)))
+		core := pyRstrip(ok(PanelCoreInstallScript(forwarding, "https://config.test")))
 		if strings.Count(script, core) == 1 {
 			return strings.Replace(script, core, pyRstrip(fake), 1)
 		}

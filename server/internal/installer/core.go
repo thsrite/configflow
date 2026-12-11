@@ -14,7 +14,17 @@ import (
 // installerForwarding is for the core phase of an installer that enables and
 // persists IPv4 forwarding itself.
 func GenerateCoreInstallScript(installerForwarding bool) (string, error) {
-	values := map[string]string{}
+	return PanelCoreInstallScript(installerForwarding, "")
+}
+
+// PanelCoreInstallScript renders the core installer with the panel release endpoint.
+func PanelCoreInstallScript(installerForwarding bool, panel string) (string, error) {
+	values := map[string]string{"panel_core_download": ""}
+	if panel != "" {
+		values["panel_core_download"] = `    if download_release ` + shlexQuote(strings.TrimRight(panel, "/")+"/api/agents/core-download/") + `"${1##*/}" "$2"; then return 0; fi
+`
+	}
+
 	for _, release := range CoreReleases {
 		values[release.Service+"_version"] = release.Version
 		base, _, _ := strings.Cut(release.Assets["linux-arm64"].URL, "/releases/download/")
