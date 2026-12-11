@@ -391,13 +391,21 @@ func validateStagedDeployment(cfg *Config, s *DeploymentState) (result error) {
 	}
 	// Existing independently installed Geo resources remain external to the bundle.
 	// Copy them for native validation so -t never reads a mutable live config tree.
+	validationCopies := map[string]bool{}
 	for _, asset := range mihomoGeoAssetNames(filepath.Dir(cfg.ConfigPath)) {
 		if _, e := os.Stat(filepath.Join(root, asset)); e == nil {
 			continue
 		}
 		src := filepath.Join(filepath.Dir(cfg.ConfigPath), asset)
 		if info, e := os.Lstat(src); e == nil && info.Mode().IsRegular() {
-			if e = durableCopy(src, filepath.Join(root, asset), 0600); e != nil {
+			dst := filepath.Join(root, asset)
+			if managedResources[asset] || listed[asset] {
+				e = durableCopy(src, dst, 0600)
+			} else {
+				e = copyValidationGeo(src, dst)
+				validationCopies[asset] = true
+			}
+			if e != nil {
 				return e
 			}
 		}
@@ -444,6 +452,14 @@ func validateStagedDeployment(cfg *Config, s *DeploymentState) (result error) {
 			continue
 		}
 		if info, e := os.Lstat(filepath.Join(root, asset)); e == nil && info.Mode().IsRegular() {
+			// If the external file disappeared during validation, its stage
+			// copy is now a transaction resource and needs normal durability.
+			if validationCopies[asset] {
+				path := filepath.Join(root, asset)
+				if e := durableCopy(path, path, 0600); e != nil {
+					return e
+				}
+			}
 			h, n, e := hashFile(filepath.Join(root, asset))
 			if e != nil {
 				return e
@@ -453,6 +469,29 @@ func validateStagedDeployment(cfg *Config, s *DeploymentState) (result error) {
 	}
 	return verifyManifestFiles(root, s.Manifest)
 }
+func copyValidationGeo(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(filepath.Dir(dst), ".configflow-copy-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(out.Name())
+	if err = out.Chmod(0600); err == nil {
+		_, err = io.Copy(out, in)
+	}
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(out.Name(), dst)
+}
+
 func resolveStagedReference(cfg *Config, stage, raw string) (string, error) {
 	rel := filepath.Clean(raw)
 	if filepath.IsAbs(raw) {
