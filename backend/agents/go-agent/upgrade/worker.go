@@ -565,11 +565,14 @@ func Run(path string) (result error) {
 		job.Mutating = false
 		return err
 	}
-	if err = ApplyChanges(changes); err != nil {
+	reloadNeeded, err := applyChanges(changes, c.Path)
+	if err != nil {
 		return err
 	}
-	if err = reload(job.Manager); err != nil {
-		return err
+	if reloadNeeded {
+		if err = reload(job.Manager); err != nil {
+			return err
+		}
 	}
 	if err = job.save(path, "replacing"); err != nil {
 		return err

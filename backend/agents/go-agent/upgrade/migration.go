@@ -214,25 +214,40 @@ func MigrationPlan(c *Config, binary, systemRoot string) ([]FileChange, error) {
 }
 
 func ApplyChanges(changes []FileChange) error {
+	_, err := applyChanges(changes, "")
+	return err
+}
+
+// The Agent JSON is part of the migration but does not require an init reload.
+func applyChanges(changes []FileChange, configPath string) (bool, error) {
+	reloadNeeded := false
 	for _, change := range changes {
 		before, err := captureChange(change)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if change.Delete {
-			if err := removeFile(change.Path); err != nil {
-				return err
+			if !before.Existed {
+				continue
 			}
+			if err := removeFile(change.Path); err != nil {
+				return false, err
+			}
+			reloadNeeded = reloadNeeded || change.Path != configPath
 			continue
 		}
+		if before.Existed && before.Mode == change.Mode && bytes.Equal(before.Data, change.Data) {
+			continue
+		}
+		reloadNeeded = reloadNeeded || change.Path != configPath
 		if err = AtomicWrite(change.Path, change.Data, change.Mode); err != nil {
-			return err
+			return false, err
 		}
 		if before.Existed && os.Geteuid() == 0 {
 			if err = os.Chown(change.Path, before.UID, before.GID); err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
-	return nil
+	return reloadNeeded, nil
 }
