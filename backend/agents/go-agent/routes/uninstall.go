@@ -111,8 +111,11 @@ func UninstallHandler(cfg *Config) http.HandlerFunc {
 			if initSystem == svc.ContainerManager {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
-				if err := containerServices.Stop(ctx, "agent-"+cfg.ServiceName); err != nil {
-					logger.Warnf("Warning: failed to stop Agent: %v", err)
+				for _, program := range []string{cfg.ServiceName, "agent-" + cfg.ServiceName} {
+					logger.Infof("Stopping container program %s", program)
+					if err := containerServices.Stop(ctx, program); err != nil {
+						logger.Warnf("Warning: failed to stop %s: %v", program, err)
+					}
 				}
 			}
 		}()
