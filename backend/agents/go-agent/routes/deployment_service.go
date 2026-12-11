@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"agent/internal/filecache"
 	"agent/svc"
 
 	"gopkg.in/yaml.v3"
@@ -535,7 +536,22 @@ func loopbackAddress(raw string) string {
 	}
 	return net.JoinHostPort(host, port)
 }
+
+type healthConfigCache = filecache.Cache[map[string]any]
+
+func parseHealthConfig(data []byte) (map[string]any, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, diagnosticFailure("cannot parse active configuration", err, nil)
+	}
+	return doc, nil
+}
+
 func deploymentProbe(cfg *Config) error {
+	return deploymentProbeWithCache(cfg, &healthConfigCache{})
+}
+
+func deploymentProbeWithCache(cfg *Config, cache *healthConfigCache) error {
 	running, e := serviceRunning(cfg)
 	if e != nil {
 		return e
@@ -543,13 +559,9 @@ func deploymentProbe(cfg *Config) error {
 	if !running {
 		return fmt.Errorf("service is not running")
 	}
-	data, e := os.ReadFile(cfg.ConfigPath)
+	doc, e := cache.Load(cfg.ConfigPath, "", io.ReadAll, parseHealthConfig)
 	if e != nil {
 		return e
-	}
-	var doc map[string]any
-	if e = yaml.Unmarshal(data, &doc); e != nil {
-		return diagnosticFailure("cannot parse active configuration", e, nil)
 	}
 	url := cfg.HealthURL
 	secret := ""
@@ -720,8 +732,9 @@ func checkDeploymentHealth(cfg *Config) error {
 	deadline := time.Now().Add(time.Duration(timeout) * time.Second)
 	consecutive := 0
 	var last error
+	var cache healthConfigCache
 	for {
-		last = deploymentProbe(cfg)
+		last = deploymentProbeWithCache(cfg, &cache)
 		if last == nil {
 			consecutive++
 			if consecutive >= 3 {
