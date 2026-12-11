@@ -148,6 +148,12 @@ func prepareMihomoReload(cfg *Config, s *DeploymentState, running bool) *mihomoR
 }
 
 func (r *mihomoReloader) request(method, path string, body []byte, timeout time.Duration) (int, []byte, error) {
+	return r.requestWithLimit(method, path, body, timeout, 1<<20)
+}
+
+const mihomoProviderResponseLimit = 8 << 20
+
+func (r *mihomoReloader) requestWithLimit(method, path string, body []byte, timeout time.Duration, limit int64) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, r.endpoint+path, bytes.NewReader(body))
@@ -168,8 +174,8 @@ func (r *mihomoReloader) request(method, path string, body []byte, timeout time.
 	}
 	defer response.Body.Close()
 	defer r.client.CloseIdleConnections()
-	data, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
-	if err != nil || len(data) > 1<<20 {
+	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if err != nil || int64(len(data)) > limit {
 		return 0, nil, fmt.Errorf("Mihomo controller response unreadable or too large")
 	}
 	return response.StatusCode, data, nil
@@ -213,7 +219,7 @@ func mihomoUnixControllerProbe(doc map[string]any) error {
 		if len(expected) == 0 {
 			continue
 		}
-		code, data, err := r.request(http.MethodGet, endpoint, nil, 2*time.Second)
+		code, data, err := r.requestWithLimit(http.MethodGet, endpoint, nil, 2*time.Second, mihomoProviderResponseLimit)
 		var response struct {
 			Providers map[string]json.RawMessage `json:"providers"`
 		}

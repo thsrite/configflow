@@ -283,11 +283,15 @@ func TestMihomoReloadControllerTransport(t *testing.T) {
 				w.WriteHeader(401)
 				return
 			}
+			if r.URL.Path == "/providers/rules" {
+				fmt.Fprintf(w, `{"providers":{"example":"%s"}}`, strings.Repeat("x", 1<<20))
+				return
+			}
 			fmt.Fprint(w, `{"version":"test"}`)
 		})}
 		go server.Serve(listener)
 		defer server.Close()
-		if err := mihomoUnixControllerProbe(map[string]any{"external-controller-unix": socket, "secret": "secret"}); err != nil {
+		if err := mihomoUnixControllerProbe(map[string]any{"external-controller-unix": socket, "secret": "secret", "rule-providers": map[string]any{"example": nil}}); err != nil {
 			t.Fatal(err)
 		}
 	})

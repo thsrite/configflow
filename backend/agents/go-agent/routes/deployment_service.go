@@ -724,7 +724,7 @@ func mihomoRuntimeProbe(doc map[string]any) error {
 			var response struct {
 				Providers map[string]json.RawMessage `json:"providers"`
 			}
-			e = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&response)
+			e = json.NewDecoder(io.LimitReader(resp.Body, mihomoProviderResponseLimit)).Decode(&response)
 			resp.Body.Close()
 			client.CloseIdleConnections()
 			if e != nil || resp.StatusCode != 200 {
