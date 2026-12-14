@@ -136,6 +136,21 @@ describe('edits on the shared document', () => {
     expect(last()).toEqual(doc)
   })
 
+  it('finds the same labels used by the category tabs and returns to the selected group', async () => {
+    const doc = { plugins: [{ type: 'cache', tag: 'lazy_cache', args: { size: 512 } },
+      { type: 'cache', tag: 'local_probe_cache', args: { size: 128 } }] }
+    wrapper = mount(OxidnsNativeEditor, { props: { initialView: 'full', modelValue: dumpYaml(doc) } })
+    await click('缓存')
+    await click('国内探测缓存')
+    await search('主缓存')
+    const results = wrapper.get('[aria-label="参数搜索结果"]')
+    expect(results.find('[data-oxi-field="plugins.1.args.size"]').exists()).toBe(false)
+    await results.get('[data-oxi-field="plugins.0.args.size"] input').setValue('2048')
+    await search('')
+    expect((input('plugins.1.args.size').element as HTMLInputElement).value).toBe('128')
+    expect(last().plugins.map((item: any) => item.args.size)).toEqual([2048, 128])
+  })
+
   it('keeps focus on a new upstream and preserves siblings when adding and removing it', async () => {
     wrapper = mount(OxidnsNativeEditor, { props: { initialView: 'full', modelValue: dumpYaml(sample) } })
     await click('DNS 上游')

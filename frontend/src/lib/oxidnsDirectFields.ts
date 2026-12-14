@@ -29,6 +29,20 @@ export const directEditorKey: InjectionKey<{
   fields: (parentId: string) => DirectField[]
   change: (field: DirectField, value: string | undefined) => void
 }> = Symbol('oxidnsDirectEditor')
+export const standardFeatures = [
+  {tag: 'lazy_cache', type: 'cache', label: '主缓存'},
+  {tag: 'local_probe_cache', type: 'cache', label: '国内探测缓存'},
+  {tag: 'query_recorder', type: 'query_recorder', label: '查询记录'},
+  {tag: 'ip_selector', type: 'ip_selector', label: 'IP 优选'},
+  {tag: 'ros_address_list', type: 'ros_address_list', label: 'RouterOS 地址列表'},
+  {tag: 'ros_route', type: 'ros_route', label: 'RouterOS 主机路由'},
+  {tag: 'dynamic_domains', type: 'dynamic_domain_set', label: '动态域名集'},
+  {tag: 'learn_classified_domain', type: 'learn_domain', label: '域名学习'},
+  {tag: 'adguard_rules', type: 'adguard_rule', label: 'AdGuard 规则'},
+  {tag: 'rules_download', type: 'download', label: '规则自动更新'},
+  {tag: 'custom_hosts', type: 'hosts', label: '自定义 Hosts'},
+  {tag: 'forward_fallback', type: 'forward', label: '代理 DNS 备用上游'},
+]
 const forwardNames = new Map([['forward_local', '直连 DNS'], ['forward_remote', '代理 DNS'], ['forward_fallback', '备用 DNS']])
 const child = (parent: ConfigValueNode | undefined, key: string) => parent?.entries.find(entry => entry.key === key)?.value
 const own = (schema: OxidnsSchema, key: string) => schema.properties && Object.prototype.hasOwnProperty.call(schema.properties, key)
@@ -84,10 +98,10 @@ export function directInstances(root: ConfigValueNode, created?: ReadonlySet<str
     const code = scalar(plugin, 'tag') || '插件 ' + (index + 1)
     const definition = oxidnsPluginCatalog.find(item => item.type === type)
     const schema = pluginFormArgs(plugin, definition)
-    const instance: DirectInstance = {
-      id: plugin.id, type, code,
-      label: (type === 'forward' && forwardNames.get(code)) || code, fields: [],
-    }
+    const standard = standardFeatures.find(feature => feature.tag === code && feature.type === type)
+    const label = standard?.label || (type === 'forward' && forwardNames.get(code))
+      || (definition?.label && definition.label !== code ? definition.label + ' · ' + code : code)
+    const instance: DirectInstance = { id: plugin.id, type, code, label, fields: [] }
     if (schema && plugin.type === 'object') collect(instance, child(plugin, 'args'), schema,
       ['plugins', index, 'args'], [], schema.label || '参数')
     result.push(instance)

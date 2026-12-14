@@ -2,6 +2,7 @@
 export interface OxidnsNavigationItem {
   id: string
   label: string
+  displayName?: string
   code?: string
   children?: OxidnsNavigationItem[]
   available?: boolean
@@ -35,7 +36,7 @@ const matches = computed(() => {
   const found: { item: OxidnsNavigationItem; path: string }[] = []
   function visit(items: OxidnsNavigationItem[], parents: string[], blocked = false) {
     for (const item of items) {
-      if ([item.label, item.code, item.available ? item.help : undefined].some(text => text?.toLowerCase().includes(query.value))) {
+      if ([item.label, item.displayName, item.code, item.available ? item.help : undefined].some(text => text?.toLowerCase().includes(query.value))) {
         found.push({ item: blocked ? { ...item, disabled: true } : item, path: [...parents, item.code].filter(Boolean).join(' / ') })
       }
       if (item.children) visit(item.children, [...parents, item.label], blocked || item.disabled)

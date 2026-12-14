@@ -27,7 +27,7 @@
             <button v-for="item in editorRows" :key="item.id" type="button" :disabled="disabled"
               class="min-h-11 max-w-full shrink-0 truncate border-b-2 px-2 text-[13px] whitespace-nowrap hover:text-primary-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               :class="item.id === selectedId ? 'border-primary-accent font-semibold text-primary-accent' : 'border-transparent text-muted-foreground'"
-              :aria-pressed="item.id === selectedId" :title="item.label" @click="selectScope(item.id)">{{ displayName(item) }}</button>
+              :aria-pressed="item.id === selectedId" :title="item.label" @click="selectScope(item.id)">{{ item.displayName || item.label }}</button>
             <span v-if="!editorRows.length" class="flex min-h-11 items-center text-[13px] font-semibold">{{ selectedCategory.label }}</span>
           </div>
           <FieldHelp :label="selectedCategory.label" :text="selectedCategory.help" />
@@ -104,7 +104,7 @@ import { computed, nextTick, onBeforeUnmount, provide, ref, useSlots, watch } fr
 import { ArrowDown, ArrowUp, ChevronRight, ExternalLink, Plus, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import OxidnsDirectFields from './OxidnsDirectFields.vue'
-import { directEditorKey, directInstances, writeDirectField, type DirectField } from '@/lib/oxidnsDirectFields'
+import { directEditorKey, directInstances, standardFeatures, writeDirectField, type DirectField } from '@/lib/oxidnsDirectFields'
 import OxidnsYamlEditor from './OxidnsYamlEditor.vue'
 import FieldHelp from '@/components/common/FieldHelp.vue'
 import { optionHelp } from '@/lib/optionCopy'
@@ -154,18 +154,7 @@ const fieldsByParent = computed(() => {
   return groups
 })
 provide(directEditorKey, { fields: id => fieldsByParent.value.get(id) ?? [], change: changeDirect })
-function displayName(item: NavigationItem) {
-  const plugin = directory.value.scopes.get(item.id)
-  if (!plugin?.pluginRoot) return item.label
-  const tag = scalarField(plugin.node, 'tag')
-  const type = scalarField(plugin.node, 'type')
-  const standard = standardFeatures.find(feature => feature.tag === tag && feature.type === type)
-  if (standard) return standard.label
-  const instance = instances.value.find(instance => instance.id === item.id)
-  if (instance && instance.label !== tag) return instance.label
-  const name = pluginDefinition(plugin.node)?.label
-  return name && name !== tag ? name + ' · ' + item.label : item.label
-}
+const instanceNames = computed(() => new Map(instances.value.map(instance => [instance.id, instance.label])))
 function changeDirect(field: DirectField, value: string | undefined) {
   if (props.disabled || !writeDirectField(tree.value, field, value, createdNodes)) return
   syncGlobals()
@@ -187,20 +176,6 @@ function renamedTags() {
   }))
 }
 const pluginDefinition = (node: ConfigValueNode) => oxidnsPluginCatalog.find(plugin => plugin.type === scalarField(node, 'type'))
-const standardFeatures = [
-  {tag: 'lazy_cache', type: 'cache', label: '主缓存'},
-  {tag: 'local_probe_cache', type: 'cache', label: '国内探测缓存'},
-  {tag: 'query_recorder', type: 'query_recorder', label: '查询记录'},
-  {tag: 'ip_selector', type: 'ip_selector', label: 'IP 优选'},
-  {tag: 'ros_address_list', type: 'ros_address_list', label: 'RouterOS 地址列表'},
-  {tag: 'ros_route', type: 'ros_route', label: 'RouterOS 主机路由'},
-  {tag: 'dynamic_domains', type: 'dynamic_domain_set', label: '动态域名集'},
-  {tag: 'learn_classified_domain', type: 'learn_domain', label: '域名学习'},
-  {tag: 'adguard_rules', type: 'adguard_rule', label: 'AdGuard 规则'},
-  {tag: 'rules_download', type: 'download', label: '规则自动更新'},
-  {tag: 'custom_hosts', type: 'hosts', label: '自定义 Hosts'},
-  {tag: 'forward_fallback', type: 'forward', label: '代理 DNS 备用上游'},
-]
 const managedPluginTags = new Set([...standardFeatures.map(feature => feature.tag),
   'forward_local', 'forward_remote', 'fallback', 'fallback_dns', 'adguard_block', 'adguard_reject',
   'server_udp', 'server_tcp', 'rules_reload', 'rules_refresh', 'rules_cron', 'china_dns', 'direct_ip',
@@ -273,7 +248,7 @@ const directory = computed(() => {
     const tag = scalarField(node, 'tag')
     const scope: Scope = { id: node.id, node, schema: pluginSchema(node), label: `插件 ${index + 1}`, title: tag || `插件 ${index + 1}`, nativePath: `plugins[${index + 1}]`, parentId: `category:${getOxidnsPluginCategory(scalarField(node, 'type'))}`, global: false, pluginRoot: true, documentation: pluginDefinition(node)?.documentation || 'https://oxidns.org/plugin-reference/overview/', identity: `plugin:${tag ? JSON.stringify(tag) : index}` }
     scopes.set(scope.id, scope)
-    return { id: scope.id, label: scope.title, code: `${scalarField(node, 'type') || '未指定类型'} · ${scope.nativePath}`, help: pluginDefinition(node)?.help || '自定义插件，全部原生参数均保留。', children: descend(scope) }
+    return { id: scope.id, label: scope.title, displayName: instanceNames.value.get(scope.id), code: `${scalarField(node, 'type') || '未指定类型'} · ${scope.nativePath}`, help: pluginDefinition(node)?.help || '自定义插件，全部原生参数均保留。', children: descend(scope) }
   })
   const categories: NavigationItem[] = oxidnsFeatureCategories.map(category => ({ id: `category:${category.id}`, label: category.label, help: category.help, children: [] }))
   const category = (id: string) => categories.find(item => item.id === `category:${id}`)!
