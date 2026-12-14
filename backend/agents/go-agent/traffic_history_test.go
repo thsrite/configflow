@@ -23,7 +23,12 @@ func historyConn(id, source, host string, chains []string, up, down int64) mihom
 }
 
 func snapshotAt(at time.Time, up, down int64, conns ...mihomoConn) mihomoConnSnapshot {
-	return mihomoConnSnapshot{At: at, Conns: conns, UploadTotal: up, DownloadTotal: down, Controller: &mihomoController{}}
+	s := mihomoConnSnapshot{At: at, UploadTotal: up, DownloadTotal: down, index: map[string]int{}, Controller: &mihomoController{}}
+	for i, c := range conns {
+		s.Conns = append(s.Conns, connSample{&connDetails{mihomoConn: c, source: connSource(c), target: connTarget(c), chain: connChain(c)}, c.Upload, c.Download})
+		s.index[c.ID] = i
+	}
+	return s
 }
 
 // chain 用 > 连接，从入口策略组到出口节点

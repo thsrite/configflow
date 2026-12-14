@@ -112,7 +112,7 @@ type trafficHistoryCollector struct {
 
 	// 只在采集协程里使用
 	baseline   bool
-	prev       map[string][2]int64
+	prev       mihomoConnSnapshot
 	prevTotals [2]int64
 }
 
@@ -152,14 +152,6 @@ func connSource(conn mihomoConn) string {
 	return conn.Metadata.SourceIP
 }
 
-// connTarget 优先用域名，没有域名时用目标 IP；服务端再归并到主域名
-func connTarget(conn mihomoConn) string {
-	if domain := conn.domain(); domain != "" {
-		return domain
-	}
-	return conn.Metadata.DestinationIP
-}
-
 func positive(value int64) int64 {
 	if value < 0 {
 		return 0
@@ -174,21 +166,21 @@ func (t *trafficHistoryCollector) observe(snapshot mihomoConnSnapshot) {
 		t.baseline = false
 		return
 	}
-	current := make(map[string][2]int64, len(snapshot.Conns))
-	for _, conn := range snapshot.Conns {
-		current[conn.ID] = [2]int64{conn.Upload, conn.Download}
-	}
 	totals := [2]int64{snapshot.UploadTotal, snapshot.DownloadTotal}
 	if !t.baseline || totals[0] < t.prevTotals[0] || totals[1] < t.prevTotals[1] {
-		t.baseline, t.prev, t.prevTotals = true, current, totals
+		t.baseline, t.prev, t.prevTotals = true, snapshot, totals
 		return
 	}
 	hour := snapshot.At.Truncate(time.Hour).Unix()
 	var attributed [2]int64
 	t.mu.Lock()
 	for _, conn := range snapshot.Conns {
-		before, seen := t.prev[conn.ID]
-		delta := trafficCounters{Up: positive(conn.Upload - before[0]), Down: positive(conn.Download - before[1])}
+		pos, seen := t.prev.index[conn.ID]
+		var before connSample
+		if seen {
+			before = t.prev.Conns[pos]
+		}
+		delta := trafficCounters{Up: positive(conn.Upload - before.Upload), Down: positive(conn.Download - before.Download)}
 		if !seen {
 			// 两次采样之间新建的连接，字节都发生在这段时间内
 			delta.Conns = 1
@@ -198,16 +190,16 @@ func (t *trafficHistoryCollector) observe(snapshot mihomoConnSnapshot) {
 		}
 		attributed[0] += delta.Up
 		attributed[1] += delta.Down
-		source := connSource(conn)
-		chain := connChain(conn)
+		source := conn.source
+		chain := conn.chain
 		t.addUsage(trafficUsageKey{Hour: hour, Source: source, Chain: chain}, delta)
-		t.addDomain(hour, source, connTarget(conn), chain, delta)
+		t.addDomain(hour, source, conn.target, chain, delta)
 	}
 	if rest := (trafficCounters{Up: positive(totals[0] - t.prevTotals[0] - attributed[0]), Down: positive(totals[1] - t.prevTotals[1] - attributed[1])}); rest.Up > 0 || rest.Down > 0 {
 		t.addUsage(trafficUsageKey{Hour: hour}, rest)
 	}
 	t.mu.Unlock()
-	t.prev, t.prevTotals = current, totals
+	t.prev, t.prevTotals = snapshot, totals
 }
 
 // 调用方持有 t.mu

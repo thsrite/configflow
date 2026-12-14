@@ -1,6 +1,7 @@
 package main
 
 import (
+	"agent/internal/filecache"
 	"bufio"
 	"bytes"
 	"context"
@@ -11,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -52,13 +52,14 @@ type mihomoController struct {
 	Secret  string
 }
 
+var controllerConfig filecache.Cache[*mihomoController]
+
 // resolveMihomoController 从 mihomo 配置读取 external-controller 与 secret。
 // 监听在全部地址时改为访问回环地址。
 func resolveMihomoController(configPath string) (*mihomoController, error) {
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return nil, err
-	}
+	return controllerConfig.Load(configPath, "", io.ReadAll, parseMihomoController)
+}
+func parseMihomoController(data []byte) (*mihomoController, error) {
 	var parsed struct {
 		Controller string `yaml:"external-controller"`
 		Secret     string `yaml:"secret"`
@@ -155,14 +156,13 @@ func (a *discoveryAggregator) entry(host string, port int, network, rule, payloa
 	return item
 }
 
-func (a *discoveryAggregator) addConn(conn mihomoConn, now time.Time) {
+func (a *discoveryAggregator) addConn(conn mihomoConn, host string, now time.Time) {
 	// 区域检测自己发出的请求不是用户流量，不能计入统计
 	if conn.Metadata.InboundName == regionProbeListener {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	host := conn.domain()
 	if host == "" {
 		a.ipOnly++
 		return
@@ -318,18 +318,18 @@ func normalizeDiscoveryHost(host string) string {
 
 // connTracker 记住上一轮快照里的连接；从快照中消失即视为结束。
 type connTracker struct {
-	tracked map[string]mihomoConn
+	tracked map[string]connSample
 	limit   int
 }
 
 func newConnTracker(limit int) *connTracker {
-	return &connTracker{tracked: map[string]mihomoConn{}, limit: limit}
+	return &connTracker{tracked: map[string]connSample{}, limit: limit}
 }
 
-func (t *connTracker) observe(conns []mihomoConn) (finished []mihomoConn, overflow int) {
-	seen := make(map[string]bool, len(conns))
-	for _, conn := range conns {
-		seen[conn.ID] = true
+func (t *connTracker) observe(snapshot mihomoConnSnapshot) (finished []connSample, overflow int) {
+
+	for _, conn := range snapshot.Conns {
+
 		if _, ok := t.tracked[conn.ID]; !ok && len(t.tracked) >= t.limit {
 			overflow++
 			continue
@@ -337,7 +337,7 @@ func (t *connTracker) observe(conns []mihomoConn) (finished []mihomoConn, overfl
 		t.tracked[conn.ID] = conn
 	}
 	for id, conn := range t.tracked {
-		if !seen[id] {
+		if _, seen := snapshot.index[id]; !seen {
 			finished = append(finished, conn)
 			delete(t.tracked, id)
 		}
@@ -426,7 +426,6 @@ type discoveryCollector struct {
 	postClient *http.Client
 
 	mu           sync.Mutex
-	controller   *mihomoController
 	status       string
 	version      string
 	revisions    map[string]string
@@ -449,26 +448,18 @@ func newDiscoveryCollector(cfg *Config, onDisabled func()) *discoveryCollector {
 func (d *discoveryCollector) currentController() (*mihomoController, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.controller != nil {
-		return d.controller, nil
-	}
 	controller, err := resolveMihomoController(d.cfg.ConfigPath)
 	if err != nil {
 		d.status = "no_controller"
 		return nil, err
 	}
-	d.controller = controller
 	return controller, nil
 }
 
-func (d *discoveryCollector) setStatus(status string, resetController bool) {
+func (d *discoveryCollector) setStatus(status string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.status = status
-	if resetController {
-		// 配置可能被重新部署，下次重新读取地址与 secret
-		d.controller = nil
-	}
 }
 
 func (d *discoveryCollector) run(ctx context.Context) {
@@ -521,10 +512,10 @@ func (d *discoveryCollector) pollLoop(ctx context.Context) {
 				d.fetchVersion(ctx, snapshot.Controller)
 				connected, versionAt = true, snapshot.At
 			}
-			d.setStatus("running", false)
-			finished, overflow := tracker.observe(snapshot.Conns)
+			d.setStatus("running")
+			finished, overflow := tracker.observe(snapshot)
 			for _, conn := range finished {
-				d.aggregator.addConn(conn, snapshot.At)
+				d.aggregator.addConn(conn.full(), conn.domain, snapshot.At)
 			}
 			if overflow > 0 {
 				d.aggregator.mu.Lock()
@@ -533,13 +524,13 @@ func (d *discoveryCollector) pollLoop(ctx context.Context) {
 			}
 		case snapshot.Controller == nil:
 			connected = false
-			d.setStatus("no_controller", true)
+			d.setStatus("no_controller")
 		case errors.Is(err, errControllerAuth):
 			connected = false
-			d.setStatus("auth_failed", true)
+			d.setStatus("auth_failed")
 		default:
 			connected = false
-			d.setStatus("unreachable", true)
+			d.setStatus("unreachable")
 		}
 	}
 }

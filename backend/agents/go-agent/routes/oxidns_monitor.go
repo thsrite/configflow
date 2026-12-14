@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"agent/internal/filecache"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -11,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,25 +77,50 @@ func oxMonitorConfigError() *oxMonitorError {
 	return oxMonitorFail(http.StatusConflict, "CONFIG_UNSUPPORTED", "OxiDNS API configuration is not supported")
 }
 
-// Read the active configuration for every request, so a pushed configuration
-// cannot leave stale credentials or plugin instances in the monitoring bridge.
+type oxConfigLookup struct {
+	revision string
+	resolve  func() (*oxMonitorConfig, *oxMonitorError)
+}
+
+var oxConfigCache filecache.Cache[oxConfigLookup]
+
+func (e *oxMonitorError) Error() string { return e.message }
+
 func loadOxiDNSMonitorConfig(cfg *Config) (*oxMonitorConfig, *oxMonitorError) {
 	if cfg.ServiceType != "oxidns" {
 		return nil, oxMonitorFail(http.StatusConflict, "CONFIG_UNSUPPORTED", "Monitoring requires an OxiDNS agent")
 	}
-	file, err := os.Open(cfg.ConfigPath)
-	if err != nil {
-		return nil, oxMonitorFail(http.StatusConflict, "CONFIG_UNSUPPORTED", "Cannot read the active OxiDNS configuration")
+	lookup, err := readOxConfig(cfg.ConfigPath)
+	if err == nil {
+		return lookup.resolve()
 	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, oxMonitorJSONLimit+1))
-	if err != nil || len(data) > oxMonitorJSONLimit {
-		return nil, oxMonitorFail(http.StatusConflict, "CONFIG_UNSUPPORTED", "Cannot read the active OxiDNS configuration")
+	if e, ok := err.(*oxMonitorError); ok {
+		return nil, e
+	}
+	return nil, oxMonitorFail(http.StatusConflict, "CONFIG_UNSUPPORTED", "Cannot read the active OxiDNS configuration")
+}
+
+func readOxConfig(path string) (oxConfigLookup, error) {
+	read := func(r io.Reader) ([]byte, error) { return io.ReadAll(io.LimitReader(r, oxMonitorJSONLimit+1)) }
+	return oxConfigCache.Load(path, "", read, parseOxiDNSMonitorConfig)
+}
+
+func parseOxiDNSMonitorConfig(data []byte) (oxConfigLookup, error) {
+	if len(data) > oxMonitorJSONLimit {
+		return oxConfigLookup{}, oxMonitorFail(http.StatusConflict, "CONFIG_UNSUPPORTED", "Cannot read the active OxiDNS configuration")
 	}
 	var doc map[string]any
 	if yaml.Unmarshal(data, &doc) != nil {
-		return nil, oxMonitorConfigError()
+		return oxConfigLookup{}, oxMonitorConfigError()
 	}
+	revision := sha256.Sum256(data)
+	signature := hex.EncodeToString(revision[:])
+	return oxConfigLookup{revision: signature, resolve: resolveLocalConfig(func(local localAddressLookup) (*oxMonitorConfig, *oxMonitorError) {
+		return oxConfigFromDocument(doc, signature, local)
+	})}, nil
+}
+
+func oxConfigFromDocument(doc map[string]any, revision string, local localAddressLookup) (*oxMonitorConfig, *oxMonitorError) {
 	if includes, ok := doc["include"].([]any); ok && len(includes) > 0 {
 		// Managed deployments inline includes; do not guess the core loader's
 		// filesystem/environment expansion rules for other configurations.
@@ -106,8 +131,7 @@ func loadOxiDNSMonitorConfig(cfg *Config) (*oxMonitorConfig, *oxMonitorError) {
 		return nil, oxMonitorFail(http.StatusConflict, "API_NOT_CONFIGURED", "Enable the OxiDNS HTTP API to use monitoring")
 	}
 	config := &oxMonitorConfig{capabilities: oxMonitorCapabilities{QueryRecorders: []string{}, Caches: []string{}}}
-	revision := sha256.Sum256(data)
-	config.sourceRevision = hex.EncodeToString(revision[:])
+	config.sourceRevision = revision
 	var listen string
 	switch httpConfig := api["http"].(type) {
 	case string:
@@ -138,7 +162,7 @@ func loadOxiDNSMonitorConfig(cfg *Config) (*oxMonitorConfig, *oxMonitorError) {
 	if strings.TrimSpace(listen) == "" {
 		return nil, oxMonitorFail(http.StatusConflict, "API_NOT_CONFIGURED", "Enable the OxiDNS HTTP API to use monitoring")
 	}
-	address, err := oxMonitorLocalAddress(listen)
+	address, err := local(listen)
 	if err != nil {
 		return nil, oxMonitorFail(http.StatusConflict, "CONFIG_UNSUPPORTED", "The OxiDNS API must listen on a local IP address")
 	}

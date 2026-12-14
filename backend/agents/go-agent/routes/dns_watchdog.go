@@ -1,11 +1,14 @@
 package routes
 
 import (
+	"agent/internal/filecache"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -188,30 +191,61 @@ func (w *serviceWatchdog) pause(err error) string {
 	return "probe-unavailable"
 }
 
-// A DNS probe is safe only when this exact active configuration handles the
-// reserved name locally, before any upstream or other user-supplied executor.
-func watchdogTargetFor(cfg *Config) (watchdogTarget, error) {
-	data, err := os.ReadFile(cfg.ConfigPath)
-	if err != nil {
-		return watchdogTarget{}, fmt.Errorf("cannot read active configuration")
+type localAddressLookup func(string) (string, error)
+
+// 地址取决于当前网卡时，每次用已解析的配置重新判断；回环、通配地址的结果只取决于配置。
+func resolveLocalConfig[T, E any](resolve func(localAddressLookup) (T, E)) func() (T, E) {
+	dynamic := false
+	value, err := resolve(func(address string) (string, error) {
+		host, _, _ := net.SplitHostPort(address)
+		if ip := net.ParseIP(host); ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+			dynamic = true
+		}
+		return oxMonitorLocalAddress(address)
+	})
+	if dynamic {
+		return func() (T, E) { return resolve(oxMonitorLocalAddress) }
 	}
+	return func() (T, E) { return value, err }
+}
+
+type watchdogLookup func() (watchdogTarget, error)
+
+var watchdogConfig filecache.Cache[watchdogLookup]
+
+func watchdogTargetFor(cfg *Config) (watchdogTarget, error) {
+	lookup, err := watchdogConfig.Load(cfg.ConfigPath, cfg.ServiceType+"\x00"+cfg.HealthDNSAddress, io.ReadAll, func(data []byte) (watchdogLookup, error) { return parseWatchdogTarget(cfg, data) })
+	if err != nil {
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			return watchdogTarget{}, fmt.Errorf("cannot read active configuration")
+		}
+		return watchdogTarget{}, err
+	}
+	return lookup()
+}
+
+func parseWatchdogTarget(cfg *Config, data []byte) (watchdogLookup, error) {
 	var doc map[string]any
-	if err = yaml.Unmarshal(data, &doc); err != nil || len(doc) == 0 {
-		return watchdogTarget{}, fmt.Errorf("cannot parse active configuration")
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc) == 0 {
+		return nil, fmt.Errorf("cannot parse active configuration")
 	}
 	revision := sha256.Sum256(data)
-	if cfg.ServiceType == "mihomo" {
-		if controller, _ := doc["external-controller"].(string); controller != "" {
-			secret, _ := doc["secret"].(string)
-			return watchdogTarget{kind: "http", address: loopbackAddress(controller), secret: secret, revision: revision}, nil
+	service, health := cfg.ServiceType, cfg.HealthDNSAddress
+	return resolveLocalConfig(func(local localAddressLookup) (watchdogTarget, error) {
+		if service == "mihomo" {
+			if controller, _ := doc["external-controller"].(string); controller != "" {
+				secret, _ := doc["secret"].(string)
+				return watchdogTarget{kind: "http", address: loopbackAddress(controller), secret: secret, revision: revision}, nil
+			}
+			return watchdogTarget{}, fmt.Errorf("no external-controller; unguarded DNS fallback is disabled")
 		}
-		return watchdogTarget{}, fmt.Errorf("no external-controller; unguarded DNS fallback is disabled")
-	}
-	if cfg.ServiceType != "oxidns" && cfg.ServiceType != "mosdns" {
-		return watchdogTarget{}, fmt.Errorf("unsupported service type")
-	}
-	address, err := guardedWatchdogDNSAddress(cfg, doc)
-	return watchdogTarget{kind: "dns", address: address, revision: revision}, err
+		if service != "oxidns" && service != "mosdns" {
+			return watchdogTarget{}, fmt.Errorf("unsupported service type")
+		}
+		address, err := guardedWatchdogDNSAddress(health, doc, local)
+		return watchdogTarget{kind: "dns", address: address, revision: revision}, err
+	}), nil
 }
 
 func probeWatchdogTarget(t watchdogTarget) error {
@@ -243,7 +277,7 @@ func controllerAnswers(address, secret string) error {
 	return nil
 }
 
-func guardedWatchdogDNSAddress(cfg *Config, doc map[string]any) (string, error) {
+func guardedWatchdogDNSAddress(health string, doc map[string]any, lookup localAddressLookup) (string, error) {
 	if include := doc["include"]; include != nil {
 		values, ok := include.([]any)
 		if !ok || len(values) != 0 {
@@ -251,9 +285,9 @@ func guardedWatchdogDNSAddress(cfg *Config, doc map[string]any) (string, error) 
 		}
 	}
 	healthAddress := ""
-	if cfg.HealthDNSAddress != "" {
+	if health != "" {
 		var err error
-		healthAddress, err = oxMonitorLocalAddress(loopbackAddress(cfg.HealthDNSAddress))
+		healthAddress, err = lookup(loopbackAddress(health))
 		if err != nil {
 			return "", fmt.Errorf("health_dns_address is not a supported local IP endpoint")
 		}
@@ -281,7 +315,7 @@ func guardedWatchdogDNSAddress(cfg *Config, doc map[string]any) (string, error) 
 		}
 		args, _ := plugin["args"].(map[string]any)
 		listen, _ := args["listen"].(string)
-		local, err := oxMonitorLocalAddress(loopbackAddress(listen))
+		local, err := lookup(loopbackAddress(listen))
 		if err != nil {
 			return "", fmt.Errorf("UDP listener is not a supported local IP endpoint")
 		}

@@ -125,28 +125,30 @@ func conn(id, host string, download int64, start time.Time, chains ...string) mi
 func TestConnTrackerFinishesVanishedConnections(t *testing.T) {
 	tracker := newConnTracker(2)
 	now := time.Now()
-	finished, overflow := tracker.observe([]mihomoConn{conn("a", "a.com", 1, now), conn("b", "b.com", 1, now), conn("c", "c.com", 1, now)})
+	finished, overflow := tracker.observe(snapshotAt(now, 0, 0, conn("a", "a.com", 1, now), conn("b", "b.com", 1, now), conn("c", "c.com", 1, now)))
 	if len(finished) != 0 || overflow != 1 {
 		t.Fatalf("got finished=%d overflow=%d", len(finished), overflow)
 	}
 	updated := conn("a", "a.com", 99, now)
-	finished, _ = tracker.observe([]mihomoConn{updated})
+	finished, _ = tracker.observe(snapshotAt(now, 0, 0, updated))
 	if len(finished) != 1 || finished[0].ID != "b" {
 		t.Fatalf("expected b to finish, got %+v", finished)
 	}
-	finished, _ = tracker.observe(nil)
+	finished, _ = tracker.observe(mihomoConnSnapshot{})
 	if len(finished) != 1 || finished[0].Download != 99 {
 		t.Fatalf("expected last snapshot of a, got %+v", finished)
 	}
 }
 
+func (a *discoveryAggregator) addFullConn(c mihomoConn, now time.Time) { a.addConn(c, c.domain(), now) }
+
 func TestAggregatorCountsDrainsAndRestores(t *testing.T) {
 	agg := newDiscoveryAggregator()
 	now := time.Now()
-	agg.addConn(conn("1", "x.com", 0, now.Add(-10*time.Second), "DIRECT"), now)
-	agg.addConn(conn("2", "x.com", 500, now, "DIRECT"), now)
-	agg.addConn(conn("3", "", 1, now, "DIRECT"), now)
-	agg.addConn(conn("4", "y.com", 1, now, "HK-01", "PROXY"), now)
+	agg.addFullConn(conn("1", "x.com", 0, now.Add(-10*time.Second), "DIRECT"), now)
+	agg.addFullConn(conn("2", "x.com", 500, now, "DIRECT"), now)
+	agg.addFullConn(conn("3", "", 1, now, "DIRECT"), now)
+	agg.addFullConn(conn("4", "y.com", 1, now, "HK-01", "PROXY"), now)
 	fail, _ := parseDialFailure(`[TCP] dial DIRECT (match Match/) 1.1.1.1:5 --> x.com:443 error: i/o timeout`)
 	agg.addFail(fail)
 
@@ -170,7 +172,7 @@ func TestAggregatorCountsDrainsAndRestores(t *testing.T) {
 
 func TestAggregatorRoutesProxyChain(t *testing.T) {
 	agg := newDiscoveryAggregator()
-	agg.addConn(conn("1", "y.com", 1, time.Now(), "HK-01", "PROXY"), time.Now())
+	agg.addFullConn(conn("1", "y.com", 1, time.Now(), "HK-01", "PROXY"), time.Now())
 	items, _, _ := agg.drain(10)
 	if items[0].Outlet != "proxy" || items[0].Policy != "PROXY" {
 		t.Fatalf("unexpected routing %+v", items[0])
@@ -291,7 +293,7 @@ func TestCollectorReportsAuthFailure(t *testing.T) {
 	os.WriteFile(configPath, []byte("external-controller: "+strings.TrimPrefix(mihomo.URL, "http://")+"\n"), 0600)
 	collector := newDiscoveryCollector(&Config{ConfigPath: configPath}, nil)
 	controller, _ := collector.currentController()
-	if _, _, _, err := fetchMihomoConnections(context.Background(), collector.pollClient, controller); err != errControllerAuth {
+	if err := fetchMihomoConnections(context.Background(), collector.pollClient, controller, mihomoConnSnapshot{}, &mihomoConnSnapshot{}); err != errControllerAuth {
 		t.Fatalf("expected auth error, got %v", err)
 	}
 }
@@ -301,7 +303,7 @@ func TestAggregatorTruncatesLongFieldsOnRuneBoundary(t *testing.T) {
 	c := conn("1", "x.com", 1, time.Now(), "DIRECT")
 	c.Rule = "AND"
 	c.RulePayload = strings.Repeat("规", 100) // 300 字节
-	agg.addConn(c, time.Now())
+	agg.addFullConn(c, time.Now())
 	items, _, _ := agg.drain(10)
 	if len(items[0].RulePayload) > 256 || !utf8.ValidString(items[0].RulePayload) {
 		t.Fatalf("payload not truncated safely: %d bytes", len(items[0].RulePayload))
@@ -316,10 +318,10 @@ func TestAggregatorIgnoresRegionProbeTraffic(t *testing.T) {
 	probe := conn("1", "netflix.com", 10, time.Now(), "🇺🇸 美国 01", regionProbeGroup)
 	probe.Rule = ""
 	probe.Metadata.InboundName = regionProbeListener
-	agg.addConn(probe, time.Now())
+	agg.addFullConn(probe, time.Now())
 	user := conn("2", "netflix.com", 10, time.Now(), "DIRECT")
 	user.Metadata.InboundName = "DEFAULT-MIXED"
-	agg.addConn(user, time.Now())
+	agg.addFullConn(user, time.Now())
 	items, ipOnly, _ := agg.drain(10)
 	if len(items) != 1 || items[0].Conns != 1 || items[0].Outlet != "direct" || ipOnly != 0 {
 		t.Fatalf("probe traffic leaked into stats: %+v", items)
@@ -369,4 +371,52 @@ func TestCollectorRefreshesVersionWhileConnected(t *testing.T) {
 	version = "v1.19.32"
 	mu.Unlock()
 	waitVersion("v1.19.32")
+}
+
+func TestControllerCacheRefresh(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	for _, secret := range []string{"synthetic-token", "synthetic-token-updated"} {
+		if err := os.WriteFile(path, []byte("external-controller: '192.0.2.1:9090'\nsecret: "+secret), 0600); err != nil {
+			t.Fatal(err)
+		}
+		a, err := resolveMihomoController(path)
+		if err != nil || a.Secret != secret {
+			t.Fatalf("controller %v error %v", a, err)
+		}
+		b, err := resolveMihomoController(path)
+		if err != nil || a != b {
+			t.Fatal("unchanged controller was parsed again")
+		}
+	}
+}
+func BenchmarkControllerConfig(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "config")
+	data := "external-controller: '192.0.2.1:9090'\n#" + strings.Repeat("x", 23*1024)
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		b.Fatal(err)
+	}
+	for _, cached := range []bool{false, true} {
+		name := "每轮解析"
+		if cached {
+			name = "签名复用"
+		}
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if cached {
+					if _, err := resolveMihomoController(path); err != nil {
+						b.Fatal(err)
+					}
+				} else {
+					raw, err := os.ReadFile(path)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if _, err := parseMihomoController(raw); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
 }

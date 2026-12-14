@@ -60,7 +60,10 @@ const props = defineProps<{
   agents: Array<{ id: string; name?: string }>
   /** 所在标签隐藏时暂停轮询，切回后立即补采 */
   paused?: boolean
+  reloadToken?: number
 }>()
+
+const emit = defineEmits<{ sample: [id: string, snapshot: LiveFlowSnapshot]; unavailable: [message: string, upgrade: boolean] }>()
 
 const POLL_MS = 3000
 const STORAGE_KEY = 'configflow:dashboard:live-agent'
@@ -172,9 +175,13 @@ const pollAgent = async (id: string) => {
     if (disposed) return
     const snapshot = data?.data as LiveFlowSnapshot | undefined
     flows.value = { ...flows.value, [id]: snapshot && Array.isArray(snapshot.paths) ? { snapshot } : { error: 'Agent 返回的数据格式异常。' } }
+    if (snapshot && Array.isArray(snapshot.paths)) emit('sample', id, snapshot)
+    else emit('unavailable', 'Agent 返回的数据格式异常。', false)
   } catch (failure: any) {
     if (disposed || controller.signal.aborted) return
-    flows.value = { ...flows.value, [id]: { error: panelError(failure, '暂时无法连接 Agent。') } }
+    const message = panelError(failure, '暂时无法连接 Agent。')
+    flows.value = { ...flows.value, [id]: { error: message } }
+    emit('unavailable', message, failure?.response?.data?.code === 'UPGRADE_REQUIRED')
   } finally {
     inflight.delete(id)
     controllers.delete(controller)
@@ -202,6 +209,7 @@ const onVisibilityChange = () => {
   if (!document.hidden) void poll()
 }
 
+watch(() => props.reloadToken, () => void poll())
 watch(currentId, id => void loadNotes(id), { immediate: true })
 watch(() => props.paused, paused => { if (!paused) void poll() })
 // Agent 上下线后立即补采新出现的 Agent，并丢掉已离开的结果
