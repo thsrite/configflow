@@ -7,7 +7,6 @@ import SettingsWorkspace from '@/components/generate/SettingsWorkspace.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import FormField from '@/components/common/FormField.vue'
-import InstallerDownloaderPicker from '@/components/agents/InstallerDownloaderPicker.vue'
 import { buildInstallCommand } from '@/lib/coreInstallCommand'
 import { serverDomainApi } from '@/api'
 import { gatewayOnboardingApi } from '@/api/gatewayOnboarding'
@@ -250,25 +249,13 @@ describe('gateway installation wizard', () => {
     expect(localStorage.getItem('configflow.gateway-installation.office')).toBe('installation-1')
     expect(localStorage.length).toBe(1)
   })
-  it('offers the same curl / wget choice as the Agent page for the short install link', async () => {
+  it('offers the automatic download command for the short install link', async () => {
     const url = 'http://192.168.1.3:8000/api/agents/i/short-link'
     vi.mocked(gatewayOnboardingApi.create).mockResolvedValue(response(session('waiting', { download_url: url })))
     const wrapper = await render(); await prepare(wrapper)
-    const picker = wrapper.getComponent(InstallerDownloaderPicker)
-    expect(picker.props('modelValue')).toBe('curl')
-    expect(picker.attributes('aria-label')).toBe('安装命令下载方式')
-    expect(wrapper.get('#onboarding-command').element).toHaveProperty('value', buildInstallCommand(url, 'curl'))
-    // Native Alpine has only BusyBox wget.
-    expect(wrapper.text()).toContain('原生 Alpine 未自带 curl，请选择 wget。')
-    picker.vm.$emit('update:modelValue', 'wget'); await flushPromises()
-    expect(wrapper.get('#onboarding-command').element).toHaveProperty('value', `wget -O configflow-install.sh '${url}' && sh configflow-install.sh`)
+    expect(wrapper.get('#onboarding-command').element).toHaveProperty('value', buildInstallCommand(url))
     await button(wrapper, '复制安装命令').trigger('click'); await flushPromises()
-    expect(writeText).toHaveBeenCalledWith(buildInstallCommand(url, 'wget'))
-  })
-  it('hides the downloader choice when only the server fallback command is available', async () => {
-    const wrapper = await render(); await prepare(wrapper)
-    expect(wrapper.findComponent(InstallerDownloaderPicker).exists()).toBe(false)
-    expect(wrapper.get('#onboarding-command').element).toHaveProperty('value', session().command)
+    expect(writeText).toHaveBeenCalledWith(buildInstallCommand(url))
   })
   it('offers to adopt the install address when it differs from the system server address', async () => {
     const message = '系统设置中的服务地址是 http://172.17.0.2:5001，与这里填写的 http://192.168.1.3:8000 不一致。'
@@ -662,6 +649,17 @@ describe('gateway installation boundaries', () => {
   })
 })
 
+it('shows every blocker and warning from an embedded save without previewing', async () => {
+  const report = { blockers: ['缺少代理节点', '分组不可用'], warnings: ['检查 DNS 上游'] }
+  vi.mocked(gatewayOnboardingApi.save).mockRejectedValue({ response: { status: 400, data: report } })
+  const wrapper = await render(false, true)
+  await wrapper.get('#onboarding-server').setValue('https://example.com')
+  await button(wrapper, '生成安装命令').trigger('click'); await flushPromises()
+  for (const message of [...report.blockers, ...report.warnings]) expect(wrapper.text()).toContain(message)
+  expect(gatewayOnboardingApi.preview).not.toHaveBeenCalled()
+  expect(gatewayOnboardingApi.create).not.toHaveBeenCalled()
+})
+
 it('tells an embedded user to publish once both Agents have enrolled', async () => {
   vi.mocked(gatewayOnboardingApi.sessions).mockResolvedValue(response({ success: true, session: session('enrolled') }))
   const wrapper = await render(false, true)
@@ -715,7 +713,9 @@ describe.each([false, true])('shared automatic gateway flow (embedded=%s)', embe
     await wrapper.get('#onboarding-server').setValue('http://192.168.1.3:8000')
     if (!embedded) { await button(wrapper, '下一步：选择规则').trigger('click'); await flushPromises(); await button(wrapper, '检查配置与代理出口').trigger('click'); await flushPromises() }
     await button(wrapper, embedded ? '生成安装命令' : '保存并生成安装命令').trigger('click'); await flushPromises()
-    expect(gatewayOnboardingApi.preview).toHaveBeenCalledWith('office', expect.objectContaining(settings))
+    if (embedded) expect(gatewayOnboardingApi.preview).not.toHaveBeenCalled()
+    else expect(gatewayOnboardingApi.preview).toHaveBeenCalledWith('office', expect.objectContaining(settings))
+    expect(gatewayOnboardingApi.save).toHaveBeenCalledTimes(1)
     expect(gatewayOnboardingApi.create).toHaveBeenCalledWith(expect.objectContaining({ auto_network: true, agent_ip: '', config_revision: 8 }))
     expect(gatewayOnboardingApi.create.mock.calls[0][0]).not.toHaveProperty('network')
     expect(linuxGatewayApi.apply).not.toHaveBeenCalled()

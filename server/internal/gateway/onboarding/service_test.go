@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ import (
 	"configflow/internal/yamlx"
 )
 
-func testService(t *testing.T) *Service {
+func testService(t testing.TB) *Service {
 	t.Helper()
 	_ = convert.SetMihomoIntegrations(gateway.Hooks())
 	mihomoenv.OverrideForTest(t, nil, nil, nil)
@@ -336,5 +337,43 @@ func TestSharedCredentialsAreCollectedBeforeProjection(t *testing.T) {
 	}
 	if bytes.Contains(raw, []byte("synthetic-retired-key")) {
 		t.Fatal("retired credential leaked")
+	}
+}
+
+func BenchmarkPrepare300Nodes(b *testing.B) {
+	s := testService(b)
+	ctx := context.Background()
+	raw, _, err := s.Repository.PublishConfig(ctx, "default", true)
+	if err != nil {
+		b.Fatal(err)
+	}
+	config, err := modelDocument(raw)
+	if err != nil {
+		b.Fatal(err)
+	}
+	nodes := make([]map[string]any, 300)
+	ids := make([]string, len(nodes))
+	for i := range nodes {
+		ids[i] = fmt.Sprintf("node-%03d", i)
+		nodes[i] = map[string]any{"id": ids[i], "name": ids[i], "type": "ss", "server": "192.0.2.2", "port": 443, "cipher": "aes-128-gcm", "password": "synthetic-token"}
+	}
+	config["nodes"] = encode(nodes)
+	config["proxy_groups"] = encode([]map[string]any{{"id": "g", "name": "Proxy", "type": "select", "manual_nodes": ids}})
+	form, err := ParseRequest(testOperation().Body)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, runs := range []int{2, 1} {
+		b.Run(fmt.Sprintf("generations-%d", runs), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				for range runs {
+					_, report, err := Prepare(ctx, config, form, Options{BaseURL: "https://example.com", DNSLoop: noLoop})
+					if err != nil || !report.Ready {
+						b.Fatalf("prepare: %v, blockers: %v", err, report.Blockers)
+					}
+				}
+			}
+		})
 	}
 }

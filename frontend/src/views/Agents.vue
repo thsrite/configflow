@@ -432,7 +432,8 @@
             </nav>
             <ShellHAPreparation v-if="shellHAStep === 'install'" :existing-agent="!!shellHAAgentId" />
           </section>
-          <DockerHAInstallGuide v-if="showDockerHAGuide" :profile-id="haGuideProfile.id" :profile-name="haGuideProfile.name" :server-url="guideServerUrl" @changed="loadAgents" />
+          <DockerHAInstallGuide v-if="showDockerHAGuide && guideServerUrl" :profile-id="haGuideProfile.id" :profile-name="haGuideProfile.name" :server-url="guideServerUrl" @changed="loadAgents" />
+          <p v-else-if="showDockerHAGuide" role="status">{{ guideServerError || '正在读取服务地址…' }}</p>
           <OxiDNSHAPairing v-if="showShellHAGuide && shellHAPairingVisited" v-show="shellHAStep === 'pair'" :active="shellHAStep === 'pair'" :profile-id="haGuideProfile.id" :profile-name="haGuideProfile.name" :initial-agent-id="shellHAAgentId" @changed="loadAgents" />
           <template v-if="showInstallForm">
           <div class="grid grid-cols-2 gap-4 border-t border-border/60 pt-4">
@@ -641,7 +642,7 @@
                 <p class="m-0">Agent 名称可使用字母、数字、短横线或下划线。生成命令不会注册 Agent，需在目标机器执行后才会接入面板。</p>
                 <template v-if="scriptForm.installType === 'shell'">
                   <p class="m-0">在目标机器以 root 身份执行，支持 systemd / OpenRC。勾选安装核心后，脚本先安装核心，成功后再安装 Agent；已有核心和配置会保留，仅补装缺少的核心。</p>
-                  <p class="m-0">默认使用 curl，也可切换 wget；完整下载为当前目录的 configflow-install.sh 后才执行。环境检测与依赖补装由脚本完成；两个下载工具都没有时，请先安装一个。</p>
+                  <p class="m-0">命令自动选择 curl 或 wget，下载到临时文件，执行结束后删除。环境检测与依赖补装由脚本完成；两个下载工具都没有时，请先安装一个。</p>
                   <p class="m-0 break-words">安装核心时使用 <code class="font-mono">/etc/{{ shellAio ? '{mihomo,oxidns}' : scriptForm.type }}/config.yaml</code>，程序位于 <code class="font-mono">/usr/local/bin</code>，服务名与核心同名。已有部署须与默认布局一致；自定义部署请取消勾选，并在高级配置中填写实际路径。</p>
                   <template v-if="shellAio">
                     <p class="m-0"><strong class="font-medium text-foreground">初始 DNS：</strong>OxiDNS <code class="font-mono">53</code> → Mihomo <code class="font-mono">127.0.0.1:1053</code>。发布时保留自定义监听地址、端口及 <code class="font-mono">dns-hijack</code>，并检查实际 DNS 配置。</p>
@@ -676,7 +677,6 @@
                   <p class="m-0 text-[12px] leading-relaxed text-muted-foreground">以 root 执行，支持 systemd / OpenRC；自动补齐依赖，完整下载后安装。使用默认路径，不受高级配置影响。TUN 检测规则见安装说明。</p>
                   <template v-if="coreInstallCommand">
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                      <InstallerDownloaderPicker v-model="installerDownloader" aria-label="核心安装命令下载方式" />
                       <Button variant="outline" class="min-h-11" @click="copyAgentContent(coreInstallCommand, '核心安装命令已复制到剪贴板')">
                         <Copy class="size-4" />复制命令
                       </Button>
@@ -703,7 +703,6 @@
 
           <section v-if="installCommand || dockerComposeContent || dockerRunCommand" ref="installCommandSection" aria-label="一键安装命令" class="space-y-4">
             <LabeledDivider label="一键安装命令" />
-            <InstallerDownloaderPicker v-if="scriptForm.installType === 'shell'" v-model="installerDownloader" aria-label="安装命令下载方式" />
             <p v-if="scriptForm.installType === 'shell'" class="m-0 text-[11.5px] text-muted-foreground">链接有效至 {{ installLinkExpiry }}，过期后请重新生成。</p>
             <div v-for="block in commandBlocks" :key="block.title" class="flex min-w-0 flex-col gap-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -884,7 +883,7 @@ import { consumeAction } from '@/lib/actions'
 import { cn } from '@/lib/utils'
 import { optionCopy, optionHelp } from '@/lib/optionCopy'
 import { getAgentConfigSync } from '@/lib/agentConfigSync'
-import { buildInstallCommand, AGENT_CORE_INSTALL_INTERFACE, CORE_INSTALL_INTERFACE, DNS_HA_PREPARE_INTERFACE, type CoreInstallTarget, type InstallerDownloader } from '@/lib/coreInstallCommand'
+import { buildInstallCommand, AGENT_CORE_INSTALL_INTERFACE, CORE_INSTALL_INTERFACE, DNS_HA_PREPARE_INTERFACE, type CoreInstallTarget } from '@/lib/coreInstallCommand'
 import { supportsAgentSettings, type AgentSettingsContext } from '@/lib/agentSettings'
 import DockerAgentUpdateDialog from '@/components/agents/DockerAgentUpdateDialog.vue'
 import AgentTraffic from '@/components/agents/AgentTraffic.vue'
@@ -934,7 +933,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import RadioChips from '@/components/common/RadioChips.vue'
-import InstallerDownloaderPicker from '@/components/agents/InstallerDownloaderPicker.vue'
 import {
   Select,
   SelectContent,
@@ -956,6 +954,7 @@ import { copyText } from '@/lib/clipboard'
 import { listItemStyle } from '@/lib/motion'
 import { agentApi, type AgentInstallScriptParams, type AgentLogSource } from '@/api'
 import api from '@/api'
+import { installServerUrl } from '@/lib/installServerUrl'
 import type { Agent } from '@/types'
 import { useProfileStore } from '@/stores/profile'
 import { createDeploymentId, deploymentNeedsNotice, useAgentDeployments, type AgentDeployment } from '@/composables/useAgentDeployments'
@@ -1132,7 +1131,8 @@ const shellHASteps = [{ value: 'install', label: '1. 安装与准备' }, { value
 const shellHAAgentId = ref('')
 const shellHAPairingVisited = ref(false)
 const haGuideProfile = ref({ id: '', name: '' })
-const guideServerUrl = localStorage.getItem('serverDomain') || window.location.origin
+const guideServerUrl = ref('')
+const guideServerError = ref('')
 const openOxiDNSHAGuide = (agent: Agent) => {
   installationMode.value = 'ordinary'
   if (agent.deployment_method === 'docker') {
@@ -1186,11 +1186,10 @@ const installCommandSection = ref<HTMLElement | null>(null)
 const installScript = ref('')
 const scriptLoading = ref(false)
 let scriptRequest = 0
-const installerDownloader = ref<InstallerDownloader>('curl')
 const installScriptUrl = ref('')
 const installLinkExpiry = ref('')
 const installCommand = computed(() => installScriptUrl.value
-  ? buildInstallCommand(installScriptUrl.value, installerDownloader.value)
+  ? buildInstallCommand(installScriptUrl.value)
   : '')
 const coreInstallScriptUrl = ref('')
 const coreInstallLinkExpiry = ref('')
@@ -1201,7 +1200,7 @@ const CORE_INSTALL_TARGETS = [
 ] as const
 const coreInstallTarget = ref<CoreInstallTarget>('both')
 const coreInstallCommand = computed(() => coreInstallScriptUrl.value
-  ? buildInstallCommand(coreInstallScriptUrl.value, installerDownloader.value)
+  ? buildInstallCommand(coreInstallScriptUrl.value)
   : '')
 const coreInstallLabel = computed(() => coreInstallTarget.value === 'both' ? '两个核心' : coreInstallTarget.value === 'mihomo' ? 'Mihomo' : 'OxiDNS')
 const coreInstallScript = ref('')
@@ -1267,6 +1266,19 @@ const isShellOxiDNS = computed(() => scriptForm.value.installType === 'shell' &&
 const isOxiDNSInstallation = computed(() => isDockerOxiDNS.value || isShellOxiDNS.value)
 const showDockerHAGuide = computed(() => installationMode.value === 'ordinary' && isDockerOxiDNS.value && oxidnsInstallMode.value === 'ha')
 const showShellHAGuide = computed(() => installationMode.value === 'ordinary' && isShellOxiDNS.value && oxidnsInstallMode.value === 'ha')
+watch(showDockerHAGuide, async (shown, _, onCleanup) => {
+  guideServerUrl.value = ''
+  guideServerError.value = ''
+  if (!shown) return
+  let active = true
+  onCleanup(() => { active = false })
+  try {
+    const url = await installServerUrl()
+    if (active) guideServerUrl.value = url
+  } catch (error) {
+    if (active) guideServerError.value = installCommandError(error, '读取服务地址失败')
+  }
+})
 const showInstallForm = computed(() => installationMode.value === 'ordinary' && !showDockerHAGuide.value && !(showShellHAGuide.value && shellHAStep.value === 'pair'))
 watch([showShellHAGuide, shellHAStep], ([shown, step]) => {
   if (!shown) shellHAPairingVisited.value = false
@@ -1345,9 +1357,11 @@ const generateCoreInstallCommand = async () => {
   const request = ++coreInstallRequest
   coreInstallLoading.value = true
   try {
+    const domain = await installServerUrl()
+    if (request !== coreInstallRequest) return
     let baseUrl: URL
     try {
-      baseUrl = new URL((localStorage.getItem('serverDomain') || window.location.origin).trim())
+      baseUrl = new URL(domain)
     } catch {
       throw new Error('服务地址无效，请先设置完整的 HTTP / HTTPS 地址')
     }
@@ -2227,7 +2241,6 @@ const showGenerateScriptDialog = () => {
   installScript.value = ''
   installScriptUrl.value = ''
   installLinkExpiry.value = ''
-  installerDownloader.value = 'curl'
   dockerComposeContent.value = ''
   dockerRunCommand.value = ''
   scriptPanelOpen.value = false
@@ -2341,13 +2354,13 @@ const generateScript = async () => {
   const loadingToast = notify.loading(scriptForm.value.installType === 'docker' ? '正在生成 Docker 部署命令...' : '正在生成安装命令...')
 
   try {
+    const domain = await installServerUrl()
+    if (request !== scriptRequest || !scriptDialogVisible.value) return
     if (scriptForm.value.installType === 'docker') {
-      // 生成 Docker Compose 和 Docker Run
-      const serverUrl = localStorage.getItem('serverDomain') || window.location.origin
 
       const dockerParams = {
         format: 'both',
-        server_url: serverUrl,
+        server_url: domain,
         agent_name: scriptForm.value.containerName || scriptForm.value.name,
         agent_ip: scriptForm.value.agent_ip || '',
         network_mode: dockerDNSHA.value ? scriptForm.value.haNetworkMode : scriptForm.value.networkMode,
@@ -2379,7 +2392,7 @@ const generateScript = async () => {
       dockerRunCommand.value = response.data.run
       notify.success('Docker 部署命令已生成，请复制到目标机器执行')
     } else {
-      let serverUrl = localStorage.getItem('serverDomain') || window.location.origin
+      let serverUrl = domain
       let parsed: URL
       try { parsed = new URL(serverUrl.trim()) } catch { throw new Error('服务地址无效，请先设置完整的 HTTP / HTTPS 地址') }
       if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash || parsed.username || parsed.password) {

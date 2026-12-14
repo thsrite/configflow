@@ -21,19 +21,30 @@ const service = ref('agent')
 // major-version tag for builds without a paired image.
 const fallbackImage = 'thsrite/config-flow-agent:3'
 const image = ref(fallbackImage)
+const readingImage = ref(true)
 onMounted(async () => {
   try {
     const paired = (await systemApi.getVersion()).data?.agent_image
     if (typeof paired === 'string' && paired && image.value === fallbackImage) image.value = paired
   } catch {
     // Keep the major-version default; the field stays editable.
+  } finally {
+    readingImage.value = false
   }
 })
 // Restrict generated commands to one argument; never interpolate arbitrary shell text.
 const validService = computed(() => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(service.value.trim()))
 const validImage = computed(() => /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$/.test(image.value.trim()))
-const composeCommand = computed(() => validService.value
-  ? `docker compose pull '${service.value.trim()}' &&\ndocker compose up -d --no-deps '${service.value.trim()}'`
+const composeCommand = computed(() => !readingImage.value && validService.value && validImage.value
+  ? String.raw`(
+set -e
+file=compose.yaml
+service='${service.value.trim()}' image='${image.value.trim()}'
+line="^([[:blank:]]*image:[[:blank:]]*)(['\"]?)thsrite/config-flow-agent[:@][[:alnum:]_.:@-]+(['\"]?)([[:space:]]*(#.*)?)$"
+grep -Eq "$line" "$file" || { echo '未找到官方 Agent 镜像行，请核对 Compose 文件。' >&2; exit 1; }
+sed -E -i.bak "s|$line|\1\2$image\3\4|" "$file"
+docker compose -f "$file" pull "$service" && docker compose -f "$file" up -d --no-deps "$service"
+)`
   : '')
 const pullCommand = computed(() => validImage.value ? `docker pull '${image.value.trim()}'` : '')
 
@@ -70,7 +81,7 @@ async function copyCommand(command: string) {
 
         <template v-if="method === 'compose'">
           <ol class="m-0 list-decimal space-y-3 pl-5">
-            <li>进入原 Compose 文件所在目录，沿用原项目名、环境文件和启动参数。备份 Compose 文件及挂载的数据；若镜像固定了旧版本标签或摘要，先修改为目标版本。</li>
+            <li>进入原 Compose 文件所在目录，沿用原项目名、环境文件和启动参数。备份挂载的数据。命令会在原文件旁保留一份 .bak 备份。</li>
             <li>
               确认 Agent 的服务名。可运行 <code>docker compose config --services</code> 查看，它不是容器名称。
               <FormField class="mt-2" label="Compose 服务名" html-for="docker-update-service" hint="安装页面生成的默认服务名为 agent；自行修改过的请填写实际名称。">
@@ -79,9 +90,10 @@ async function copyCommand(command: string) {
               <p v-if="!validService" role="alert" class="mt-1 text-destructive">请填写单个服务名，仅使用字母、数字、点、下划线或连字符，且以字母或数字开头。</p>
             </li>
             <li>
-              拉取镜像并重建该服务，保留原挂载。若原命令使用 <code>-f</code>、<code>-p</code> 或 <code>--env-file</code>，请在下方每个 <code>docker compose</code> 后补上相同参数。
-              <div v-if="composeCommand" class="mt-2 rounded-md border border-border bg-muted/40 p-3">
-                <pre class="m-0 overflow-x-auto whitespace-pre-wrap break-all text-xs"><code>{{ composeCommand }}</code></pre>
+              将 <code>file=compose.yaml</code> 改为定义该服务的实际文件。命令将该文件中所有官方 Agent 镜像统一改为 <code>{{ image }}</code>，再拉取并重建该服务。若原命令还指定了其他 Compose 文件、项目名或 <code>--env-file</code>，请在下方每个 <code>docker compose</code> 后补上相同参数。
+              <p v-if="readingImage" role="status">正在读取目标镜像…</p>
+              <div v-else-if="composeCommand" class="mt-2 rounded-md border border-border bg-muted/40 p-3">
+                <pre class="m-0 max-h-52 overflow-auto whitespace-pre-wrap break-all text-xs" tabindex="0" aria-label="Compose 更新命令"><code>{{ composeCommand }}</code></pre>
                 <Button variant="outline" size="sm" class="mt-2" @click="copyCommand(composeCommand)"><Copy class="size-3.5" />复制 Compose 命令</Button>
               </div>
             </li>

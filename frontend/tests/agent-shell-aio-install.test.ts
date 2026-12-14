@@ -4,7 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import Agents from '@/views/Agents.vue'
 import AgentDNSHA from '@/components/agents/AgentDNSHA.vue'
 import OxiDNSHAPairing from '@/components/agents/OxiDNSHAPairing.vue'
-import api, { agentApi, profileApi } from '@/api'
+import api, { agentApi, profileApi, serverDomainApi } from '@/api'
 import { notify } from '@/lib/feedback'
 import { setActiveProfileId } from '@/profileContext'
 import { AGENT_CORE_INSTALL_INTERFACE, DNS_HA_PREPARE_INTERFACE, buildInstallCommand } from '@/lib/coreInstallCommand'
@@ -12,6 +12,7 @@ import { AGENT_CORE_INSTALL_INTERFACE, DNS_HA_PREPARE_INTERFACE, buildInstallCom
 vi.mock('@/api', () => ({
   default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
   agentApi: { getAll: vi.fn(), getDeployment: vi.fn(), getUpgrade: vi.fn(), generateInstallCommand: vi.fn(), generateCoreInstallCommand: vi.fn() },
+  serverDomainApi: { get: vi.fn() },
   profileApi: { list: vi.fn() }
 }))
 vi.mock('@/lib/feedback', () => ({
@@ -43,7 +44,8 @@ afterAll(() => {
 
 beforeEach(async () => {
   vi.clearAllMocks()
-  localStorage.setItem('serverDomain', 'https://config.example.test')
+  vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: 'https://config.example.test' } } as any)
+  localStorage.setItem('serverDomain', 'https://stale.example.com')
   setActiveProfileId('default')
   vi.mocked(agentApi.getAll).mockResolvedValue({ data: [] } as any)
   vi.mocked(profileApi.list).mockResolvedValue({ data: [{ id: 'default', name: 'Default' }] } as any)
@@ -607,7 +609,7 @@ describe('curl and wget installation commands', () => {
     { mode: 'single', type: 'oxidns', includeCore: true },
     { mode: 'aio', type: 'aio', includeCore: false },
     { mode: 'aio', type: 'aio', includeCore: true }
-  ])('switches $mode $type includeCore=$includeCore without requesting another script', async ({ mode, type, includeCore }) => {
+  ])('generates the automatic download command for $mode $type includeCore=$includeCore without requesting another script', async ({ mode, type, includeCore }) => {
     if (mode === 'aio') await radio('aio')
     else if (type !== 'mihomo') await radio(type)
     if (includeCore) {
@@ -619,27 +621,18 @@ describe('curl and wget installation commands', () => {
     const output = () => document.querySelector('[aria-label="一键安装命令"] textarea') as HTMLTextAreaElement
     const curlCommand = output().value
     const url = commandUrl(curlCommand)
-    const builder = buildInstallCommand
-    expect(curlCommand).toBe(builder(url, 'curl'))
-    expect(document.querySelector('[aria-label="安装命令下载方式"] [value="curl"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(curlCommand).toBe(buildInstallCommand(url))
     expect(document.body.textContent).toContain('以 root 执行')
     expect(document.querySelectorAll('[aria-label="一键安装命令"] textarea')).toHaveLength(1)
     vi.mocked(Element.prototype.scrollIntoView).mockClear()
 
-    await radio('wget')
-    expect(output().value).toBe(builder(url, 'wget'))
-    expect(output().value).toContain(' && sh ')
-    expect(output().value).not.toMatch(/\|\s*(?:sudo\s+)?(?:ba)?sh/)
-    expect(agentApi.generateInstallCommand).toHaveBeenCalledTimes(1)
-    await radio('curl')
-    expect(output().value).toBe(curlCommand)
     expect(agentApi.generateInstallCommand).toHaveBeenCalledTimes(1)
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
     await input('agent-name', 'another-agent')
     expect(document.querySelector('[aria-label="一键安装命令"]')).toBeNull()
   })
 
-  it('switches the independent core downloader while retaining its selected core and preview', async () => {
+  it('retains the selected independent core and preview', async () => {
     await radio('aio')
     await expand('仅安装核心')
     await radio('oxidns')
@@ -647,9 +640,7 @@ describe('curl and wget installation commands', () => {
     const output = () => document.getElementById('core-install-command') as HTMLTextAreaElement
     const curlCommand = output().value
     const url = commandUrl(curlCommand)
-    expect(curlCommand).toBe(buildInstallCommand(url, 'curl'))
-    await radio('wget')
-    expect(output().value).toBe(buildInstallCommand(url, 'wget'))
+    expect(curlCommand).toBe(buildInstallCommand(url))
     expect(agentApi.generateCoreInstallCommand).toHaveBeenCalledTimes(1)
     await click('查看核心安装脚本')
     expect((document.querySelector('[aria-label="OxiDNS的独立安装脚本"]') as HTMLTextAreaElement).value).toContain('cores-installed')
@@ -659,11 +650,16 @@ describe('curl and wget installation commands', () => {
     await expand('仅安装核心')
     await click('生成OxiDNS的安装命令')
     expect(output().value).toBe(curlCommand)
-    expect(document.querySelector('[aria-label="核心安装命令下载方式"] [value="curl"]')?.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('uses the browser origin when the system address is empty', async () => {
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: '' } } as any)
+    await click('生成安装命令')
+    expect(agentApi.generateInstallCommand).toHaveBeenCalledWith(expect.objectContaining({ server_url: window.location.origin }))
   })
 
   it.each(['javascript:alert(1)', 'https://config.example.test/?token=abc', 'https://user:pass@config.example.test'])('rejects an invalid Agent-only installation URL: %s', async url => {
-    localStorage.setItem('serverDomain', url)
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: url } } as any)
     await click('生成安装命令')
     expect(agentApi.generateInstallCommand).not.toHaveBeenCalled()
     expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('HTTP / HTTPS'))
@@ -673,7 +669,7 @@ describe('curl and wget installation commands', () => {
 
 describe('short installation links', () => {
   it.each(['agent', 'core'])('keeps the configured reverse-proxy prefix for %s downloads', async kind => {
-    localStorage.setItem('serverDomain', 'https://config.example.test/panel/configflow/')
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: 'https://config.example.test/panel/configflow/' } } as any)
     if (kind === 'core') { await radio('aio'); await expand('仅安装核心') }
     await click(kind === 'core' ? '生成两个核心的安装命令' : '生成安装命令')
     const command = kind === 'core' ? (document.getElementById('core-install-command') as HTMLTextAreaElement).value
@@ -767,7 +763,7 @@ describe('independent Mihomo + OxiDNS core installation', () => {
     expect(command).toContain(`'https://config.example.test${downloadPath}'`)
     expect(command).not.toMatch(/[\r\n]/)
     expect(command).toContain('curl -fsSL ')
-    expect(command).toContain(' && sh ')
+    expect(command).toContain('sh "$f"')
     expect(command).not.toContain('sh -c ')
     expect(command).not.toContain('/opt/custom')
     expect(command).not.toContain('agent_name')
@@ -849,7 +845,7 @@ describe('independent Mihomo + OxiDNS core installation', () => {
   })
 
   it.each(['javascript:alert(1)', 'https://config.example.test/?token=abc', 'https://user:pass@config.example.test'])('rejects an invalid installation service URL: %s', async baseUrl => {
-    localStorage.setItem('serverDomain', baseUrl)
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: baseUrl } } as any)
     await radio('aio')
     await expand('仅安装核心')
     await click('生成两个核心的安装命令')
@@ -878,7 +874,7 @@ describe('independent Mihomo + OxiDNS core installation', () => {
   })
 
   it('quotes special URL characters in the generated one-line command', async () => {
-    localStorage.setItem('serverDomain', "https://config.example.test/base'$(printf_injected)/")
+    vi.mocked(serverDomainApi.get).mockResolvedValue({ data: { server_domain: "https://config.example.test/base'$(printf_injected)/" } } as any)
     await radio('aio')
     await expand('仅安装核心')
     await click('生成两个核心的安装命令')
