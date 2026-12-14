@@ -370,8 +370,8 @@ func profileAgents(ctx context.Context, r *repo.Repository, profileID string) ([
 	})
 	return out, err
 }
-func workerAgent(ctx context.Context, m *agents.Manager, id string) (*model.Agent, error) {
-	a, err := m.ReadAgent(ctx, id, false)
+func workerAgent(ctx context.Context, m *agents.Manager, id string, history bool) (*model.Agent, error) {
+	a, err := m.ReadAgent(ctx, id, history)
 	if err != nil || a == nil {
 		return nil, err
 	}

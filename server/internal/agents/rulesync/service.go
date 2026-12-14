@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -55,6 +56,7 @@ type Service struct {
 	cursor        int
 	remaining     int // records left in this sweep, across two-worker batches
 	epoch         uint64
+	retries       map[string]retryDeadline
 	retryAt       time.Time
 }
 
@@ -88,6 +90,7 @@ func New(m *agents.Manager, r *deploy.Receipts, o Options) *Service {
 		waker:         w,
 		comparisons:   map[string]comparison{},
 		pending:       map[string]bool{},
+		retries:       map[string]retryDeadline{},
 	}
 	if s.prepare == nil {
 		s.prepare = func(ctx context.Context, target deploy.Target, source *deploy.Source, baseline Baseline, settings Settings, deploymentID string, forceRefresh bool) (*deploy.Bundle, error) {
@@ -291,7 +294,12 @@ func (s *Service) Round(ctx context.Context) (e error) {
 			delete(s.comparisons, id)
 		}
 	}
-	poll, retryAt := syncSchedule(records, s.now())
+	for id := range s.retries {
+		if !ids[id] {
+			delete(s.retries, id)
+		}
+	}
+	poll, retryAt := s.syncSchedule(records, s.now())
 	busy = busy || poll
 	s.retryAt = retryAt
 	n := len(records)
@@ -350,8 +358,23 @@ func (s *Service) Round(ctx context.Context) (e error) {
 	return nil
 }
 
+type retryDeadline struct {
+	state *model.RuleSyncState
+	next  float64
+}
+
+// effectiveRetry is called under mu. Settings edits can replace persisted state
+// independently of the worker, so use an extension only for its original retry.
+func (s *Service) effectiveRetry(id string, state *model.RuleSyncState) float64 {
+	stored := value(state.RetryAt)
+	if r, ok := s.retries[id]; ok && reflect.DeepEqual(r.state, state) {
+		return r.next
+	}
+	return stored
+}
+
 // syncSchedule follows work that needs another observation without a commit.
-func syncSchedule(records []agents.RuleSyncAgent, now time.Time) (bool, time.Time) {
+func (s *Service) syncSchedule(records []agents.RuleSyncAgent, now time.Time) (bool, time.Time) {
 	var retry time.Time
 	for i := range records {
 		r := &records[i]
@@ -365,7 +388,7 @@ func syncSchedule(records []agents.RuleSyncAgent, now time.Time) (bool, time.Tim
 		if state == nil {
 			continue
 		}
-		if at := value(state.RetryAt); at > nowSeconds(now) {
+		if at := s.effectiveRetry(r.ID, state); at > nowSeconds(now) {
 			wait := min(at-nowSeconds(now), IdleFallback.Seconds())
 			deadline := now.Add(time.Duration(wait * float64(time.Second)))
 			if retry.IsZero() || deadline.Before(retry) {
@@ -411,11 +434,24 @@ func (s *Service) saveState(ctx context.Context, id string, next model.RuleSyncS
 	if e != nil {
 		return e
 	}
-	after, e := stateWithoutTime(&next, true)
+	compare := next
+	extend := (next.Status == "failed" || next.Status == "blocked") && previous.RetryAt != nil && next.RetryAt != nil && *next.RetryAt > *previous.RetryAt
+	if extend {
+		compare.RetryAt = previous.RetryAt
+		if next.Message != previous.Message {
+			compare.Message = safeText(ctx, s.m, record, next.Message)
+		}
+	}
+	after, e := stateWithoutTime(&compare, true)
 	if e != nil {
 		return e
 	}
 	if bytesEqualJSON(before, after) {
+		if extend {
+			s.mu.Lock()
+			s.retries[id] = retryDeadline{previous, *next.RetryAt}
+			s.mu.Unlock()
+		}
 		return nil
 	}
 	next.Message = safeText(ctx, s.m, record, next.Message)
@@ -426,6 +462,9 @@ func (s *Service) saveState(ctx context.Context, id string, next model.RuleSyncS
 	if e = persistSync(ctx, s.m, id, nil, &next); e != nil {
 		return e
 	}
+	s.mu.Lock()
+	delete(s.retries, id)
+	s.mu.Unlock()
 	if previous.Status != next.Status || previous.Message != next.Message {
 		logState(ctx, s.m, record, next.Status, next.Message)
 	}
