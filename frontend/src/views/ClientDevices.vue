@@ -5,8 +5,8 @@
         <span v-if="state && (fromAgent || fromProfile)" class="min-w-0 max-w-48 truncate rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground" :title="`配置空间：${state.profile_name}`">配置：{{ state.profile_name }}</span>
       </template>
       <template #actions>
-        <Button v-if="fromAgent" variant="outline" class="min-h-11" @click="router.push(oxidnsMonitorPath(fromAgent))"><ArrowLeft class="size-4" />返回 OxiDNS 面板</Button>
-        <Button v-else-if="backTo" variant="outline" class="min-h-11" @click="router.push(backTo)"><ArrowLeft class="size-4" />{{ fromSetup ? '返回配置向导' : '返回上游路由' }}</Button>
+        <Button v-if="fromAgent" variant="outline" class="min-h-11" @click="router.push(oxidnsMonitorPath(fromAgent))"><ArrowLeft class="size-4" /><span>返回<span class="max-sm:sr-only"> OxiDNS 面板</span></span></Button>
+        <Button v-else-if="backTo" variant="outline" class="min-h-11" @click="router.push(backTo)"><ArrowLeft class="size-4" /><span>返回<span class="max-sm:sr-only">{{ fromSetup ? '配置向导' : '上游路由' }}</span></span></Button>
         <Button variant="outline" class="min-h-11 max-sm:size-11 max-sm:gap-0" aria-label="重新载入" title="重新载入设备和路由器" :disabled="loading || publishing || fixing" @click="reload">
           <RefreshCw class="size-4" :class="{ 'animate-spin motion-reduce:animate-none': loading || discovering }" /><span class="max-sm:sr-only">重新载入</span>
         </Button>

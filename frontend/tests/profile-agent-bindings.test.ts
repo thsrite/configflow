@@ -31,6 +31,7 @@ async function selectTarget(wrapper: VueWrapper) {
   await flushPromises()
 }
 async function renderPage() {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} })))
   const wrapper = shallowMount(Profiles, { global: { renderStubDefaultSlot: true, stubs: { Button: false } } })
   wrappers.push(wrapper)
   await flushPromises()
@@ -174,5 +175,31 @@ describe('default profile', () => {
     expect(vi.mocked(confirm).mock.calls[0][0]).toContain('已绑定的设备保持原配置空间')
     expect(profileApi.setDefault).toHaveBeenCalledWith('outside')
     expect(notify.success).toHaveBeenCalledWith('默认配置空间已改为「外面」')
+  })
+})
+
+describe('手机配置空间', () => {
+  it('展开空间详情不会切换配置，名称、绑定和管理操作均可访问', async () => {
+    const wrapper = mount(Profiles, { attachTo: document.body, global: { stubs: { ProfileAccessToken: true } } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    const current = store.activeProfileId.value
+    expect(wrapper.text()).toContain('绑定 2 台设备')
+    expect(wrapper.find('profile-access-token-stub').exists()).toBe(false)
+    await wrapper.get('[aria-label="外面 的配置详情和专属访问令牌"]').trigger('click')
+    expect(wrapper.get('profile-access-token-stub').attributes('profileid')).toBe('outside')
+    expect(wrapper.text()).toContain('外面代理、外面 DNS')
+    expect(store.activeProfileId.value).toBe(current)
+    await wrapper.get('input[placeholder="搜索配置"]').setValue('outside')
+    expect(wrapper.text()).toContain('1 个配置空间')
+    expect(wrapper.find('[aria-label="家里 的更多操作"]').exists()).toBe(false)
+    await wrapper.get('[aria-label="外面 的更多操作"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    expect(items.map(item => item.textContent?.trim())).toEqual(['编辑', '设为默认', '查看 / 解绑设备', '创建副本', '导出', '删除'])
+    items.at(-1)!.click()
+    await flushPromises()
+    expect(profileApi.agentBindings).toHaveBeenCalledWith('outside')
+    expect(wrapper.getComponent(ProfileAgentBindings).props('deleteRequested')).toBe(true)
   })
 })

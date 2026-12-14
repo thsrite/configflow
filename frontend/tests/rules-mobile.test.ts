@@ -116,6 +116,33 @@ describe('rules on a phone', () => {
     document.body.querySelectorAll('[role="dialog"]').forEach(dialog => dialog.remove())
   })
 
+  it('filters grouped rules without exposing partial group actions, then restores full ordering', async () => {
+    const wrapper = await render()
+    const search = wrapper.get('input[placeholder="搜索规则或策略"]')
+    await search.setValue('B.TEST')
+    expect(heads(wrapper)).toHaveLength(0)
+    expect(rowValues(wrapper)).toEqual(['b.test'])
+    await clickText('规则集')
+    expect(wrapper.text()).toContain('没有匹配的规则')
+    await clickText('重置筛选')
+    expect(heads(wrapper).length).toBeGreaterThan(0)
+    await search.setValue('Home')
+    expect(rowValues(wrapper)).toEqual(['192.168.0.0/24'])
+    await clickText('调整顺序')
+    expect(wrapper.findAll('[data-reorder-item]').length).toBeGreaterThan(1)
+  })
+
+  it('keeps the card view accessible in the header menu', async () => {
+    const wrapper = await render()
+    await wrapper.get('button[aria-label="更多"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    items.find(item => item.textContent?.trim() === '卡片视图')!.click()
+    await flushPromises()
+    expect(wrapper.find('.rule-row').exists()).toBe(false)
+    expect(wrapper.get('#sortable-rules').text()).toContain('lan')
+  })
+
   it('marks disabled rules in text because the eye icon is gone', async () => {
     network.state.rules[0].enabled = false
     const wrapper = await render()

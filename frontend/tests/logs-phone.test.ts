@@ -68,6 +68,17 @@ describe('system logs on phones', () => {
     expect(long.get('.log-level').text()).toBe('WARN')
   })
 
+  it('keeps each level toggle independent from its smaller label', async () => {
+    const wrapper = await render()
+    const levels = wrapper.get('[aria-label="按级别筛选"]').findAll('button')
+    expect(levels.map(level => level.text())).toEqual(['DEBUG', 'INFO', 'WARN', 'ERROR'])
+    await levels[1].get('span').trigger('click')
+    expect(levels[1].attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('.logs-list').text()).not.toContain('Short synthetic message')
+    await levels[1].trigger('click')
+    expect(wrapper.get('.logs-list').text()).toContain('Short synthetic message')
+  })
+
   it('clamps long messages to three lines and expands them on tap without losing text', async () => {
     const wrapper = await render()
     const message = () => wrapper.findAll('.log-row')[1].get('.log-message')

@@ -8,7 +8,7 @@ vi.mock('sortablejs', () => ({ default: { create: vi.fn(() => ({ destroy: vi.fn(
 
 vi.mock('@/api', () => ({
   default: { get: vi.fn(), post: vi.fn() },
-  nodeApi: { getAll: vi.fn(), latency: vi.fn(), testLatency: vi.fn(), update: vi.fn() },
+  nodeApi: { getAll: vi.fn(), latency: vi.fn(), latencySettings: vi.fn(), testLatency: vi.fn(), update: vi.fn() },
   profileApi: { list: vi.fn() }
 }))
 
@@ -152,4 +152,26 @@ describe('节点库手机布局', () => {
     const items = await openMenu('日本 02')
     expect(items.map(item => item.textContent?.trim())).toContain('启用')
   })
+})
+
+it('手机保留全选，收起筛选时仍按来源过滤，更多菜单可打开测速设置', async () => {
+  vi.mocked(nodeApi.latencySettings).mockResolvedValue({ data: { success: true, mode: 'system' } } as any)
+  await render()
+  expect(wrapper!.text()).toContain('3 个节点')
+  const filter = wrapper!.get('button[aria-label="筛选节点"]')
+  await filter.trigger('click')
+  await wrapper!.get('[aria-label="按来源筛选"]').findAll('button')[1].trigger('click')
+  await filter.trigger('click')
+  expect(wrapper!.find('[aria-label="按来源筛选"]').exists()).toBe(false)
+  expect(wrapper!.text()).toContain('1 个节点')
+  expect(wrapper!.text()).toContain('全选')
+  expect(wrapper!.find('[aria-label="测速设置"]').exists()).toBe(false)
+  await wrapper!.get('[aria-label="节点库更多操作"]').trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+  expect(items.map(item => item.textContent?.trim())).toEqual(['批量添加', '调整顺序', '测速设置'])
+  items[2].click()
+  await flushPromises()
+  expect(nodeApi.latencySettings).toHaveBeenCalledOnce()
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('测速设置')
 })

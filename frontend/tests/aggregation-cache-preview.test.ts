@@ -35,6 +35,7 @@ afterEach(() => {
   wrapper?.unmount()
   document.body.innerHTML = ''
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 async function click(text: string) {
@@ -44,12 +45,16 @@ async function click(text: string) {
   await flushPromises()
 }
 
-async function openMember() {
+async function openPage() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: SubscriptionAggregation }] })
   await router.push('/')
   await router.isReady()
   wrapper = mount(SubscriptionAggregation, { attachTo: document.body, global: { plugins: [router] } })
   await flushPromises()
+}
+
+async function openMember() {
+  await openPage()
   await click('预览节点')
   const source = Array.from(document.querySelectorAll('button')).find(item => item.textContent?.includes('Feed'))
   expect(source).toBeTruthy()
@@ -82,4 +87,16 @@ it('shows a cache read error without retrying upstream', async () => {
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('读取缓存失败')
   expect(document.body.textContent).not.toContain('暂无可用缓存')
   expect(api.post).not.toHaveBeenCalled()
+})
+
+it('keeps mobile membership details separate from fetching a preview', async () => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })))
+  await openPage()
+  expect(wrapper!.text()).toContain('订阅 1 · 独立节点 0')
+  await wrapper!.get('[aria-label="Aggregate 的来源和过滤条件"]').trigger('click')
+  expect(wrapper!.text()).toContain('包含订阅：Feed')
+  expect(api.get).not.toHaveBeenCalledWith('/aggregations/a/preview')
+  await wrapper!.get('[aria-label="预览 Aggregate 节点"]').trigger('click')
+  await flushPromises()
+  expect(document.body.textContent).toContain('Aggregate node')
 })

@@ -2,17 +2,18 @@
   <div class="logs-page">
     <PageHeader title="日志" class="logs-page-header">
       <template #actions>
-        <div class="flex w-full flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap gap-1.5" role="group" aria-label="按级别筛选">
+        <div class="flex w-full flex-wrap items-center justify-between gap-2 max-sm:w-auto max-sm:gap-1">
+          <div class="flex flex-wrap gap-1.5 max-sm:gap-0.5" role="group" aria-label="按级别筛选">
             <button
               v-for="level in LEVELS"
               :key="level"
               type="button"
-              class="chip font-mono"
+              :class="isPhone ? 'group grid size-11 cursor-pointer place-items-center rounded-md focus-visible:outline-2 focus-visible:outline-ring' : 'chip font-mono'"
               :aria-pressed="levelsOn.has(level)"
               @click="toggleLevel(level)"
             >
-              {{ level }}
+              <span v-if="isPhone" class="chip h-7 w-full justify-center px-0 font-mono transition-colors group-hover:border-foreground group-aria-pressed:border-foreground group-aria-pressed:bg-foreground group-aria-pressed:text-background">{{ level }}</span>
+              <template v-else>{{ level }}</template>
             </button>
           </div>
           <Button variant="outline" class="ml-auto border-border/60 bg-background/40 max-sm:size-11 max-sm:shrink-0 max-sm:gap-0" :aria-label="paused ? '继续日志尾随' : '暂停日志尾随'" :title="paused ? '继续日志尾随' : '暂停日志尾随'" @click="togglePause">

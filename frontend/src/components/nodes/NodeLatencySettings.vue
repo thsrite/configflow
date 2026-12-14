@@ -1,5 +1,5 @@
 <template>
-  <Button variant="outline" class="border-border/60 bg-background/40 max-sm:size-11 max-sm:px-0" aria-label="测速设置" title="测速设置" :disabled="disabled" @click="openSettings">
+  <Button v-if="!hideTrigger" variant="outline" class="border-border/60 bg-background/40" aria-label="测速设置" title="测速设置" :disabled="disabled" @click="openSettings">
     <Settings2 class="size-4" /><span class="max-sm:hidden">测速设置</span>
   </Button>
   <Dialog :open="open" @update:open="value => { if (!busy) open = value }">
@@ -68,7 +68,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { notify } from '@/lib/feedback'
 import { optionHelp } from '@/lib/optionCopy'
 
-const props = defineProps<{ disabled?: boolean }>()
+const props = defineProps<{ disabled?: boolean; hideTrigger?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
 const modes: Array<{ value: NodeLatencyDnsMode; label: string }> = [{ value: 'system', label: '系统 DNS' }, { value: 'custom', label: '自定义 DNS' }]
 // Port 443 is not taken over by a gateway's DNS hijack, and an IP needs no bootstrap lookup.
@@ -127,6 +127,7 @@ function useDirectDoh() {
   bootstrap.value = ''
   focusField('node-latency-dns')
 }
+defineExpose({ openSettings })
 async function openSettings() { if (!props.disabled) { open.value = true; await load() } }
 async function load() {
   const version = ++loadVersion
