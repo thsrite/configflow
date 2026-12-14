@@ -350,7 +350,7 @@ func legacyNodeTest(document *nativeDoc, plugins map[string]*Node, servers []ser
 		return false
 	}
 	for tag := range reached {
-		if tag != entry && isOneOf(get(plugins[tag], "type"), "sequence", "fallback") {
+		if tag != entry && isOneOf(get(plugins[tag], "type"), "sequence", "fallback", "load_balance") {
 			return false
 		}
 	}

@@ -17,8 +17,8 @@ import (
 	"configflow/internal/weburl"
 )
 
-// Cross-field checks of OxiDNS 1.6.1 plugin arguments (official docs and
-// factory parsers at bd183f69). Never normalizes or deletes user values.
+// Cross-field checks of OxiDNS 1.7.1 plugin arguments (official docs and
+// factory parsers at acc6155b). Never normalizes or deletes user values.
 
 var u32 = big.NewInt(4294967295)
 
@@ -600,6 +600,18 @@ func collectPluginIssues(plugin *Node, index int) []Issue {
 		for j, entry := range items(get(args, key)) {
 			if !isStr(entry) || deferred(entry) || strings.TrimSpace(entry.Value) == "" || strings.HasPrefix(strings.TrimLeftFunc(entry.Value, unicode.IsSpace), "#") {
 				continue
+			}
+			if kind == "hosts" {
+				format := get(args, "format")
+				if deferred(format) {
+					continue
+				}
+				if equal(format, S("standard")) {
+					if !validStandardHostsLine(entry.Value) {
+						errorAt(P(key, j), messageStandardHosts, "rule")
+					}
+					continue
+				}
 			}
 			tokens := strings.Fields(entry.Value)
 			if kind == "hosts" && len(tokens) < 2 {

@@ -22,7 +22,7 @@ import (
 	"configflow/internal/yamlx"
 )
 
-// Validation follows the pinned OxiDNS 1.6.1 schema embedded in schemas/ (checked against backend/schemas/oxidns).
+// Validation follows the pinned OxiDNS schema embedded in schemas/.
 // It never changes the document; the Agent runs the core's own check before
 // activation.
 
@@ -113,6 +113,7 @@ func init() { schemas() }
 
 var catalog struct {
 	once    sync.Once
+	version string
 	global  *Schema
 	plugins map[string]*Schema
 	codes   map[string][]string
@@ -132,15 +133,21 @@ func schemaFile(name string, out any) {
 func schemas() (*Schema, map[string]*Schema) {
 	catalog.once.Do(func() {
 		var global struct {
+			Version string             `json:"version"`
 			Global  *Schema            `json:"global"`
 			Plugins map[string]*Schema `json:"plugins"`
 		}
 		var plugins struct {
+			Version string             `json:"version"`
 			Plugins map[string]*Schema `json:"plugins"`
 		}
 		schemaFile("global.json", &global)
 		schemaFile("plugins.json", &plugins)
 		schemaFile("dns-codes.json", &catalog.codes)
+		if global.Version == "" || global.Version != plugins.Version {
+			panic("oxidns: inconsistent embedded schema versions")
+		}
+		catalog.version = global.Version
 		catalog.global, catalog.plugins = global.Global, global.Plugins
 		for k, v := range plugins.Plugins {
 			catalog.plugins[k] = v

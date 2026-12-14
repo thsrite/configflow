@@ -14,3 +14,9 @@ JSON 边界遵守共享 yamlx.ToJSON 的实际 token：大整数源码被 yaml.v
 参考传输 JSON 的对象键统一排序，避免 Python 根据内部字典构造顺序输出不同字节；数组和所有值保持原样。产品 JSON 不改。JSON 对象键排序那一轮重录的 12 份 transcript 输入 key 集及解析后输入/输出逐项相等，变动仅为来源指纹和传输对象成员顺序。
 
 后续 MosDNS 字符串/对象 union 修复改变了合法 mixed list 的参考输入投影，具体195组替代与7组新增对照见 n8-9-dns 报告；共同输入的实际 Python 输出结构仍无变化，原冻结语料不改。
+
+## OxiDNS 1.7.1
+
+保留 1.6.1 的原始录制。比较时仅更新校验结果的版本、`fallback_threshold` 下限提示及 RouterOS 两个新增可选参数的未设置状态。未配置的 `scope` 和 `target_scope` 值为 null，编辑权限沿用录制中同层 `distance` 的权限，`absent` 为 true。
+
+`native-validation-expectations.json` 另登记 10 个明确将 `fallback_threshold` 设为整数 0 的输入。这些输入从 1.7 起通过该项校验，其中 8 个仍需定位到后续首个无效的开关或规则 ID 数组。其余 2 个逐项比对完整输出，一项沿用原输入中的完整设置，一项按仓库默认设置补齐缺失字段。

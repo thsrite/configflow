@@ -317,8 +317,9 @@ func CustomFiles(p *Profile) ([]File, error) {
 	}
 	view := readSettingsView(settings)
 	var native map[string]bool
+	var document *nativeDoc
 	if view.isNative() {
-		document, err := NativeDocument(settings, true, nil)
+		document, err = NativeDocument(settings, true, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -328,7 +329,7 @@ func CustomFiles(p *Profile) ([]File, error) {
 	}
 	files := []File{}
 	if hosts := view.CustomHosts; (native == nil || native["rules/custom_hosts.txt"]) && hosts.OK && strings.TrimSpace(hosts.Value) != "" {
-		content, err := HostsFileContent(hosts.Value)
+		content, err := customHostsContent(document, hosts.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -349,12 +350,57 @@ var (
 	legacyName = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?\.?$`)
 )
 
+// customHostsContent follows the actual file reference, including renamed
+// plugins and included documents. A single file can only use one syntax.
+func customHostsContent(document *nativeDoc, text string) (string, error) {
+	var standard, native bool
+	for _, plugin := range items(get(document, "plugins")) {
+		if !equal(get(plugin, "type"), S("hosts")) {
+			continue
+		}
+		args := get(plugin, "args")
+		files := get(args, "files")
+		if !containsStr(files, "./rules/custom_hosts.txt") && !containsStr(files, "rules/custom_hosts.txt") {
+			continue
+		}
+		if equal(get(args, "format"), S("standard")) {
+			standard = true
+		} else {
+			native = true
+		}
+	}
+	if standard && native {
+		return "", fail(messageMixedHostsFormats)
+	}
+	return hostsFileContent(text, standard)
+}
+
+// OxiDNS parses a Rust IpAddr, which excludes IPv6 zone identifiers.
+func unscopedIP(value string) bool {
+	ip, err := netip.ParseAddr(value)
+	return err == nil && ip.Zone() == ""
+}
+
+func validStandardHostsLine(line string) bool {
+	rule, _, _ := strings.Cut(line, "#")
+	fields := strings.Fields(rule)
+	return len(fields) == 0 || len(fields) >= 2 && unscopedIP(fields[0])
+}
+
 // HostsFileContent keeps native hosts rules (matcher ip...) and converts
 // unambiguous legacy "IP name [alias...]" rows; line endings are kept.
 func HostsFileContent(text string) (string, error) {
-	isIP := func(value string) bool {
-		_, err := netip.ParseAddr(value)
-		return err == nil && !strings.Contains(value, "%")
+	return hostsFileContent(text, false)
+}
+
+func hostsFileContent(text string, standard bool) (string, error) {
+	if standard {
+		for number, raw := range textx.SplitLines(text, false) {
+			if !validStandardHostsLine(raw) {
+				return "", fail(fmt.Sprintf(messageStandardHostsLine, number+1))
+			}
+		}
+		return text, nil
 	}
 	isLegacyName := func(value string) bool {
 		if hasPrefix(value, "full:", "domain:", "keyword:", "regexp:") {
@@ -370,16 +416,16 @@ func HostsFileContent(text string) (string, error) {
 		fields := strings.Fields(rule)
 		allIPs := len(fields) >= 2
 		for _, v := range fields[min(1, len(fields)):] {
-			allIPs = allIPs && isIP(v)
+			allIPs = allIPs && unscopedIP(v)
 		}
 		switch {
 		case len(fields) == 0, allIPs:
 			out.WriteString(raw)
 			continue
-		case len(fields) >= 2 && isIP(fields[0]):
+		case len(fields) >= 2 && unscopedIP(fields[0]):
 			names := true
 			for _, v := range fields[1:] {
-				names = names && !isIP(v) && isLegacyName(v)
+				names = names && !unscopedIP(v) && isLegacyName(v)
 			}
 			if names {
 				converted := make([]string, len(fields)-1)
@@ -570,6 +616,15 @@ func Generate(p *Profile, baseURL string) (string, error) {
 	settings, err := NormalizeSettings(p.Settings(), true)
 	if err != nil {
 		return "", err
+	}
+	// Keep legacy drafts with memory_tail: 0 editable, but enforce the same
+	// positive limit as native validation when publishing a template directly.
+	if !readSettingsView(settings).isNative() && isTrue(at(settings, "query_recorder", "enabled")) {
+		_, plugins := schemas()
+		schema := plugins["query_recorder"].Properties["memory_tail"]
+		if issues := ValidateSchema(at(settings, "query_recorder", "args", "memory_tail"), schema, P("query_recorder", "args", "memory_tail")); hasError(issues) {
+			return "", &ValidationError{issues}
+		}
 	}
 	return generate(settings, p, baseURL)
 }

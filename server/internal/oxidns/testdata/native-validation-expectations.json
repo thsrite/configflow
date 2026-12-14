@@ -122,6 +122,418 @@
     "out": [],
     "reason": "native scalar and day-list type constraints"
   },
+  "normalize:36a91366ea5cd4850661fbeeba72a47a88e1ada04034b681768f6e30a1388430": {
+    "fn": "normalize",
+    "out": {
+      "additional_files": [],
+      "adguard": {
+        "content": "",
+        "enabled": false,
+        "mode": "nxdomain",
+        "urls": []
+      },
+      "aggregate_rules": true,
+      "always_standby": false,
+      "api": {
+        "enabled": true,
+        "listen": "127.0.0.1:9199",
+        "password": "",
+        "ssl": {},
+        "username": "",
+        "webui_root": ""
+      },
+      "block_qtypes": [
+        65,
+        255
+      ],
+      "cache_dump_enabled": false,
+      "cache_dump_file": "./state/cache.dump",
+      "cache_dump_interval": 300,
+      "cache_enabled": true,
+      "cache_lazy_ttl": 3600,
+      "cache_size": 10240,
+      "config_mode": "template",
+      "custom_config": "runtime: 5",
+      "custom_hosts": "",
+      "custom_match_position": "tail",
+      "custom_matches": [],
+      "default_forward": "forward_remote",
+      "device_policies": [],
+      "direct_rules": [],
+      "direct_rulesets": [],
+      "dynamic_domain_set": {
+        "args": {
+          "batch_size": 256,
+          "bootstrap_rules": [],
+          "flush_interval_ms": 200,
+          "path": "./state/learned-domains.txt",
+          "queue_size": 1024
+        },
+        "enabled": false,
+        "learn": false,
+        "learn_args": {
+          "answer_required": true,
+          "async": true,
+          "error_mode": "continue",
+          "phase": "after",
+          "qtypes": [
+            "A",
+            "AAAA"
+          ],
+          "questions": "first",
+          "rule_kind": "full",
+          "success_only": true,
+          "timeout": "1s"
+        },
+        "route": "direct"
+      },
+      "fallback_concurrent": 2,
+      "fallback_dns": "",
+      "fallback_threshold": 0,
+      "ip_selector": {
+        "args": {
+          "cache": {
+            "enabled": true,
+            "failure_ttl": 60,
+            "size": 4096,
+            "ttl": 3600
+          },
+          "dnssec_policy": "reorder_only",
+          "max_parallel_probes": 64,
+          "max_wait": 1000,
+          "probe_methods": [
+            "tcp:443",
+            "tcp:80"
+          ],
+          "probe_stagger": 200,
+          "probe_timeout": 600,
+          "selection_mode": "background",
+          "top_n": 0
+        },
+        "enabled": false
+      },
+      "listen": "0.0.0.0:53",
+      "local_concurrent": 2,
+      "local_dns": "",
+      "log": {
+        "file": "",
+        "level": "info",
+        "max_files": 7,
+        "rotation": "daily"
+      },
+      "metrics_enabled": true,
+      "native_config": "",
+      "prefer_ipv4": true,
+      "probe_cache_enabled": true,
+      "probe_cache_size": 2048,
+      "proxy_rules": [],
+      "proxy_rulesets": [],
+      "query_recorder": {
+        "args": {
+          "batch_size": 256,
+          "cleanup_interval_hours": 100000000000000000000,
+          "flush_interval_ms": 200,
+          "memory_tail": 100000000000000000000,
+          "path": "./",
+          "queue_size": false,
+          "reader_concurrency": 2,
+          "retention_days": 7
+        },
+        "enabled": false
+      },
+      "remote_concurrent": 1,
+      "remote_dns": "- {1: x, addr: udp://192.0.2.1}",
+      "remote_ttl": 1,
+      "ros_address_list": {
+        "args": {
+          "address": "",
+          "address_list4": "oxidns",
+          "address_list6": "oxidns",
+          "async": true,
+          "cleanup_on_shutdown": true,
+          "comment_prefix": "configflow",
+          "max_ttl": 3600,
+          "min_ttl": 60,
+          "password": "",
+          "queue_capacity": 16384,
+          "username": ""
+        },
+        "enabled": false
+      },
+      "ros_route": {
+        "args": {
+          "address": "",
+          "async": true,
+          "cleanup_on_shutdown": true,
+          "comment_prefix": "configflow",
+          "distance": 100,
+          "gateway4": "",
+          "gateway6": "",
+          "max_ttl": 3600,
+          "min_ttl": 60,
+          "password": "",
+          "queue_capacity": 16384,
+          "routing_table": "",
+          "username": ""
+        },
+        "enabled": false
+      },
+      "rule_actions": {},
+      "rule_dns_follow": [],
+      "rule_dns_parked": {},
+      "rule_update": {
+        "args": {
+          "outbound": "",
+          "schedule": "30 3 * * *",
+          "socks5": "",
+          "timeout": "60s",
+          "timezone": "Asia/Shanghai"
+        },
+        "enabled": false
+      },
+      "tcp_enabled": true,
+      "worker_threads": 2
+    },
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "normalize:36dd52cba1911ca857f635de6a721ee169754778c24968722dd8ebd2f76d0de2": {
+    "fn": "normalize",
+    "out": {
+      "additional_files": [],
+      "adguard": {
+        "content": "||ads.example.com^",
+        "enabled": true,
+        "mode": "nxdomain",
+        "urls": []
+      },
+      "aggregate_rules": true,
+      "always_standby": false,
+      "api": {
+        "enabled": true,
+        "listen": "127.0.0.1:9199",
+        "password": "",
+        "ssl": {},
+        "username": "",
+        "webui_root": ""
+      },
+      "block_qtypes": [
+        65,
+        255
+      ],
+      "cache_dump_enabled": true,
+      "cache_dump_file": "./state/cache.dump",
+      "cache_dump_interval": 300,
+      "cache_enabled": true,
+      "cache_lazy_ttl": 3600,
+      "cache_size": 10240,
+      "config_mode": "template",
+      "custom_config": "",
+      "custom_hosts": "",
+      "custom_match_position": "tail",
+      "custom_matches": [],
+      "default_forward": "forward_remote",
+      "device_policies": [],
+      "direct_rules": [],
+      "direct_rulesets": [],
+      "dynamic_domain_set": {
+        "args": {
+          "batch_size": 256,
+          "bootstrap_rules": [],
+          "flush_interval_ms": 200,
+          "path": "./state/learned-domains.txt",
+          "queue_size": 1024
+        },
+        "enabled": true,
+        "learn": false,
+        "learn_args": {
+          "answer_required": true,
+          "async": true,
+          "error_mode": "continue",
+          "phase": "after",
+          "qtypes": [
+            "A",
+            "AAAA"
+          ],
+          "questions": "first",
+          "rule_kind": "full",
+          "success_only": true,
+          "timeout": "1s"
+        },
+        "route": "direct"
+      },
+      "fallback_concurrent": 2,
+      "fallback_dns": "",
+      "fallback_threshold": 0,
+      "ip_selector": {
+        "args": {
+          "cache": {
+            "enabled": true,
+            "failure_ttl": 60,
+            "size": 4096,
+            "ttl": 3600
+          },
+          "dnssec_policy": "reorder_only",
+          "max_parallel_probes": 64,
+          "max_wait": 1000,
+          "probe_methods": [
+            "tcp:443",
+            "tcp:80"
+          ],
+          "probe_stagger": 200,
+          "probe_timeout": 600,
+          "selection_mode": "background",
+          "top_n": 0
+        },
+        "enabled": true
+      },
+      "listen": "0.0.0.0:53",
+      "local_concurrent": 2,
+      "local_dns": "",
+      "log": {
+        "file": "",
+        "level": "info",
+        "max_files": 7,
+        "rotation": "daily"
+      },
+      "metrics_enabled": true,
+      "native_config": "",
+      "prefer_ipv4": true,
+      "probe_cache_enabled": true,
+      "probe_cache_size": 2048,
+      "proxy_rules": [],
+      "proxy_rulesets": [],
+      "query_recorder": {
+        "args": {
+          "batch_size": 256,
+          "cleanup_interval_hours": 1,
+          "flush_interval_ms": 200,
+          "memory_tail": 1024,
+          "path": "./state/queries.db",
+          "queue_size": 8192,
+          "reader_concurrency": 2,
+          "retention_days": 7
+        },
+        "enabled": true
+      },
+      "remote_concurrent": 1,
+      "remote_dns": "",
+      "remote_ttl": 1,
+      "ros_address_list": {
+        "args": {
+          "address": "192.0.2.1:8728",
+          "address_list4": "oxidns",
+          "address_list6": "oxidns",
+          "async": true,
+          "cleanup_on_shutdown": true,
+          "comment_prefix": "configflow",
+          "max_ttl": 3600,
+          "min_ttl": 60,
+          "password": "synthetic-password",
+          "queue_capacity": 16384,
+          "username": "synthetic-user"
+        },
+        "enabled": true
+      },
+      "ros_route": {
+        "args": {
+          "address": "192.0.2.1:8728",
+          "async": true,
+          "cleanup_on_shutdown": true,
+          "comment_prefix": "configflow",
+          "distance": 100,
+          "gateway4": "192.0.2.254",
+          "gateway6": "",
+          "max_ttl": 3600,
+          "min_ttl": 60,
+          "password": "synthetic-password",
+          "queue_capacity": 16384,
+          "routing_table": "synthetic-table",
+          "username": "synthetic-user"
+        },
+        "enabled": true
+      },
+      "rule_actions": {},
+      "rule_dns_follow": [],
+      "rule_dns_parked": {},
+      "rule_update": {
+        "args": {
+          "outbound": "",
+          "schedule": "30 3 * * *",
+          "socks5": "",
+          "timeout": "60s",
+          "timezone": "Asia/Shanghai"
+        },
+        "enabled": true
+      },
+      "tcp_enabled": true,
+      "worker_threads": 2
+    },
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "normalize:4f92656a4c9887e33f24f361b723c6db55c338f0cfcebb5f1224ed4e92c92d4e": {
+    "err": [
+      "OxidnsSettingsError",
+      "direct_rulesets 必须为规则 ID 数组"
+    ],
+    "fn": "normalize",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "normalize:51cc6a4a5f94ad7a3617927788bfaa87c43f71dca5fb3af8c7454f3b4de09df0": {
+    "err": [
+      "OxidnsSettingsError",
+      "probe_cache_enabled 必须为布尔值"
+    ],
+    "fn": "normalize",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "normalize:5fe06683d49940d0a7a137fdd907536183704e80d64fc6de9df8fdd0fff2ef3a": {
+    "err": [
+      "OxidnsSettingsError",
+      "proxy_rules 必须为规则 ID 数组"
+    ],
+    "fn": "normalize",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "normalize:6fb02b9f7962fbb60ee04be7b8c8a0542975416765d9405440bdf796aa3c0a2c": {
+    "err": [
+      "OxidnsSettingsError",
+      "aggregate_rules 必须为布尔值"
+    ],
+    "fn": "normalize",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "normalize:8c677f27da78257cebce6a4cfd85130beca9b04a3de7d86181cabd0ceb24dbca": {
+    "err": [
+      "OxidnsSettingsError",
+      "cache_dump_enabled 必须为布尔值"
+    ],
+    "fn": "normalize",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "normalize:951a18358a8a38e479c798b785ce053504b291cf589162d14e1a5b46369cc999": {
+    "err": [
+      "OxidnsSettingsError",
+      "proxy_rules 必须为规则 ID 数组"
+    ],
+    "fn": "normalize",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "normalize:aa082f18fcdea2f13779f7efaf3756897e0cb8a3be3ccb12622c8b0ec4136b11": {
+    "err": [
+      "OxidnsSettingsError",
+      "proxy_rules 必须为规则 ID 数组"
+    ],
+    "fn": "normalize",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "normalize:dcb4fb06e80c63b734deb1d2c2b1ed3f72f1d7787c6f8759aa4ec63cc1dfba3a": {
+    "err": [
+      "OxidnsSettingsError",
+      "probe_cache_enabled 必须为布尔值"
+    ],
+    "fn": "normalize",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
   "require_valid_document:20957b2d30a94138e595820d5963161268d65745f0886e5b2dbc55e85cfadd03": {
     "err": [
       "OxidnsValidationError",

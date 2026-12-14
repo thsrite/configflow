@@ -650,5 +650,5 @@ func ValidateSettings(settings *Node, p *Profile, baseURL string) (Validation, e
 	if issues == nil {
 		issues = []Issue{}
 	}
-	return Validation{Valid: !hasError(issues), Issues: issues, SchemaVersion: "1.6.1", CoreCheckRequired: true}, nil
+	return Validation{Valid: !hasError(issues), Issues: issues, SchemaVersion: catalog.version, CoreCheckRequired: true}, nil
 }

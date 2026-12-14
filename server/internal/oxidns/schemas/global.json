@@ -1,9 +1,9 @@
 {
-  "version": "1.6.1",
+  "version": "1.7.1",
   "source": {
     "repository": "https://github.com/svenshi/oxidns",
-    "commit": "bd183f69348aa9c78c3b92bddbce28651d2bf66e",
-    "audited_at": "2026-10-16",
+    "commit": "acc6155beec9c99bb77e3c792a681a84dcb7cb12",
+    "audited_at": "2026-12-14",
     "documentation": [
       "https://oxidns.org/configuration/global/",
       "https://oxidns.org/plugin-reference/executor/resolution/",

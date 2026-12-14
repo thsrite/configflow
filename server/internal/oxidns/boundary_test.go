@@ -409,6 +409,10 @@ func compareFrozen(r row, got *Node, err error) string {
 	if r.Err != nil && settingsClasses[r.Err[0]] && n73ReaderDiagnostic(err) {
 		return ""
 	}
+	if r.Fn == "normalize" && len(r.Err) == 2 && r.Err[1] == "fallback_threshold 必须为 1–2147483647 的整数" {
+		// The zero-valued cases have independent complete expectations.
+		r.Err = []string{r.Err[0], "fallback_threshold 必须为 0–2147483647 的整数"}
+	}
 	if r.Err != nil {
 		if err == nil {
 			return "python rejected (" + strings.Join(r.Err, ": ") + "), go accepted: " + short(got)
@@ -439,6 +443,26 @@ func compareFrozen(r row, got *Node, err error) string {
 		return "go rejected: " + err.Error()
 	}
 	want, _ := FromJSON(r.Out)
+	// The frozen 1.6.1 recordings predate the two optional route scopes.
+	// Derive their expected absent state from the recorded sibling's access
+	// rules, without consulting the Go result or changing the recordings.
+	switch r.Fn {
+	case "validate_settings":
+		if equal(get(want, "schema_version"), S("1.6.1")) {
+			set(want, "schema_version", S("1.7.1"))
+		}
+	case "read_common_settings", "apply_common_settings", "apply_native_settings":
+		args := at(want, "values", "ros_route", "args")
+		caps := get(want, "capabilities")
+		if distance := get(caps, "ros_route.args.distance"); isMap(distance) && isMap(args) {
+			for _, key := range []string{"scope", "target_scope"} {
+				cap := clone(distance)
+				set(cap, "absent", B(true))
+				setDefault(caps, "ros_route.args."+key, cap)
+				setDefault(args, key, Null())
+			}
+		}
+	}
 	yamlOut := r.Fn == "generate"
 	return canonicalDifference(got, want, yamlOut, "out")
 }

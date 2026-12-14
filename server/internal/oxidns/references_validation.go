@@ -12,17 +12,17 @@ import (
 )
 
 // Plugin references and quick-setup expressions, audited against the
-// OxiDNS 1.6.1 factories. Unknown names are warnings; nothing is resolved.
+// OxiDNS 1.7.1 factories. Unknown names are warnings; nothing is resolved.
 
 var (
 	domainProviders = []string{"domain_set", "dynamic_domain_set", "geosite", "adguard_rule"}
 	ipProviders     = []string{"ip_set", "geoip"}
 	ruleKinds       = []string{"qname", "cname", "client_ip", "resp_ip", "ptr_ip", "question", "reload_provider"}
-	quickKinds      = strings.Fields(`_true _false has_resp has_wanted_ans qtype qclass rcode qname cname client_ip
+	quickKinds      = strings.Fields(`_true _false has_resp has_cname has_wanted_ans qtype qclass rcode qname cname client_ip
 resp_ip ptr_ip question mark random env string_exp time rate_limiter forward cache black_hole
 ttl sleep ecs_handler forward_edns0opt client_ip_from_ecs ipset nftset ip_selector prefer_ipv4
 prefer_ipv6 download upgrade reload reload_provider drop_resp query_summary debug_print metrics_collector`)
-	ignoredQuick = []string{"drop_resp", "reload", "prefer_ipv4", "prefer_ipv6", "ecs_handler", "query_summary", "debug_print", "metrics_collector"}
+	ignoredQuick = []string{"drop_resp", "reload", "prefer_ipv4", "prefer_ipv6", "query_summary", "debug_print", "metrics_collector"}
 )
 
 // splitTokens is re.split(r'[\s,]+', s.strip()) without empty tokens.
@@ -194,7 +194,7 @@ func collectReferenceIssues(document *nativeDoc, graph *depGraph) []Issue {
 		quickIssue := func(message string) { issue(at, message, "quick-setup", "error") }
 		switch {
 		case containsString(ignoredQuick, kind):
-		case kind == "_true" || kind == "_false" || kind == "has_resp" || kind == "has_wanted_ans":
+		case kind == "_true" || kind == "_false" || kind == "has_resp" || kind == "has_cname" || kind == "has_wanted_ans":
 			if strings.TrimSpace(raw) != "" {
 				quickIssue("此匹配器不接受参数")
 			}
@@ -244,6 +244,13 @@ func collectReferenceIssues(document *nativeDoc, graph *depGraph) []Issue {
 					message = "sleep 必须填写时长"
 				}
 				quickIssue(message)
+			}
+		case kind == "ecs_handler":
+			// A legacy /mask suffix is ignored, even if it is not numeric.
+			if param := strings.TrimSpace(raw); param != "" {
+				if ip, _, _ := strings.Cut(param, "/"); !unscopedIP(ip) {
+					quickIssue(messageECSPreset)
+				}
 			}
 		case kind == "forward_edns0opt":
 			for _, token := range splitTokens(raw) {
@@ -420,6 +427,21 @@ func collectReferenceIssues(document *nativeDoc, graph *depGraph) []Issue {
 		case "http_server":
 			for j, entry := range items(get(cfg, "entries")) {
 				reference(owner, get(mapOr(entry), "exec"), at.with("entries", j, "exec"), "executor", "", "")
+			}
+		case "load_balance":
+			seen := map[string]bool{}
+			for j, target := range items(get(cfg, "executors")) {
+				exec := get(target, "exec")
+				if !isStr(exec) || envRef(exec.Value) || !validTag(exec.Value) {
+					continue
+				}
+				where := at.with("executors", j, "exec")
+				if seen[exec.Value] {
+					issue(where, messageDuplicateExecutor, "duplicate-executor", "error")
+					continue
+				}
+				seen[exec.Value] = true
+				reference(owner, exec, where, "executor", "", "")
 			}
 		case "fallback":
 			for _, key := range []string{"primary", "secondary"} {

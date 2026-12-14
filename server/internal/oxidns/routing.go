@@ -817,36 +817,6 @@ func tagType(tag string) string {
 	return "sequence"
 }
 
-var referenceKeys = []string{"exec", "matches", "entry", "primary", "secondary", "provider", "executors", "args"}
-
-// renameReferences rewrites explicit reference fields from old to new (never
-// credentials or file paths). Lists are rebuilt as new lists.
-func renameReferences(value *Node, old, new string, field string) *Node {
-	switch {
-	case isMap(value):
-		for i := 0; i+1 < len(value.Content); i += 2 {
-			if key := value.Content[i].Value; key != "tag" && key != "type" {
-				value.Content[i+1] = renameReferences(value.Content[i+1], old, new, key)
-			}
-		}
-	case isSeq(value):
-		out := L()
-		for _, item := range value.Content {
-			out.Content = append(out.Content, renameReferences(item, old, new, field))
-		}
-		return out
-	case isStr(value) && containsString(referenceKeys, field):
-		if containsString([]string{"entry", "primary", "secondary", "provider"}, field) && value.Value == old {
-			return S(new)
-		}
-		if field == "exec" && (value.Value == "goto "+old || value.Value == "jump "+old) {
-			return S(strings.SplitN(value.Value, " ", 2)[0] + " " + new)
-		}
-		return S(replaceToken(value.Value, "$"+old, "$"+new))
-	}
-	return value
-}
-
 // replaceToken replaces whole-token occurrences of token (tag-character
 // boundaries on both sides).
 func replaceToken(s, token, replacement string) string {
@@ -917,7 +887,7 @@ func (p *Profile) aliasedCustomState(document *nativeDoc, settings *Node) (*rout
 	for _, old := range order {
 		new := renames[old]
 		set(byTag[new], "tag", S(old))
-		renameReferences(canonical, new, old, "")
+		renameNativeReferences(canonical, new, old)
 	}
 	state := p.analyzeRouting(canonical, settings)
 	mainTag := "sequence_main"

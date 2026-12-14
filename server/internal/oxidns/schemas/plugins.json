@@ -1,10 +1,10 @@
 {
-  "version": "1.6.1",
+  "version": "1.7.1",
   "source": {
     "repository": "https://github.com/svenshi/oxidns",
-    "commit": "bd183f69348aa9c78c3b92bddbce28651d2bf66e",
+    "commit": "acc6155beec9c99bb77e3c792a681a84dcb7cb12",
     "documentation": "https://oxidns.org/plugin-reference/overview/",
-    "checkedAt": "2026-10-16"
+    "checkedAt": "2026-12-14"
   },
   "plugins": {
     "sequence": {
@@ -75,6 +75,47 @@
       ],
       "x-kind": "executor",
       "x-documentation": "https://oxidns.org/plugin-reference/executor/control-flow/#fallback"
+    },
+    "load_balance": {
+      "type": "object",
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "round_robin",
+            "random",
+            "weighted_random"
+          ]
+        },
+        "executors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "exec": {
+                "type": "string",
+                "format": "plugin-tag"
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "exec"
+            ]
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "executors"
+      ],
+      "x-kind": "executor",
+      "x-documentation": "https://oxidns.org/plugin-reference/executor/control-flow/#load_balance"
     },
     "cache": {
       "type": [
@@ -174,6 +215,13 @@
         "null"
       ],
       "properties": {
+        "format": {
+          "type": "string",
+          "enum": [
+            "oxidns",
+            "standard"
+          ]
+        },
         "entries": {
           "type": "array",
           "items": {
@@ -359,6 +407,45 @@
       "x-args-optional": true,
       "x-kind": "executor",
       "x-documentation": "https://oxidns.org/plugin-reference/executor/resolution/#ecs_handler"
+    },
+    "edns_filter": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "policy": {
+          "type": "string",
+          "enum": [
+            "preserve",
+            "strip",
+            "strip_unknown"
+          ]
+        },
+        "allowlist": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        },
+        "denylist": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        },
+        "restore_request": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true,
+      "x-args-optional": true,
+      "x-kind": "executor",
+      "x-documentation": "https://oxidns.org/plugin-reference/executor/resolution/#edns_filter"
     },
     "forward_edns0opt": {
       "anyOf": [
@@ -742,6 +829,20 @@
       "x-kind": "matcher",
       "x-documentation": "https://oxidns.org/plugin-reference/matcher/response/#has_resp"
     },
+    "has_cname": {
+      "type": [
+        "null",
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean"
+      ],
+      "x-ignored-args": true,
+      "x-args-optional": true,
+      "x-kind": "matcher",
+      "x-documentation": "https://oxidns.org/plugin-reference/matcher/response/#has_cname"
+    },
     "has_wanted_ans": {
       "type": [
         "null",
@@ -1057,6 +1158,7 @@
           "enum": [
             "full",
             "domain",
+            "registrable_domain",
             null
           ]
         },
@@ -1863,6 +1965,22 @@
           ]
         },
         "distance": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 255
+        },
+        "scope": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 255
+        },
+        "target_scope": {
           "type": [
             "integer",
             "null"
