@@ -100,7 +100,7 @@ export const oxidnsGlobalSchema = o('全局配置', '原生 OxiDNS 顶层设置�
     level: e('日志级别', optionCopy('日常保留运行信息，排障时再增加日志细节。', '需要在日志量和排查细节之间取舍时设置。', '通常使用 info；debug 或 trace 可查看更多细节，但增加日志量。warn 和 error 只记录更严重的问题，off 则关闭日志。'), ['off', 'trace', 'debug', 'info', 'warn', 'error'], 'info'),
     file: s('日志文件', '可选输出文件，配置后仍保留标准输出。相对路径基于工作目录。'),
     rotation: o('日志轮转', '按时间分割日志；省略时不轮转。', {
-      type: e('轮转周期', optionCopy('按时间拆分历史日志，便于查阅与定期清理。', '已经设置日志文件，并希望按时间生成独立历史文件。', 'never 不拆分；minutely、hourly、daily、weekly 分别按分钟、小时、天、周生成新文件。保留数量由历史文件上限决定。'), ['never', 'minutely', 'hourly', 'daily', 'weekly'], 'never'),
+      type: required(e('轮转周期', optionCopy('按时间拆分历史日志，便于查阅与定期清理。', '已经设置日志文件，并希望按时间生成独立历史文件。', 'never 不拆分；minutely、hourly、daily、weekly 分别按分钟、小时、天、周生成新文件。保留数量由历史文件上限决定。'), ['never', 'minutely', 'hourly', 'daily', 'weekly'], 'never')),
       max_files: n('历史文件上限', '最多保留多少个轮转文件；0 表示不自动清理。', 0),
     }),
   }),
@@ -123,7 +123,7 @@ export const oxidnsGlobalSchema = o('全局配置', '原生 OxiDNS 顶层设置�
         require_client_cert: b('要求客户端证书', '启用双向 TLS；必须配置 client_ca。', false),
       }),
       auth: o('身份认证', 'Basic 认证需要同时设置非空用户名和密码。', {
-        type: e('认证方式', optionCopy('为 API 和网页设置登录认证，使用同一账号。', '需要限制管理 API 或 WebUI 的访问者时设置。', '当前原生 API 使用 HTTP Basic，用户名和密码必须同时非空。它不会自动启用 HTTPS，加密访问还需另外配置 TLS 证书和私钥。'), ['basic'], 'basic'),
+        type: required(e('认证方式', optionCopy('为 API 和网页设置登录认证，使用同一账号。', '需要限制管理 API 或 WebUI 的访问者时设置。', '当前原生 API 使用 HTTP Basic，用户名和密码必须同时非空。它不会自动启用 HTTPS，加密访问还需另外配置 TLS 证书和私钥。'), ['basic'], 'basic')),
         username: required(s('用户名', '管理 API / WebUI 登录用户名。')),
         password: required(s('密码', '管理 API / WebUI 登录密码；可使用 ${env:变量名}。')),
       }),

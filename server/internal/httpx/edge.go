@@ -30,7 +30,7 @@ import (
 //	~ ^/assets/<name>-<hash 8+>.<ext>$        file or plain 404, immutable for a year
 //	/assets/                                  file or plain 404, no-cache
 //	~ static extensions outside /api, /mcp    file or plain 404, no-cache
-//	~ ^/api/(profiles/x/)?oxidns/(settings|render)$   API, 96 MiB body
+//	OxiDNS draft routes (including files)     API, 96 MiB body
 //	/api/                                     API, 1 MiB body
 //	/mcp                                      API, 1 MiB body
 //	= /_configflow/listener-health            the listener token, no-store
@@ -69,7 +69,7 @@ func (e *Edge) ListenerToken() string {
 var (
 	hashedAsset   = regexp.MustCompile(`^/assets/.+-[A-Za-z0-9_-]{8,}\.[^/]+$`)
 	staticExt     = regexp.MustCompile(`^/.*\.(?:m?js|css|json|map|webmanifest|ico|png|svg|woff2?)$`)
-	oxidnsUpload  = regexp.MustCompile(`^/api/(?:profiles/[^/]+/)?oxidns/(?:settings|render)$`)
+	oxidnsUpload  = regexp.MustCompile(`^/api/(?:profiles/[^/]+/)?oxidns/(?:settings|render|editor|validate|template-preview|common-settings(?:/apply)?|native-settings/apply)$`)
 	apiOrMCPStart = regexp.MustCompile(`^/(?:api|mcp)(?:/|$)`)
 )
 

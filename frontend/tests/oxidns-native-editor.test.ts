@@ -40,9 +40,10 @@ vi.mock('@/lib/oxidnsSchema', () => ({
 
 const wrappers: VueWrapper[] = []
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
-function render(modelValue = 'plugins: []\n', reconcile?: (before: string, after: string, renames?: Record<string, string>, standardAdd?: string[]) => Promise<{native_config: string; notices?: string[]}>) {
+async function render(modelValue = 'plugins: []\n', reconcile?: (before: string, after: string, renames?: Record<string, string>, standardAdd?: string[]) => Promise<{native_config: string; notices?: string[]}>) {
   const wrapper = mount(OxidnsNativeEditor, { props: { modelValue, initialView: 'full', reconcile } })
   wrappers.push(wrapper)
+  if (wrapper.find('[aria-label="完整参数表单"]').exists()) await click(wrapper, '结构编辑')
   return wrapper
 }
 async function click(wrapper: VueWrapper, text: string) {
@@ -105,7 +106,7 @@ describe('complete OxiDNS editor', () => {
   it('offers separate standard main/probe cache entries and applies the shared restored parameters', async () => {
     const restored = {plugins: [{tag: 'lazy_cache', type: 'cache', args: {size: 4096, extension: false}}, {tag: 'main', type: 'sequence', args: [{exec: '$lazy_cache'}]}]}
     const reconcile = vi.fn().mockResolvedValue({native_config: dump(restored), notices: ['主缓存已恢复']})
-    const wrapper = render('plugins: []', reconcile)
+    const wrapper = await render('plugins: []', reconcile)
     const standard = wrapper.findAllComponents(OxidnsParameterPicker).find(picker => picker.props('label') === '标准功能')!
     expect(standard.props('buttonText')).toBe('添加 / 恢复功能')
     expect(standard.props('fields')).toEqual(expect.arrayContaining([
@@ -124,7 +125,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('uses one directory on mobile and desktop without opening a sheet over the editor', async () => {
-    const wrapper = render('plugins: []', vi.fn(async (_before, candidate) => ({native_config: candidate})))
+    const wrapper = await render('plugins: []', vi.fn(async (_before, candidate) => ({native_config: candidate})))
     const toggle = wrapper.get('[aria-label="目录"]')
     await toggle.trigger('click')
     expect(toggle.attributes('aria-expanded')).toBe('true')
@@ -137,7 +138,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('keeps one instance open and edits nested groups in place without materializing defaults', async () => {
-    const wrapper = render('api: {http: {listen: ":9090", auth: {enabled: true}}}\nruntime: {worker_threads: 2}')
+    const wrapper = await render('api: {http: {listen: ":9090", auth: {enabled: true}}}\nruntime: {worker_threads: 2}')
     const panel = wrapper.get('[aria-label="当前配置分组"]')
     const api = panel.get('[aria-label="编辑 管理 API"]')
     await api.trigger('click')
@@ -161,7 +162,7 @@ describe('complete OxiDNS editor', () => {
 
   it('retains standard intent across retry and clears it when the failed draft is discarded', async () => {
     const reconcile = vi.fn().mockRejectedValue(new Error('联动不可用'))
-    const wrapper = render('plugins: []', reconcile)
+    const wrapper = await render('plugins: []', reconcile)
     await navigate(wrapper, 'add:standard:query_recorder')
     expect(error(wrapper)).toContain('联动不可用')
     await click(wrapper, '重试同步')
@@ -178,7 +179,7 @@ describe('complete OxiDNS editor', () => {
   it('accumulates multiple pending standard additions and keeps later form typing in the candidate', async () => {
     const requests: Array<{candidate: string; resolve: (result: {native_config: string}) => void}> = []
     const reconcile = vi.fn((_before: string, candidate: string, _renames?: Record<string, string>, _standardAdd?: string[]) => new Promise<{native_config: string}>(resolve => requests.push({candidate, resolve})))
-    const wrapper = render('plugins: []', reconcile)
+    const wrapper = await render('plugins: []', reconcile)
     await pick(wrapper, '标准功能', 'lazy_cache')
     await pick(wrapper, '标准功能', 'local_probe_cache')
     await pick(wrapper, '插件 2.args', 'size')
@@ -195,7 +196,7 @@ describe('complete OxiDNS editor', () => {
   it.each(['delete', 'rename'])('drops standard intent after a pending new node is changed by %s', async action => {
     const requests: Array<{candidate: string; resolve: (result: {native_config: string}) => void}> = []
     const reconcile = vi.fn((_before: string, candidate: string, _renames?: Record<string, string>, _standardAdd?: string[]) => new Promise<{native_config: string}>(resolve => requests.push({candidate, resolve})))
-    const wrapper = render('plugins: []', reconcile)
+    const wrapper = await render('plugins: []', reconcile)
     await pick(wrapper, '标准功能', 'lazy_cache')
     if (action === 'delete') await wrapper.get('[aria-label="删除原生插件 1"]').trigger('click')
     else await wrapper.get('[aria-label="插件 1.tag 值"]').setValue('lazy_cache_custom')
@@ -212,7 +213,7 @@ describe('complete OxiDNS editor', () => {
     const reconcile = vi.fn((_before: string, candidate: string, _renames?: Record<string, string>, _standardAdd?: string[]) => new Promise<{native_config: string}>((resolve, reject) => requests.push({candidate, resolve, reject})))
     const original = {plugins: [{tag: 'lazy_cache', type: 'cache', args: {size: 8192, extension: false}}, {tag: 'main', type: 'sequence', args: [{exec: '$lazy_cache'}]}]}
     const baseline = dump(original)
-    const wrapper = render(baseline, reconcile)
+    const wrapper = await render(baseline, reconcile)
     await navigate(wrapper, 'lazy_cache')
     await wrapper.get('[aria-label="删除原生插件 1"]').trigger('click'); await flushPromises()
     const standard = wrapper.findAllComponents(OxidnsParameterPicker).find(picker => picker.props('label') === '标准功能')!
@@ -242,7 +243,7 @@ describe('complete OxiDNS editor', () => {
   it('does not fill backup addresses or overwrite an occupied standard tag', async () => {
     const reconcile = vi.fn(async (_before: string, candidate: string, _renames?: Record<string, string>, _standardAdd?: string[]) => ({native_config: candidate}))
     const original = {plugins: [{tag: 'lazy_cache', type: 'forward', args: {upstreams: [{addr: '192.0.2.53'}]}}]}
-    const wrapper = render(dump(original), reconcile)
+    const wrapper = await render(dump(original), reconcile)
     const choices = () => wrapper.findAllComponents(OxidnsParameterPicker).find(picker => picker.props('label') === '标准功能')!.props('fields')
     expect(choices().some((field: any) => field.key === 'lazy_cache')).toBe(false)
     await pick(wrapper, '标准功能', 'forward_fallback')
@@ -253,7 +254,7 @@ describe('complete OxiDNS editor', () => {
 
   it('keeps custom fallback instances away from managed helper tags without requesting standard activation', async () => {
     const reconcile = vi.fn(async (_before: string, candidate: string, _renames?: Record<string, string>, _standardAdd?: string[]) => ({native_config: candidate}))
-    const wrapper = render('plugins: []', reconcile)
+    const wrapper = await render('plugins: []', reconcile)
     await pick(wrapper, '原生插件', 'fallback')
     expect(model(wrapper)).toEqual({plugins: [{tag: 'fallback_custom', type: 'fallback', args: {}}]})
     expect(reconcile.mock.calls[0][3]).toBeUndefined()
@@ -268,7 +269,7 @@ describe('complete OxiDNS editor', () => {
     repaired.plugins = repaired.plugins.filter(p => !['forward_fallback', 'fallback_dns', 'fallback'].includes(p.tag))
     repaired.plugins.find(p => p.tag === 'proxy_dns_seq')!.args = [{exec: 'goto remote_dns'}]
     const reconcile = vi.fn().mockResolvedValue({native_config: dump(repaired), notices: ['已停用代理 DNS 回退']})
-    const wrapper = render(dump(original), reconcile)
+    const wrapper = await render(dump(original), reconcile)
     await navigate(wrapper, 'forward_fallback')
     await wrapper.get('[aria-label="删除原生插件 1"]').trigger('click')
     await flushPromises()
@@ -289,7 +290,7 @@ describe('complete OxiDNS editor', () => {
     const reconcile = vi.fn().mockRejectedValueOnce({response: {data: {
       message: '不能自动删除共享插件', references: [{path: ['plugins', 7, 'args', 0, 'exec'], tag: 'forward_fallback'}],
     }}}).mockImplementation(async (_before, candidate) => ({native_config: candidate}))
-    const wrapper = render(dump(original), reconcile)
+    const wrapper = await render(dump(original), reconcile)
     await navigate(wrapper, 'forward_fallback')
     await wrapper.get('[aria-label="删除原生插件 1"]').trigger('click')
     await flushPromises()
@@ -307,7 +308,7 @@ describe('complete OxiDNS editor', () => {
 
   it('keeps failed edits local, supports retry and undo without YAML', async () => {
     const reconcile = vi.fn().mockRejectedValue(new Error('网络不可用'))
-    const wrapper = render(dump(backupDocument()), reconcile)
+    const wrapper = await render(dump(backupDocument()), reconcile)
     await navigate(wrapper, 'forward_fallback')
     await wrapper.get('[aria-label="删除原生插件 1"]').trigger('click')
     await flushPromises()
@@ -325,7 +326,7 @@ describe('complete OxiDNS editor', () => {
   it('ignores late dependency responses after an external configuration replaces the draft', async () => {
     let resolve!: (result: {native_config: string}) => void
     const reconcile = vi.fn(() => new Promise<{native_config: string}>(done => {resolve = done}))
-    const wrapper = render(dump(backupDocument()), reconcile)
+    const wrapper = await render(dump(backupDocument()), reconcile)
     await navigate(wrapper, 'forward_fallback')
     await wrapper.get('[aria-label="删除原生插件 1"]').trigger('click')
     await wrapper.setProps({modelValue: 'plugins: [{tag: different, type: sequence, args: []}]'})
@@ -338,7 +339,7 @@ describe('complete OxiDNS editor', () => {
   it('keeps newer typing when dependency requests finish out of order', async () => {
     const requests: Array<{candidate: string; resolve: (result: {native_config: string}) => void}> = []
     const reconcile = vi.fn((_before: string, candidate: string) => new Promise<{native_config: string}>(resolve => requests.push({candidate, resolve})))
-    const wrapper = render(dump(backupDocument()), reconcile)
+    const wrapper = await render(dump(backupDocument()), reconcile)
     await navigate(wrapper, 'forward_fallback')
     await wrapper.get('[aria-label="插件 1.args.upstreams 删除条目 1"]').trigger('click')
     const field = wrapper.get('[aria-label="插件 1.args.upstreams[1].addr 值"]')
@@ -356,7 +357,7 @@ describe('complete OxiDNS editor', () => {
   it('preserves explicit rename intent while another field changes before synchronization finishes', async () => {
     const requests: Array<{candidate: string; resolve: (result: {native_config: string}) => void}> = []
     const reconcile = vi.fn((_before: string, candidate: string, _renames?: Record<string, string>) => new Promise<{native_config: string}>(resolve => requests.push({candidate, resolve})))
-    const wrapper = render('plugins: [{tag: original, type: forward, args: {concurrent: 1}}]', reconcile)
+    const wrapper = await render('plugins: [{tag: original, type: forward, args: {concurrent: 1}}]', reconcile)
     await navigate(wrapper, 'original')
     await wrapper.get('[aria-label="插件 1.tag 值"]').setValue('renamed')
     await wrapper.get('[aria-label="插件 1.args.concurrent 值"]').setValue('4')
@@ -372,7 +373,7 @@ describe('complete OxiDNS editor', () => {
   it('does not repair or rewrite native YAML on load or YAML edits', async () => {
     const original = backupDocument()
     original.plugins[0].args = { upstreams: [] }
-    const wrapper = render(dump(original))
+    const wrapper = await render(dump(original))
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     await click(wrapper, 'YAML')
     await wrapper.get('[aria-label="OxiDNS 完整配置 YAML"]').setValue(dump(original) + '# manual\n')
@@ -381,7 +382,7 @@ describe('complete OxiDNS editor', () => {
 
   it('does not emit defaults or rewrite comments on navigation or mode changes; preserves unknown fields when edited', async () => {
     const original = '# retained until a form edit\nfuture: {off: false, zero: 0, empty: "", nullish: null}\nplugins:\n  - tag: custom\n    type: future_type\n    args: {list: [0, false, "", null]}\n    future_flag: true\n'
-    const wrapper = render(original)
+    const wrapper = await render(original)
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(wrapper.find('[aria-label="插件 1.tag 值"]').exists()).toBe(false)
     await navigate(wrapper, 'plugins[1]')
@@ -401,7 +402,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('adds native plugin types with native argument shapes and only explicit parameters', async () => {
-    const wrapper = render()
+    const wrapper = await render()
     await pick(wrapper, '原生插件', 'forward')
     expect(model(wrapper)).toEqual({ plugins: [{ tag: 'forward', type: 'forward', args: {} }] })
     expect(wrapper.find('[aria-label="插件 1.args 展开参数"]').exists()).toBe(false)
@@ -416,7 +417,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('shows upstream fields directly after selecting a plugin and adds described parameters in one choice', async () => {
-    const wrapper = render('plugins: [{tag: forward_local, type: forward, args: {concurrent: 2, upstreams: [{addr: "223.5.5.5"}, {addr: "1.1.1.1"}]}}]')
+    const wrapper = await render('plugins: [{tag: forward_local, type: forward, args: {concurrent: 2, upstreams: [{addr: "223.5.5.5"}, {addr: "1.1.1.1"}]}}]')
     await navigate(wrapper, 'plugins[1]')
     expect(wrapper.find('[aria-label="插件 1 展开设置"]').exists()).toBe(false)
     expect(wrapper.find('[aria-label="插件 1.args 展开参数"]').exists()).toBe(false)
@@ -437,13 +438,14 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('retains malformed YAML and incomplete numeric drafts across groups, blocking unsafe mode changes', async () => {
-    const wrapper = render('plugins: [broken')
+    const wrapper = await render('plugins: [broken')
     expect(error(wrapper)).not.toBe('')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     await click(wrapper, '完整参数')
     expect(wrapper.find('[aria-label="OxiDNS 完整配置 YAML"]').exists()).toBe(true)
     await wrapper.get('[aria-label="OxiDNS 完整配置 YAML"]').setValue('runtime: {worker_threads: 2}\napi: {password: private}\nplugins: []')
     await click(wrapper, '完整参数')
+    await click(wrapper, '结构编辑')
     await navigate(wrapper, 'runtime')
     const before = wrapper.emitted('update:modelValue')!.length
     await wrapper.get('[aria-label="全局参数.runtime.worker_threads 值"]').setValue('2e')
@@ -464,7 +466,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('returns to the remaining invalid input after another invalid group is repaired', async () => {
-    const wrapper = render('runtime: {worker_threads: 2}\nplugins: [{tag: dns, type: forward, args: {concurrent: 1, upstreams: [{addr: dns.example}]}}]')
+    const wrapper = await render('runtime: {worker_threads: 2}\nplugins: [{tag: dns, type: forward, args: {concurrent: 1, upstreams: [{addr: dns.example}]}}]')
     await navigate(wrapper, 'runtime')
     await wrapper.get('[aria-label="全局参数.runtime.worker_threads 值"]').setValue('2e')
     await navigate(wrapper, 'plugins[1]')
@@ -483,7 +485,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('keeps empty and duplicate-tag drafts editable for shared server validation', async () => {
-    const wrapper = render('')
+    const wrapper = await render('')
     expect(error(wrapper)).toBe('')
     await wrapper.setProps({ modelValue: 'plugins: [{tag: same, type: forward}, {tag: same, type: sequence}]' })
     expect(error(wrapper)).toBe('')
@@ -500,7 +502,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('keeps help available for selected groups and masks native password fields', async () => {
-    const wrapper = render('api: {password: private}\nplugins: [{tag: dns, type: forward, args: {}}]')
+    const wrapper = await render('api: {password: private}\nplugins: [{tag: dns, type: forward, args: {}}]')
     await navigate(wrapper, 'api')
     expect(wrapper.get('[aria-label="全局参数.api.password说明"]').exists()).toBe(true)
     expect(wrapper.get('[aria-label="全局参数.api.password 值"]').attributes('type')).toBe('password')
@@ -511,7 +513,7 @@ describe('complete OxiDNS editor', () => {
 
   it('exposes the actual parent-child hierarchy without changing any configured values', async () => {
     const original = 'api: {http: {listen: "127.0.0.1:9090", auth: {enabled: false, password: secret}, webui: {enabled: false}}}\nfuture: {zero: 0, nil: null, flag: false}\nplugins: []'
-    const wrapper = render(original)
+    const wrapper = await render(original)
     const items = navigationItems(wrapper)
     const api = items.find(item => item.code === 'api')!
     const http = api.children!.find(item => item.code === 'api.http')!
@@ -533,7 +535,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('keeps the same plugin selected after reordering and edits that plugin at its new index', async () => {
-    const wrapper = render('plugins: [{tag: first, type: forward, args: {concurrent: 1}}, {tag: second, type: forward, args: {concurrent: 2}}]')
+    const wrapper = await render('plugins: [{tag: first, type: forward, args: {concurrent: 1}}, {tag: second, type: forward, args: {concurrent: 2}}]')
     const second = await navigate(wrapper, 'plugins[2]')
     await wrapper.get('[aria-label="上移原生插件 2"]').trigger('click')
     expect(selectedId(wrapper)).toBe(second.id)
@@ -543,7 +545,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('restores selection after YAML edits and falls back safely when the selected group is removed', async () => {
-    const wrapper = render('api: {http: {listen: "127.0.0.1:9090", auth: {enabled: false}}}\nplugins: []')
+    const wrapper = await render('api: {http: {listen: "127.0.0.1:9090", auth: {enabled: false}}}\nplugins: []')
     await navigate(wrapper, 'api.http.auth')
     await click(wrapper, 'YAML')
     await wrapper.get('[aria-label="OxiDNS 完整配置 YAML"]').setValue('api: {http: {listen: "127.0.0.1:9199", auth: {enabled: true}}}\nplugins: []')
@@ -559,7 +561,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('tracks a selected plugin by its tag when YAML changes plugin order', async () => {
-    const wrapper = render('plugins: [{tag: first, type: forward, args: {concurrent: 1}}, {tag: second, type: forward, args: {concurrent: 2}}]')
+    const wrapper = await render('plugins: [{tag: first, type: forward, args: {concurrent: 1}}, {tag: second, type: forward, args: {concurrent: 2}}]')
     await navigate(wrapper, 'plugins[2]')
     await click(wrapper, 'YAML')
     await wrapper.get('[aria-label="OxiDNS 完整配置 YAML"]').setValue('plugins: [{tag: second, type: forward, args: {concurrent: 0}}, {tag: first, type: forward, args: {concurrent: 1}}]')
@@ -570,7 +572,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('locks the global document to an object and retains all configured groups', async () => {
-    const wrapper = render('runtime: {worker_threads: 2}\nplugins: [{tag: dns, type: forward, args: {}}]')
+    const wrapper = await render('runtime: {worker_threads: 2}\nplugins: [{tag: dns, type: forward, args: {}}]')
     await navigate(wrapper, 'globals')
     expect(wrapper.getComponent(OxidnsSchemaValueEditor).props('typeLocked')).toBe(true)
     await wrapper.get('[aria-label="全局参数 更多操作"]').trigger('keydown', { key: 'Enter' })
@@ -583,7 +585,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('commits a selected nested object changed to a scalar and keeps the resulting value editable', async () => {
-    const wrapper = render('api: {http: {auth: {enabled: false}, webui: {enabled: false}}}\nplugins: []')
+    const wrapper = await render('api: {http: {auth: {enabled: false}, webui: {enabled: false}}}\nplugins: []')
     const auth = await navigate(wrapper, 'api.http.auth')
     await menuAction(wrapper, '全局参数.api.http.auth', '更改值类型')
     await select(wrapper, '全局参数.api.http.auth 类型', 'string')
@@ -596,7 +598,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('removes a selected argument group from its real owner when navigation skips args', async () => {
-    const wrapper = render('plugins: [{tag: dns, type: forward, args: {concurrent: 0, upstreams: [{addr: "223.5.5.5", future: false}]}, future: null}]')
+    const wrapper = await render('plugins: [{tag: dns, type: forward, args: {concurrent: 0, upstreams: [{addr: "223.5.5.5", future: false}]}, future: null}]')
     const plugin = navigationItems(wrapper).find(item => item.label === 'dns')!
     const upstream = await navigate(wrapper, 'plugins[1].args.upstreams')
     expect(plugin.children!.some(item => item.id === upstream.id)).toBe(true)
@@ -608,7 +610,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('keeps unknown keys containing dots distinct from visually similar nested paths', async () => {
-    const wrapper = render('future: {"a.b": {flag: false}, a: {b: {zero: 0}}}\nplugins: []')
+    const wrapper = await render('future: {"a.b": {flag: false}, a: {b: {zero: 0}}}\nplugins: []')
     const paths = navigationItems(wrapper).filter(item => item.code === 'future.a.b')
     expect(paths).toHaveLength(2)
     wrapper.getComponent(OxidnsConfigNavigation).vm.$emit('select', paths[0].id)
@@ -624,7 +626,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('allows every parent and child schema parameter to be added in its own selected group', async () => {
-    const wrapper = render('plugins: []')
+    const wrapper = await render('plugins: []')
     await navigate(wrapper, 'globals')
     await pick(wrapper, '全局参数', 'runtime')
     await navigate(wrapper, 'runtime')
@@ -648,7 +650,7 @@ describe('complete OxiDNS editor', () => {
   })
   it('browses functional categories and absent features without writing any defaults', async () => {
     const original = '# untouched comment\nplugins: []\n'
-    const wrapper = render(original)
+    const wrapper = await render(original)
     const groups = wrapper.getComponent(OxidnsConfigNavigation).props('items')
     expect(groups.map((item: NavigationItem) => item.label)).toEqual(['运行设置', '监听服务', 'DNS 上游', '缓存', '分流规则', '规则资源', '特色功能', '网络出站', '扩展配置'])
     expect(navigationItems(wrapper).find(item => item.code === 'api.http.webui')?.available).toBe(true)
@@ -662,7 +664,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('adds an absent nested global feature in one action without sibling fields or default values', async () => {
-    const wrapper = render('future: {off: false, zero: 0, nil: null}\nplugins: []')
+    const wrapper = await render('future: {off: false, zero: 0, nil: null}\nplugins: []')
     await navigate(wrapper, 'api.http.webui')
     expect(model(wrapper)).toEqual({ future: { off: false, zero: 0, nil: null }, api: { http: { webui: {} } }, plugins: [] })
     expect(wrapper.getComponent(OxidnsSchemaValueEditor).props('label')).toBe('全局参数.api.http.webui')
@@ -678,7 +680,7 @@ describe('complete OxiDNS editor', () => {
 
   it.each(['api: null', 'api: {http: "${HTTP}"}', 'api: {http: []}'])('does not replace existing native alternatives while exposing missing features: %s', async api => {
     const original = `${api}\nplugins: []`
-    const wrapper = render(original)
+    const wrapper = await render(original)
     expect(navigationItems(wrapper).some(item => item.code === 'api.http.webui')).toBe(false)
     await navigate(wrapper, api === 'api: null' ? 'api' : 'api.http')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
@@ -688,7 +690,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('adds and re-adds a plugin from its category while preserving same-type instances and YAML order', async () => {
-    const wrapper = render('plugins: [{tag: first, type: forward, args: {concurrent: 0}}, {tag: sequence, type: future_plugin, args: false}, {tag: second, type: forward, args: {}}]')
+    const wrapper = await render('plugins: [{tag: first, type: forward, args: {concurrent: 0}}, {tag: sequence, type: future_plugin, args: false}, {tag: second, type: forward, args: {}}]')
     const groups = wrapper.getComponent(OxidnsConfigNavigation).props('items')
     expect(groups.find((item: NavigationItem) => item.id === 'category:upstreams').children.filter((item: NavigationItem) => !item.available).map((item: NavigationItem) => item.label)).toEqual(['first', 'second'])
     expect(groups.find((item: NavigationItem) => item.id === 'category:advanced').children.some((item: NavigationItem) => item.label === 'sequence')).toBe(true)
@@ -707,7 +709,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('retains unfinished input and feature additions together until the value is repaired', async () => {
-    const wrapper = render('runtime: {worker_threads: 2}\nplugins: []')
+    const wrapper = await render('runtime: {worker_threads: 2}\nplugins: []')
     await navigate(wrapper, 'runtime')
     await wrapper.get('[aria-label="全局参数.runtime.worker_threads 值"]').setValue('2e')
     await navigate(wrapper, 'add:plugin:sequence')
@@ -722,7 +724,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('locates server-reported paths while keeping incomplete plugins editable in YAML', async () => {
-    const wrapper = render('plugins: [{tag: dns, type: forward, args: {}}]')
+    const wrapper = await render('plugins: [{tag: dns, type: forward, args: {}}]')
     expect(error(wrapper)).toBe('')
     await navigate(wrapper, 'category:runtime')
     ;(wrapper.vm as any).locateIssue(['plugins', 0, 'args', 'upstreams'])
@@ -737,7 +739,7 @@ describe('complete OxiDNS editor', () => {
   })
 
   it('keeps invalid plugin structures visible and disables additions until their type is repaired', async () => {
-    const wrapper = render('plugins: {future: null}')
+    const wrapper = await render('plugins: {future: null}')
     expect(navigationItems(wrapper).find(item => item.id === 'add:plugin:forward')?.disabled).toBe(true)
     await navigate(wrapper, 'add:plugin:forward')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()

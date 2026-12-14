@@ -1,8 +1,9 @@
 <template>
   <section aria-label="OxiDNS 配置" class="flex min-h-0 min-w-0 flex-1 flex-col gap-3" :class="mobileNavigation && 'max-sm:gap-0'">
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2" :class="mobileNavigation && (mode === 'full' ? 'max-sm:px-2' : 'max-sm:hidden')">
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2" :class="mobileNavigation && (mode === 'full' && structure ? 'max-sm:px-2' : 'max-sm:hidden')">
       <div class="flex items-center gap-1">
-        <Button v-if="mode === 'full'" variant="outline" class="min-h-11 md:hidden" aria-label="目录" :aria-expanded="directoryOpen" @click="directoryOpen = !directoryOpen"><PanelLeft class="size-4" /><span>{{ directoryOpen ? '返回编辑' : '目录' }}</span></Button>
+        <Button v-if="mode === 'full' && structure" type="button" size="sm" variant="outline" @click="structure = false">返回表单</Button>
+        <Button v-if="mode === 'full' && structure" variant="outline" class="min-h-11 md:hidden" aria-label="目录" :aria-expanded="directoryOpen" @click="directoryOpen = !directoryOpen"><PanelLeft class="size-4" /><span>{{ directoryOpen ? '返回编辑' : '目录' }}</span></Button>
         <slot name="navigation"><h3 class="text-sm font-semibold max-sm:sr-only">配置编辑</h3></slot>
         <FieldHelp label="完整配置" :text="optionHelp('需要编辑常用设置之外的参数，或直接编写 YAML。', '三种入口编辑同一配置，统一保存；切换不丢草稿。仅主动修改的参数会写入，未知字段和值类型保留；表单修改会重新整理注释和排版。')" />
       </div>
@@ -12,7 +13,10 @@
     <div v-show="mode === 'common'" class="flex min-h-0 min-w-0 flex-1 flex-col">
       <slot name="common"><OxidnsCommonEditor v-if="mode === 'common'" v-model:section-id="commonSection" :global-node="globalTree" :plugin-nodes="plugins?.value.items ?? []" :disabled="disabled" :non-list-plugins="nonListPlugins" @change="$event ? commitGlobals() : commit()" @navigate="selectScope" @add-global="addGlobalFeature" @add-plugin="addPlugin" @add-args="addPluginArgs" /></slot>
     </div>
-    <div v-if="mode === 'full'" class="grid min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border max-sm:rounded-none max-sm:border-x-0 md:grid-cols-[256px_minmax(0,1fr)]">
+    <KeepAlive>
+      <OxidnsDirectFields v-if="mode === 'full' && !structure" :root="tree" :created="createdNodes" :disabled="disabled" @change="changeDirect" @structure="selectScope" />
+    </KeepAlive>
+    <div v-if="mode === 'full' && structure" class="grid min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border max-sm:rounded-none max-sm:border-x-0 md:grid-cols-[256px_minmax(0,1fr)]">
       <aside class="min-h-0 min-w-0 flex-col border-border bg-muted/30 md:flex md:border-r" :class="directoryOpen ? 'flex' : 'hidden'">
         <OxidnsConfigNavigation configured-first :items="navigationItems" :selected-id="selectedId" :disabled="disabled" class="min-h-0 flex-1 overflow-y-auto p-2" @select="selectScope" />
         <div class="flex shrink-0 flex-wrap items-center gap-1 border-t border-border p-2">
@@ -107,6 +111,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, useSlots, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronRight, ExternalLink, PanelLeft, Plus, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import OxidnsDirectFields from './OxidnsDirectFields.vue'
+import { writeDirectField, type DirectField } from '@/lib/oxidnsDirectFields'
 import OxidnsYamlEditor from './OxidnsYamlEditor.vue'
 import FieldHelp from '@/components/common/FieldHelp.vue'
 import { optionHelp } from '@/lib/optionCopy'
@@ -141,6 +147,13 @@ const formDraftError = ref(false)
 const invalidScopeId = ref('')
 const selectedId = ref('category:runtime')
 const directoryOpen = ref(false)
+const structure = ref(false)
+const createdNodes = new Set<string>()
+function changeDirect(field: DirectField, value: string | undefined) {
+  if (props.disabled || !writeDirectField(tree.value, field, value, createdNodes)) return
+  syncGlobals()
+  void commit()
+}
 const formScroll = ref<HTMLElement>()
 let lastEmitted: string | undefined
 const acceptedTags = ref(new Map<string, string>())
@@ -337,6 +350,7 @@ function selectScope(id: string) {
   }
   if (id !== 'plugins' && !isCategory(id) && !directory.value.scopes.has(id)) return
   mode.value = 'full'
+  structure.value = true
   selectedId.value = id
   directoryOpen.value = false
   scrollToScope()
@@ -372,6 +386,7 @@ function replaceTree(text: string) {
   const identity = selectedScope.value?.identity
   const overview = selectedId.value === 'plugins' || isCategory(selectedId.value) ? selectedId.value : undefined
   tree.value = parseConfigDocument(text)
+  createdNodes.clear()
   rememberTags()
   syncGlobals()
   selectedId.value = overview || [...directory.value.scopes.values()].find(scope => scope.identity === identity)?.id || 'category:runtime'
@@ -461,6 +476,11 @@ function switchMode(next: EditorView) {
 }
 function showFull(target?: string) {
   if (props.disabled) return
+  if (!target) {
+    structure.value = false
+    switchMode('full')
+    return
+  }
   const scope = [...directory.value.scopes.values()].find(scope => scope.nativePath === target
     || (scope.pluginRoot && scalarField(scope.node, 'tag') === target))
   selectScope(scope?.id || (target?.startsWith('category:') ? target : 'category:runtime'))

@@ -75,6 +75,7 @@ describe('one OxiDNS configuration across common, complete and YAML views', () =
       {tag: 'pool', type: 'load_balance', args: {strategy: 'weighted_random', executors: [{exec: 'forward_local'}, {exec: 'forward_remote', weight: 2}]}},
     ]})
     await click(wrapper, '完整参数')
+    await click(wrapper, '结构编辑')
     const path = `plugins[${plugins.length + 1}].args.executors`
     wrapper.getComponent(OxidnsConfigNavigation).vm.$emit('select', findNavigation(wrapper, path).id)
     await flushPromises()
@@ -126,6 +127,7 @@ describe('one OxiDNS configuration across common, complete and YAML views', () =
     const yamlButton = () => wrapper.findAll('button').find(button => button.text().trim() === 'YAML')!
     expect(yamlButton().attributes('disabled')).toBeDefined()
     await click(wrapper, '完整参数')
+    await click(wrapper, '结构编辑')
     wrapper.getComponent(OxidnsConfigNavigation).vm.$emit('select', findNavigation(wrapper, 'api').id)
     await flushPromises(); await click(wrapper, '常用设置')
     expect((wrapper.get('[aria-label="全局参数.runtime.worker_threads 值"]').element as HTMLInputElement).value).toBe('-')

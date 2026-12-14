@@ -16,6 +16,7 @@ describe('unified OxiDNS profile settings', () => {
   it.each(['http_server', 'quic_server'])('reports incomplete %s while allowing draft storage', async type => {
     const wrapper = await render()
     await click('完整参数', views())
+    await click('结构编辑')
     wrapper.getComponent(OxidnsNativeEditor).getComponent(OxidnsConfigNavigation).vm.$emit('select', `add:plugin:${type}`)
     await flushPromises(); await settleValidation()
     expect(button('保存草稿').disabled).toBe(false)
@@ -36,6 +37,7 @@ describe('unified OxiDNS profile settings', () => {
   it('retains valid empty reverse_lookup args with default help', async () => {
     const wrapper = await render()
     await click('完整参数', views())
+    await click('结构编辑')
     wrapper.getComponent(OxidnsNativeEditor).getComponent(OxidnsConfigNavigation).vm.$emit('select', 'add:plugin:reverse_lookup')
     await flushPromises(); await settleValidation()
     expect(document.body.textContent).toContain('使用默认参数')
