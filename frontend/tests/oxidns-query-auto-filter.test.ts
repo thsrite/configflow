@@ -114,3 +114,53 @@ describe('OxiDNS query selection applies immediately', () => {
     expect(model.filters.value.status).toBe('no_response')
   })
 })
+
+describe('OxiDNS record filters', () => {
+  const params = () => vi.mocked(oxidnsMonitorApi.queries).mock.lastCall![1]
+  it('separates exact names and IP fragments from the original filter keys', async () => {
+    await wrapper.get('input[placeholder="查询域名"]').setValue('Example.TEST')
+    await choose('域名匹配方式', '精确')
+    expect(params()).toMatchObject({ qname_exact: 'Example.TEST.', qname: undefined })
+    await choose('客户端 IP 匹配方式', '包含')
+    await wrapper.get('input[aria-label="客户端 IP 片段"]').setValue('2001:db8:')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(params()).toMatchObject({ client_ip_contains: '2001:db8:', client_ip: undefined })
+    await choose('客户端 IP 匹配方式', '精确')
+    expect(params()).toMatchObject({ client_ip_contains: undefined, client_ip: undefined })
+    await choose('域名匹配方式', '包含')
+    expect(params()).toMatchObject({ qname_exact: undefined, qname: 'Example.TEST' })
+  })
+  it('keeps status, DNS code and missing-code buckets distinct', async () => {
+    await wrapper.get('input[placeholder="例如 NOERROR"]').setValue('NXDOMAIN')
+    for (const [label, bucket] of [['错误（无响应码）', '_ERROR'], ['未收到应答', '_NO_RESPONSE'], ['未知响应', '_UNKNOWN']]) {
+      await choose('查询结果筛选', label)
+      expect(params()).toMatchObject({ status: 'all', rcode_bucket: bucket, rcode: undefined })
+      expect(wrapper.find('input[placeholder="例如 NOERROR"]').exists()).toBe(false)
+    }
+    await choose('查询结果筛选', '全部结果')
+    expect(params()).toMatchObject({ status: 'all', rcode_bucket: undefined })
+  })
+  it('returns to the previous filters after a fixed window drill-down and clears the cursor', async () => {
+    await choose('查询结果筛选', '有应答')
+    model.nextPage()
+    await flushPromises()
+    expect(model.page.value).toBe(2)
+    const selected = { since_ms: 10, until_ms: 3000000000, matcher_tag: 'deny', qname_exact: 'ads.example.' }
+    model.drill(selected)
+    await flushPromises()
+    expect(params()).toMatchObject({ ...selected, cursor: undefined, status: 'all' })
+    expect(model.page.value).toBe(1)
+    expect(wrapper.text()).toContain('所选时段')
+    await model.refresh(true)
+    expect(params()).toMatchObject(selected)
+    model.nextPage()
+    await flushPromises()
+    expect(params()).toMatchObject({ ...selected, cursor: 'older-page' })
+    await wrapper.findAll('button').find(button => button.text().includes('恢复原筛选'))!.trigger('click')
+    await flushPromises()
+    expect(params()).toMatchObject({ status: 'has_response', cursor: undefined, matcher_tag: undefined, qname_exact: undefined })
+    expect(Number(params().until_ms) - Number(params().since_ms)).toBe(3600000)
+    expect(wrapper.text()).not.toContain('所选时段')
+  })
+})

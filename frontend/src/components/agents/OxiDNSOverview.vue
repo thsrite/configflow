@@ -39,16 +39,38 @@
         <EmptyState title="暂无法统计请求排行" :description="rankingsUnavailableReason" />
       </SectionCard>
       <div v-else class="grid min-w-0 grid-cols-1 gap-4 max-sm:gap-3 lg:grid-cols-3">
-        <OxiDNSRankingTable title="客户端排行" name-label="客户端" :entries="clientRankings"
+        <OxiDNSRankingTable title="客户端排行" :disabled="drillDisabled" @select="drillRanking({ client_ip: $event })" name-label="客户端" :entries="clientRankings"
           empty-title="暂无客户端请求" empty-description="当前统计范围内还没有客户端查询记录。" />
-        <OxiDNSRankingTable title="请求域名排行" name-label="域名" :entries="rankings.domains.rows.map(row => ({ name: row.key, count: row.count }))"
+        <OxiDNSRankingTable title="请求域名排行" :disabled="drillDisabled" @select="drillRanking({ qname_exact: $event })" name-label="域名" :entries="rankings.domains.rows.map(row => ({ name: row.key, count: row.count }))"
           empty-title="暂无请求域名" empty-description="当前统计范围内还没有域名查询记录。" />
-        <OxiDNSRankingTable v-if="rankings.blocked.available" title="被拦截域名排行" name-label="域名" :entries="rankings.blocked.rows.map(row => ({ name: row.key, count: row.count }))"
+        <OxiDNSRankingTable v-if="rankings.blocked.available" title="被拦截域名排行" :disabled="drillDisabled"
+          help="点击域名查看该时间段内的查询。只有单一可识别的拦截匹配器时才会同时按匹配器筛选，其余情况包含放行记录。"
+          @select="drillRanking({ qname_exact: $event, matcher_tag: rankings.blocked.matcher_tag })" name-label="域名" :entries="rankings.blocked.rows.map(row => ({ name: row.key, count: row.count }))"
           empty-title="暂无已识别的拦截域名" empty-description="仅统计明确命中拦截规则的查询，不将普通 NXDOMAIN 或 IPv4 优先的空应答计为拦截。" />
         <OxiDNSRankingTable v-else title="被拦截域名排行" name-label="域名" :entries="[]"
           empty-title="暂无法识别拦截查询" :empty-description="rankings.blocked.reason || '当前配置没有可识别的拦截规则，不能仅凭应答结果判断。'" />
       </div>
     </section>
+
+    <SectionCard v-if="branches.length" class="min-w-0" title="负载均衡" :help="periodLabel + '，按负载均衡实例统计各执行分支。选中次数包含后续被取消的执行，错误只统计返回执行错误的分支。分配占比按同一实例的选中次数计算。'" :padded="false">
+      <div class="cf-table-wrap max-h-96 overflow-auto" role="region" tabindex="0" aria-label="负载均衡分支统计">
+        <table class="cf-table w-full">
+          <thead><tr><th>实例 / 执行分支</th><th class="text-right">选中次数</th><th class="text-right">分配占比</th><th class="text-right">执行错误</th></tr></thead>
+          <tbody>
+            <tr v-for="branch in branches" :key="branch.tag + ':' + branch.executor">
+              <td class="min-w-28 break-all font-mono text-xs"><span class="block text-muted-foreground">{{ branch.tag }}</span>{{ branch.executor }}</td>
+              <td class="num text-right">{{ formatMonitorNumber(branch.selected) }}</td>
+              <td class="num text-right">
+                <template v-if="branch.percent !== null">{{ formatMonitorNumber(branch.percent, 1) }}%
+                  <div class="mt-1 h-1 overflow-hidden rounded-full bg-muted"><div class="h-full bg-primary" :style="{ width: branch.percent + '%' }" /></div>
+                </template><template v-else>—</template>
+              </td>
+              <td class="num text-right" :class="{ 'text-warning-accent': branch.errors }">{{ formatMonitorNumber(branch.errors) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </SectionCard>
 
     <SectionCard class="min-w-0" title="上游服务器排行" :help="periodLabel + '，按请求尝试次数排列 · 前 10 项。竞速或重试可能为一次 DNS 查询产生多次上游请求；失败尝试是单次上游请求失败，同一查询的其他上游应答时，这次查询不算失败请求，所以各上游的失败尝试可以多于「失败请求」。平均响应时间包含成功和失败的已完成尝试。'" :padded="false">
       <EmptyState v-if="!upstreams.length" title="暂无上游请求统计" description="尚无上游请求，或当前核心未返回具体上游服务器的指标。" />
@@ -126,11 +148,31 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import OxiDNSMetric from './OxiDNSMetric.vue'
 import OxiDNSRankingTable from './OxiDNSRankingTable.vue'
 import { deviceNote } from '@/lib/device-notes'
-import { formatMonitorNumber, formatQueryTime, monitorNumber, type OxiDNSOverview, type OxiDNSRankingRange, type OxiDNSRankings } from '@/types/oxidnsMonitor'
+import { formatMonitorNumber, formatQueryTime, monitorNumber, type OxiDNSOverview, type OxiDNSQueryDrill, type OxiDNSRankingRange, type OxiDNSRankings } from '@/types/oxidnsMonitor'
 const props = defineProps<{ overview: OxiDNSOverview; qps: number | null; recorder?: string; rankingRange?: OxiDNSRankingRange; resetting?: boolean; notes?: Record<string, string> }>()
-defineEmits<{ recorder: [value: string]; range: [value: OxiDNSRankingRange] }>()
+const emit = defineEmits<{ drill: [value: OxiDNSQueryDrill]; recorder: [value: string]; range: [value: OxiDNSRankingRange] }>()
 const periodLabel = computed(() => props.overview.statistics ? '自本轮统计开始以来' : '自核心启动以来')
 const rankings = computed<OxiDNSRankings | null>(() => props.overview.rankings && 'success' in props.overview.rankings && props.overview.rankings.success === true ? props.overview.rankings : null)
+const drillDisabled = computed(() => props.resetting || rankings.value?.recorder !== props.recorder)
+function drillRanking(filter: OxiDNSQueryDrill) {
+  const r = rankings.value
+  if (!r || drillDisabled.value) return
+  const history = r.source === 'history'
+  const start = history ? r.first_ms ?? r.since_ms : r.since_ms
+  const end = (r.until_ms ?? r.collected_at_ms) - (history ? 1 : 0)
+  emit('drill', { ...filter, since_ms: start, until_ms: end })
+}
+const branches = computed(() => {
+  const rows = props.overview.balance ?? []
+  const totals = new Map<string, number>()
+  for (const row of rows) {
+    totals.set(row.tag, (totals.get(row.tag) ?? 0) + (row.selected ?? NaN))
+  }
+  return rows.map(row => {
+    const total = totals.get(row.tag)
+    return { ...row, percent: total && row.selected != null ? row.selected / total * 100 : null }
+  })
+})
 const clientRankings = computed(() => (rankings.value?.clients.rows || []).map(row => ({
   name: row.key, count: row.count, note: deviceNote(props.notes || {}, row.key)
 })))

@@ -237,3 +237,28 @@ describe('OxiDNS dashboard periods and availability', () => {
     expect(button.text()).toContain('正在重置')
   })
 })
+
+describe('OxiDNS analysis links', () => {
+  it('opens the exact client or domain using the stored time boundaries', async () => {
+    const data = overview()
+    data.rankings = { ...rankings(), source: 'history', first_ms: 1000, since_ms: 0, until_ms: 900000 }
+    const wrapper = panel(data)
+    await wrapper.get('button[aria-label="查看查询记录 192.0.2.7"]').trigger('click')
+    await wrapper.get('button[aria-label="查看查询记录 example.test"]').trigger('click')
+    expect(wrapper.emitted('drill')).toEqual([
+      [{ client_ip: '192.0.2.7', since_ms: 1000, until_ms: 899999 }],
+      [{ qname_exact: 'example.test', since_ms: 1000, until_ms: 899999 }],
+    ])
+  })
+
+  it('computes distribution per pool and keeps empty counts unknown', () => {
+    const data = overview()
+    data.balance = [
+      { tag: 'a', executor: 'one', selected: 3, errors: 1 },
+      { tag: 'a', executor: 'two', selected: 7, errors: 0 },
+      { tag: 'b', executor: 'three', selected: 0, errors: 0 },
+    ]
+    const rows = panel(data).findAll('[aria-label="负载均衡分支统计"] tbody tr')
+    expect(rows.map(row => row.get('td:nth-child(3)').text())).toEqual(['30%', '70%', '—'])
+  })
+})

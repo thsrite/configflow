@@ -59,6 +59,7 @@ export interface OxiDNSOverview {
     publication_count?: number
   } | null
   rankings?: OxiDNSRankings | { available: false; reason: string }
+  balance?: Array<{ tag: string; executor: string; selected: MonitorNumber; errors: MonitorNumber }>
   upstreams?: Array<{
     id?: string; tag: string; upstream: string; address?: string
     requests: MonitorNumber; failed: MonitorNumber; avg_latency_ms: MonitorNumber
@@ -80,6 +81,9 @@ export interface OxiDNSOverview {
 export interface OxiDNSQuestion { name: string; qtype: string | number; qclass: string | number }
 export interface OxiDNSAnswer { name: string; rr_type: string | number; ttl: number; payload_text: string }
 export type OxiDNSQuerySource = 'local' | 'remote' | 'fallback' | 'pinned' | 'cache' | 'hosts' | 'blocked' | 'rejected' | 'unknown' | 'unrecorded' | 'error' | 'no_response' | 'ipv4_preferred'
+export interface OxiDNSEDNS {
+  options: Array<{ code: number; name: string }>
+}
 export interface OxiDNSQuery {
   id: number | string
   created_at_ms: number
@@ -91,6 +95,8 @@ export interface OxiDNSQuery {
   rcode: string | number | null
   answer_count: number
   answers_json: OxiDNSAnswer[]
+  req_edns_json?: OxiDNSEDNS
+  resp_edns_json?: OxiDNSEDNS
   resolution_source?: OxiDNSQuerySource
   steps?: Array<{ event_index: number; sequence_tag: string; node_index: number | null; kind: string; tag: string | null; outcome: string }>
 }
@@ -107,16 +113,29 @@ export interface OxiDNSClients {
   sample_size: number
   sample_limited: boolean
 }
+export interface OxiDNSQueryDrill {
+  since_ms?: number
+  until_ms?: number
+  matcher_tag?: string
+  qname_exact?: string
+  client_ip?: string
+}
+export type OxiDNSMatchMode = 'contains' | 'exact'
+export type OxiDNSBucket = '_ERROR' | '_NO_RESPONSE' | '_UNKNOWN'
 export interface OxiDNSQueryFilters {
+  qnameMode: OxiDNSMatchMode
+  clientMode: OxiDNSMatchMode
+  drill?: Pick<OxiDNSQueryDrill, 'since_ms' | 'until_ms'> & { previous: OxiDNSQueryFilters }
   qname: string
   client_ip: string
   qtype: string
   rcode: string
-  status: 'all' | 'error' | 'has_response' | 'no_response'
-  range: '1h' | '24h' | 'all'
+  status: 'all' | 'error' | 'has_response' | 'no_response' | OxiDNSBucket
+  range: '1h' | '24h' | 'all' | 'fixed'
   matcher_tag: string
 }
 export const emptyQueryFilters = (): OxiDNSQueryFilters => ({
+  qnameMode: 'contains', clientMode: 'exact', drill: undefined,
   qname: '', client_ip: '', qtype: '', rcode: '', status: 'all', range: '1h', matcher_tag: ''
 })
 export const monitorNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
@@ -149,6 +168,11 @@ export const formatDNSCode = (value: string | number | null) => {
   const original = String(value)
   const normalized = original.trim().toLowerCase()
   return dnsCodeLabels.get(normalized) || original
+}
+export const queryResultLabel = (record: OxiDNSQuery) => {
+  if (record.rcode != null) return formatDNSCode(record.rcode)
+  if (record.error != null) return '处理错误'
+  return record.has_response ? '未知响应' : '无应答'
 }
 // ConfigFlow Agents verify DNS after each publish by resolving their default
 // health_dns_name over loopback (preflight UDP/TCP, then consecutive health probes).

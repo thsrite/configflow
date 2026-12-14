@@ -22,6 +22,7 @@
           </Button>
         </div>
         <p v-if="range === 'all'" class="m-0 border-b px-3 py-2 text-xs leading-relaxed text-muted-foreground">候选列表只显示最近 24 小时的客户端。选中后仍查询全部时间的记录。</p>
+        <p v-if="range === 'fixed' && fixed && (fixed.since_ms == null || (fixed.until_ms ?? clock.now()) - fixed.since_ms > 86400000)" class="m-0 border-b px-3 py-2 text-xs leading-relaxed text-muted-foreground">候选列表只显示所选时段最后 24 小时的客户端，查询仍覆盖整个时段。</p>
         <p v-if="loading" role="status" class="m-0 flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground"><Loader2 class="size-4 animate-spin" />正在读取客户端…</p>
         <div v-else-if="error" class="px-3 py-2">
           <p role="alert" class="m-0 text-xs text-warning-accent">{{ error }}</p>
@@ -56,7 +57,7 @@ import { Button } from '@/components/ui/button'
 import { Command, CommandGroup, CommandItem, CommandList } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
-const props = withDefaults(defineProps<{ modelValue: string; agentId: string; recorder: string; range: OxiDNSQueryFilters['range']; collectedAt?: string; allowAll?: boolean; placeholder?: string; notes?: Record<string, string> }>(), { allowAll: true, placeholder: '全部客户端' })
+const props = withDefaults(defineProps<{ modelValue: string; agentId: string; recorder: string; range: OxiDNSQueryFilters['range']; fixed?: OxiDNSQueryFilters['drill']; collectedAt?: string; allowAll?: boolean; placeholder?: string; notes?: Record<string, string> }>(), { allowAll: true, placeholder: '全部客户端' })
 const clock = useOxiDNSClock(computed(() => props.collectedAt))
 const note = (ip: string) => deviceNote(props.notes || {}, ip)
 const clientLabel = (ip: string) => note(ip) ? `${note(ip)} · ${ip}` : ip
@@ -87,6 +88,12 @@ function cancel() {
   loading.value = false
   searchPending.value = false
 }
+function candidateWindow() {
+  if (props.range !== 'fixed') return oxiDNSQueryTimeRange(props.range === 'all' ? '24h' : props.range, clock.now())
+  const until_ms = props.fixed?.until_ms ?? Math.floor(clock.now())
+  const since_ms = Math.max(until_ms - 86400000, props.fixed?.since_ms ?? 0)
+  return { since_ms, until_ms: Math.max(since_ms + 1, until_ms) }
+}
 async function load() {
   cancel()
   if (disposed || !open.value || !props.agentId || !props.recorder) return
@@ -100,7 +107,7 @@ async function load() {
   try {
     const { data } = await oxidnsMonitorApi.clients(props.agentId, {
       recorder: props.recorder, search: matchesNote ? undefined : keyword || undefined,
-      ...oxiDNSQueryTimeRange(props.range === 'all' ? '24h' : props.range, clock.now())
+      ...candidateWindow()
     }, { signal: current.signal })
     if (disposed || current.signal.aborted || requestEpoch !== epoch) return
     if (!data?.success || !Array.isArray(data.clients)) throw new Error(data?.message || '客户端列表格式异常，请重试。')
@@ -131,7 +138,7 @@ watch(open, value => {
     void load()
   }
 })
-watch(() => [props.agentId, props.recorder, props.range], () => {
+watch(() => [props.agentId, props.recorder, props.range, props.fixed?.since_ms, props.fixed?.until_ms], () => {
   cancel()
   clients.value = []
   error.value = ''

@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { oxidnsMonitorApi } from '@/api'
-import { emptyQueryFilters, monitorNumber, type OxiDNSOverview, type OxiDNSQueries, type OxiDNSQueryFilters, type OxiDNSRankingRange } from '@/types/oxidnsMonitor'
+import { emptyQueryFilters, monitorNumber, type OxiDNSOverview, type OxiDNSQueries, type OxiDNSQueryDrill, type OxiDNSQueryFilters, type OxiDNSRankingRange } from '@/types/oxidnsMonitor'
 import { oxiDNSQueryTimeRange, useOxiDNSClock } from '@/composables/useOxiDNSClock'
 
 const messageOf = (error: any) => error?.response?.data?.message || error?.message || '读取失败，请稍后重试。'
@@ -77,7 +77,9 @@ export function useOxiDNSMonitor(agentId: Ref<string>, tab: Ref<string>) {
   let rangeUntil: number | undefined
 
   function resetQueryRange() {
-    const bounds = oxiDNSQueryTimeRange(filters.value.range, queryClock.now())
+    const bounds = filters.value.range === 'fixed' && filters.value.drill
+      ? filters.value.drill
+      : oxiDNSQueryTimeRange(filters.value.range, queryClock.now())
     rangeUntil = bounds.until_ms
     rangeSince = bounds.since_ms
   }
@@ -90,14 +92,21 @@ export function useOxiDNSMonitor(agentId: Ref<string>, tab: Ref<string>) {
     const requestAgent = agentId.value
     queriesLoading.value = true
     queriesError.value = ''
+    const { qnameMode, clientMode, status } = filters.value
+    const domain = filters.value.qname.trim()
+    const ip = filters.value.client_ip.trim()
+    const bucket = status.startsWith('_')
     const params = {
       recorder: recorder.value, limit: 50, cursor: cursors.value[cursors.value.length - 1],
-      qname: filters.value.qname.trim() || undefined,
-      client_ip: filters.value.client_ip.trim() || undefined,
+      qname: qnameMode === 'contains' && domain || undefined,
+      qname_exact: qnameMode === 'exact' && domain ? (domain.endsWith('.') ? domain : domain + '.') : undefined,
+      client_ip: clientMode === 'exact' && ip || undefined,
+      client_ip_contains: clientMode === 'contains' && ip || undefined,
       qtype: filters.value.qtype.trim() || undefined,
-      rcode: filters.value.rcode.trim() || undefined,
+      rcode: bucket ? undefined : filters.value.rcode.trim() || undefined,
+      rcode_bucket: bucket ? status : undefined,
       matcher_tag: filters.value.matcher_tag.trim() || undefined,
-      status: filters.value.status, since_ms: rangeSince, until_ms: rangeUntil
+      status: bucket ? 'all' : status, since_ms: rangeSince, until_ms: rangeUntil
     }
     try {
       const { data } = await oxidnsMonitorApi.queries(requestAgent, params, { signal: controller.signal })
@@ -145,6 +154,7 @@ export function useOxiDNSMonitor(agentId: Ref<string>, tab: Ref<string>) {
     rememberSample(agentId.value, next)
     lastOverviews.set(agentId.value, next)
     if (!next.recorders.includes(recorder.value)) {
+      if (filters.value.drill) filters.value = filters.value.drill.previous
       recorder.value = next.recorders[0] || ''
       resetQueries()
     }
@@ -213,6 +223,7 @@ export function useOxiDNSMonitor(agentId: Ref<string>, tab: Ref<string>) {
   }
   function selectRecorder(value: string) {
     if (value === recorder.value || resettingStatistics.value || !overview.value?.recorders.includes(value)) return
+    if (filters.value.drill) filters.value = filters.value.drill.previous
     recorder.value = value
     resetQueries()
     void loadOverview(true)
@@ -225,6 +236,17 @@ export function useOxiDNSMonitor(agentId: Ref<string>, tab: Ref<string>) {
   function applyFilters(value: OxiDNSQueryFilters) {
     filters.value = { ...value }
     resetQueries()
+  }
+  function drill({ since_ms, until_ms, qname_exact, client_ip, matcher_tag }: OxiDNSQueryDrill) {
+    if (!recorder.value || !overview.value?.recorders.includes(recorder.value)) return
+    tab.value = 'queries'
+    applyFilters({
+      ...emptyQueryFilters(),
+      range: since_ms != null || until_ms != null ? 'fixed' : 'all',
+      drill: { since_ms, until_ms, previous: filters.value.drill?.previous ?? filters.value },
+      qname: qname_exact || '', qnameMode: qname_exact ? 'exact' : 'contains',
+      client_ip: client_ip || '', matcher_tag: matcher_tag || ''
+    })
   }
   function nextPage() {
     if (queriesLoading.value || !queries.value?.next_cursor) return
@@ -301,5 +323,5 @@ export function useOxiDNSMonitor(agentId: Ref<string>, tab: Ref<string>) {
     document.removeEventListener('visibilitychange', onVisible)
   })
   return { overview, overviewLoading, overviewError, overviewErrorCode, resettingStatistics, resetError, resetStatistics, clockSkewMs: queryClock.skewMs, qps, queries, queriesLoading, queriesError, recorder, rankingRange,
-    selectRankingRange, filters, page, hasNext, autoRefresh, refresh, loadQueries, selectRecorder, applyFilters, nextPage, previousPage }
+    selectRankingRange, filters, page, hasNext, autoRefresh, refresh, loadQueries, selectRecorder, applyFilters, drill, nextPage, previousPage }
 }
