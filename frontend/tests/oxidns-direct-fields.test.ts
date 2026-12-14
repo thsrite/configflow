@@ -114,7 +114,9 @@ describe('edits on the shared document', () => {
     const doc = { ...sample, plugins: [plugin, { ...plugin, tag: 'forward_remote' }] }
     wrapper = mount(OxidnsNativeEditor, { props: { initialView: 'full', modelValue: dumpYaml(doc) } })
     await click('DNS 上游')
-    await click('参数对照')
+    expect(wrapper.find('[aria-label="参数布局"]').exists()).toBe(false)
+    expect(input('plugins.0.args.concurrent').exists()).toBe(true)
+    await search('bootstrap')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     const path = 'plugins.1.args.upstreams.0.bootstrap'
     await input(path).setValue('192.0.2.10:53')
@@ -125,13 +127,27 @@ describe('edits on the shared document', () => {
     await search('forward_remote')
     const pending = wrapper.emitted('update:modelValue')!.length
     await input('plugins.1.args.concurrent').setValue('-')
-    await click('按功能')
+    await search('')
     expect(wrapper.emitted('update:modelValue')!.length).toBe(pending)
     expect(wrapper.get('[role="alert"]').text()).toContain('数字')
     await click('代理 DNS')
     expect((input('plugins.1.args.concurrent').element as HTMLInputElement).value).toBe('-')
     await input('plugins.1.args.concurrent').setValue('1')
     expect(last()).toEqual(doc)
+  })
+
+  it('keeps focus on a new upstream and preserves siblings when adding and removing it', async () => {
+    wrapper = mount(OxidnsNativeEditor, { props: { initialView: 'full', modelValue: dumpYaml(sample) } })
+    await click('DNS 上游')
+    await wrapper.get('[aria-label="插件 1.args.upstreams 添加条目"]').trigger('click')
+    const selector = '[aria-label="插件 1.args.upstreams[2].addr 值"]'
+    const next = wrapper.get(selector)
+    await next.setValue('1')
+    expect(wrapper.get(selector).element).toBe(next.element)
+    await next.setValue('192.0.2.7')
+    expect(last().plugins[0].args.upstreams).toEqual([upstream, { addr: '192.0.2.7' }])
+    await wrapper.get('[aria-label="插件 1.args.upstreams 删除条目 2"]').trigger('click')
+    expect(last()).toEqual(sample)
   })
 
   it('does not leave newly created empty objects after a view change and removal', async () => {
@@ -142,6 +158,7 @@ describe('edits on the shared document', () => {
     await click('完整参数')
     await search('')
     await click('日志')
+    await wrapper.get('[aria-label="全局参数.log.rotation 就地编辑"]').trigger('click')
     await wrapper.get('[data-oxi-field="log.rotation.max_files"] button[title^="移除设置"]').trigger('click')
     expect(last()).toEqual(sample)
   })

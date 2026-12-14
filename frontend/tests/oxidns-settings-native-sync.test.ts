@@ -55,7 +55,6 @@ describe('unified OxiDNS profile settings', () => {
     vi.mocked(oxidnsApi.applyNativeSettings).mockResolvedValueOnce({data: {settings: restored, ...projection(restored), notices: ['已恢复主缓存及原参数']}} as any)
     const wrapper = await render()
     await click('完整参数', views())
-    await click('结构编辑')
     wrapper.getComponent(OxidnsNativeEditor).getComponent(OxidnsConfigNavigation).vm.$emit('select', 'add:standard:lazy_cache')
     await flushPromises(); await settleValidation()
     expect(oxidnsApi.applyNativeSettings).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({native_config: original.native_config, common_editor_state: original.common_editor_state}), expect.any(String), 'oxi-profile', undefined, ['lazy_cache'])

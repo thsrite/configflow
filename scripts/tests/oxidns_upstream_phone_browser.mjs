@@ -12,6 +12,7 @@ const require = createRequire(join(frontend, 'package.json'))
 const { createServer } = await import(join(frontend, 'node_modules/vite/dist/node/index.js'))
 const vue = (await import(join(frontend, 'node_modules/@vitejs/plugin-vue/dist/index.mjs'))).default
 const tailwind = (await import(require.resolve('@tailwindcss/vite'))).default
+const { parse } = require('yaml')
 const { chromium } = await import(process.env.CF_PLAYWRIGHT ||
   resolve(process.env.HOME, 'cf-test/browser/node_modules/playwright/index.mjs'))
 const directory = await mkdtemp(join(tmpdir(), 'configflow-upstream-phone-'))
@@ -41,8 +42,16 @@ Object.assign(oxidnsApi, {
   getSettings: () => response({ config_mode: 'native', native_config: JSON.stringify({
     runtime: {worker_threads: 2}, log: {level: 'info', file: 'logs/oxidns.log', rotation: {type: 'daily', max_files: 7}},
     api: {http: {listen: '127.0.0.1:9199'}},
+    network: {outbound: {default: 'office', profiles: {office: {resolver: {timeout: '2s', nameservers: [{addr: '192.0.2.53'}]}}}}},
+    extension: {note: 'keep', enabled: false, zero: 0},
     plugins: [{tag: 'forward_local', type: 'forward', args: {concurrent: 2, upstreams: [{addr: '223.5.5.5'}, {addr: '119.29.29.29'}]}},
-      {tag: 'forward_remote', type: 'forward', args: {concurrent: 1, upstreams: [{addr: 'https://doh.pub/dns-query'}]}}],
+      {tag: 'forward_remote', type: 'forward', args: {concurrent: 1, upstreams: [{addr: 'https://doh.pub/dns-query'}]}},
+      {tag: 'filter_edns', type: 'edns_filter', args: {}},
+      {tag: 'server_udp', type: 'udp_server', args: {listen: '127.0.0.1:5353', entry: 'sequence_main'}},
+      {tag: 'lazy_cache', type: 'cache', args: {size: 2048}},
+      {tag: 'sequence_main', type: 'sequence', args: [{exec: '$lazy_cache'}, {exec: '$forward_local'}]},
+      {tag: 'private_list', type: 'domain_set', args: {files: ['rules/local.txt']}},
+      {tag: 'query_recorder', type: 'query_recorder', args: {path: 'queries.db', retention_days: 7}}],
   }), additional_files: [] }),
   prepareEditor: settings => response({ settings }),
   readCommonSettings: () => response({ values, capabilities: {} }),
@@ -140,10 +149,9 @@ try {
       await button('设置内容，当前常用设置').click()
       await menu('完整参数').click()
     } else await button('完整参数').click()
-    await button('结构编辑').click()
     const panel = page.locator('[aria-label="当前配置分组"]')
     const edit = name => panel.getByRole('button', { name, exact: true })
-    await edit('编辑 日志').click()
+    await edit('日志').click()
     await edit('全局参数.log.rotation 就地编辑').click()
     const count = page.getByLabel('全局参数.log.rotation.max_files 值', { exact: true })
     assert.equal(await count.inputValue(), '7')
@@ -154,21 +162,86 @@ try {
     await edit('全局参数.log.rotation 就地编辑').click()
     await edit('全局参数.log.rotation 就地编辑').click()
     assert.equal(await count.inputValue(), '5')
-    if (width < 768) await button('目录').click()
-    const directorySearch = page.getByPlaceholder('搜索名称或参数路径…')
-    await directorySearch.fill('forward_local')
-    await page.getByRole('button', { name: /^编辑 forward_local/ }).click()
+    await button('DNS 上游').click()
     await page.getByText(/规则检查通过/).first().waitFor()
-    await edit('插件 1.args.upstreams[1] 添加参数').click()
-    await page.getByLabel('插件 1.args.upstreams[1] 搜索参数', { exact: true }).fill('bootstrap')
+    await edit('插件 1.args.upstreams[1] 更多连接参数').click()
     await page.screenshot({ path: join(output, width + '-add.png') })
     assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true)
-    await panel.getByRole('option').filter({ hasText: '引导 DNS' }).first().click()
     await panel.locator('[aria-label="插件 1.args.upstreams[1].bootstrap 值"]').fill('119.29.29.29:53')
     await page.getByText(/规则检查通过/).first().waitFor()
     assert.equal(await page.locator('[role=alert]:visible').count(), 0)
     assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true)
     await page.screenshot({ path: join(output, width + '-full.png') })
+    // Reorder, verify the edited address and its parameters move together, then restore.
+    const move = async (index, direction) => {
+      if (width < 768) {
+        await edit('插件 1.args.upstreams[' + index + '] 更多操作').click()
+        await menu(direction).click()
+      } else await edit('插件 1.args.upstreams ' + direction + '条目 ' + index).click()
+    }
+    await move(1, '下移')
+    assert.equal(await panel.getByLabel('插件 1.args.upstreams[2].bootstrap 值', { exact: true }).inputValue(), '119.29.29.29:53')
+    await move(2, '上移')
+    await button('特色功能').click()
+    await panel.getByText('插件信息与操作', { exact: false }).first().waitFor()
+    await page.getByText(/规则检查通过/).first().waitFor()
+    await page.screenshot({ path: join(output, width + '-edns.png') })
+    const set = async (key, value) => {
+      const input = panel.getByLabel(key + ' 值', { exact: true })
+      await input.fill(value)
+      assert.equal(await input.inputValue(), value)
+      assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true, key + ' overflows at ' + width)
+    }
+    const capture = async name => {
+      await page.getByText(/规则检查通过/).first().waitFor()
+      await page.mouse.move(0, 0)
+      await page.screenshot({ path: join(output, width + '-' + name + '.png') })
+    }
+    await edit('查询记录').click()
+    await set('插件 8.args.retention_days', '10')
+    await capture('recorder')
+    await button('运行设置').click()
+    await edit('管理 API').click()
+    await set('全局参数.api.http.listen', '127.0.0.1:9200')
+    await edit('全局参数.api.http.webui 添加参数').click()
+    await set('全局参数.api.http.webui.root', 'www')
+    await capture('api')
+    await button('监听服务').click()
+    await set('插件 4.args.listen', '127.0.0.1:5354')
+    await capture('listener')
+    await button('缓存').click()
+    await set('插件 5.args.size', '4096')
+    await capture('cache')
+    await button('分流规则').click()
+    await set('插件 6.args[2].exec', '$forward_remote')
+    await capture('routing')
+    await button('规则资源').click()
+    await edit('插件 7.args.files 就地编辑').click()
+    await set('插件 7.args.files[1]', 'rules/example.txt')
+    await capture('resource')
+    await button('网络出站').click()
+    await edit('全局参数.network.outbound.profiles.office 就地编辑').click()
+    await edit('全局参数.network.outbound.profiles.office.resolver 就地编辑').click()
+    await set('全局参数.network.outbound.profiles.office.resolver.timeout', '3s')
+    await capture('network')
+    await button('扩展配置').click()
+    await set('全局参数.extension.note', 'updated')
+    await capture('custom')
+    if (width < 640) {
+      await button('设置内容，当前完整参数').click()
+      await menu('YAML').click()
+    } else await page.locator('[aria-label="配置编辑方式"]').getByRole('button', { name: 'YAML', exact: true }).click()
+    const doc = parse(await page.getByLabel('OxiDNS 完整配置 YAML', { exact: true }).inputValue())
+    assert.equal(doc.log.rotation.max_files, 5)
+    assert.deepEqual(doc.api.http, { listen: '127.0.0.1:9200', webui: { root: 'www' } })
+    assert.deepEqual(doc.extension, {note: 'updated', enabled: false, zero: 0})
+    assert.equal(doc.network.outbound.profiles.office.resolver.timeout, '3s')
+    assert.deepEqual(doc.plugins.map(plugin => plugin.args), [
+      {concurrent: 2, upstreams: [{addr: '223.5.5.5', bootstrap: '119.29.29.29:53'}, {addr: '119.29.29.29'}]},
+      {concurrent: 1, upstreams: [{addr: 'https://doh.pub/dns-query'}]},
+      {}, {listen: '127.0.0.1:5354', entry: 'sequence_main'}, {size: 4096},
+      [{exec: '$lazy_cache'}, {exec: '$forward_remote'}], {files: ['rules/example.txt']}, {path: 'queries.db', retention_days: 10},
+    ])
     await page.close()
     console.log('passed', width)
   }

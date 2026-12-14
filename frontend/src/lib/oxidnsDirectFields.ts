@@ -1,5 +1,5 @@
 import { appendConfigEntry, type ConfigValueNode } from './oxidnsConfigEditor'
-import { getOxidnsGlobalCategory, getOxidnsPluginCategory, type OxidnsFeatureCategoryId } from './oxidnsFeatureNavigation'
+import type { InjectionKey } from 'vue'
 import { oxidnsGlobalSchema, oxidnsPluginCatalog, type OxidnsSchema } from './oxidnsSchema'
 import { pluginFormArgs, visibleField } from './oxidnsVisibility'
 
@@ -13,19 +13,22 @@ export interface DirectField {
   node?: ConfigValueNode
   group: string
   upstream?: { address: string; index: number }
-  comparison: string
+  parentId?: string
   sensitive: boolean
   removable: boolean
 }
 export interface DirectInstance {
   id: string
-  category: OxidnsFeatureCategoryId
   label: string
   code: string
   type: string
-  scope: string
   fields: DirectField[]
 }
+// The recursive editor and global search share the same paths, draft and undo rules.
+export const directEditorKey: InjectionKey<{
+  fields: (parentId: string) => DirectField[]
+  change: (field: DirectField, value: string | undefined) => void
+}> = Symbol('oxidnsDirectEditor')
 const forwardNames = new Map([['forward_local', '直连 DNS'], ['forward_remote', '代理 DNS'], ['forward_fallback', '备用 DNS']])
 const child = (parent: ConfigValueNode | undefined, key: string) => parent?.entries.find(entry => entry.key === key)?.value
 const own = (schema: OxidnsSchema, key: string) => schema.properties && Object.prototype.hasOwnProperty.call(schema.properties, key)
@@ -36,8 +39,8 @@ const scalar = (node: ConfigValueNode, key: string) => child(node, key)?.scalar 
 export function directInstances(root: ConfigValueNode, created?: ReadonlySet<string>): DirectInstance[] {
   const result: DirectInstance[] = []
   function collect(instance: DirectInstance, node: ConfigValueNode | undefined, schema: OxidnsSchema,
-    path: Part[], groups: string[], name: string, upstream?: DirectField['upstream']) {
-    if (node && node.type !== schema.type) return // null, placeholders and custom types remain in the structure editor
+    path: Part[], groups: string[], name: string, upstream?: DirectField['upstream'], parentId?: string) {
+    if (node && node.type !== schema.type) return // null, placeholders and custom types use the generic value controls
     if (schema.type === 'array') {
       const items = schema.items
       if (items) node?.items.forEach((item, index) => {
@@ -55,25 +58,24 @@ export function directInstances(root: ConfigValueNode, created?: ReadonlySet<str
         const title = field.label || key
         collect(instance, child(node, key), field, [...path, key],
           field.type === 'object' ? [...groups, schema.additionalProperties ? key : title] : groups,
-          title, upstream)
+          title, upstream, schema.properties && Object.prototype.hasOwnProperty.call(schema.properties, key) ? node?.id : undefined)
       }
       return
     }
     if (schema.type === 'null') return
     const key = String(path[path.length - 1])
-    const pattern = path.slice(instance.type ? 2 : 0).map(part => typeof part === 'number' ? '[]' : part)
     instance.fields.push({
       id: JSON.stringify(path), path, key, label: name, schema, node,
       group: groups.join(' / '), upstream,
-      comparison: JSON.stringify([instance.type, ...pattern]),
+      parentId,
       sensitive: /(?:^|_)(?:password|passwd|secret|token|api_key|authorization|socks5)$/i.test(key),
       removable: typeof path[path.length - 1] === 'string' && (!schema.required || !!(node && created?.has(node.id))),
     })
   }
   for (const [key, schema] of Object.entries(oxidnsGlobalSchema.properties ?? {})) {
     const node = child(root, key)
-    const instance: DirectInstance = { id: key, category: getOxidnsGlobalCategory(key), code: key,
-      label: schema.label || key, type: '', scope: node?.id || 'category:' + getOxidnsGlobalCategory(key), fields: [] }
+    const instance: DirectInstance = { id: key, code: key,
+      label: schema.label || key, type: '', fields: [] }
     collect(instance, node, schema, [key], [], instance.label)
     result.push(instance)
   }
@@ -83,21 +85,11 @@ export function directInstances(root: ConfigValueNode, created?: ReadonlySet<str
     const definition = oxidnsPluginCatalog.find(item => item.type === type)
     const schema = pluginFormArgs(plugin, definition)
     const instance: DirectInstance = {
-      id: plugin.id, scope: plugin.id, category: getOxidnsPluginCategory(type), type, code,
+      id: plugin.id, type, code,
       label: (type === 'forward' && forwardNames.get(code)) || code, fields: [],
     }
     if (schema && plugin.type === 'object') collect(instance, child(plugin, 'args'), schema,
       ['plugins', index, 'args'], [], schema.label || '参数')
-    if (type === 'forward') {
-      // Keep the most common address fields together and put instance-wide settings in their own section.
-      const priority = ['addr', 'bootstrap', 'dial_addr']
-      const order = (field: DirectField) => {
-        if (!field.upstream) return priority.length
-        const index = priority.indexOf(field.key)
-        return index < 0 ? priority.length + 1 : index
-      }
-      instance.fields.sort((a, b) => order(a) - order(b))
-    }
     result.push(instance)
   })
   return result

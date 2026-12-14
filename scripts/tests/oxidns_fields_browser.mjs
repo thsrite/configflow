@@ -79,7 +79,7 @@ try {
     page.on('response', response => { if (response.status() >= 400) errors.push(response.url()) })
     await page.goto(`http://127.0.0.1:${port}/?theme=${theme}&accent=${accent}`)
     const button = name => page.getByRole('button', { name, exact: true })
-    const field = path => page.locator('[data-oxi-field="' + path + '"] [data-oxi-input]')
+    const field = path => page.locator('[data-oxi-field="' + path + '"] [data-oxi-input]:visible')
     const local = 'plugins.0.args.upstreams.0.bootstrap'
     const remote = 'plugins.1.args.upstreams.1.dial_addr'
     const first = 'plugins.0.args.concurrent'
@@ -97,7 +97,7 @@ try {
       await page.mouse.move(0, 0)
       await page.screenshot({ path: join(output, width + '-' + name + '.png') })
       const metrics = await page.evaluate(() => {
-        const rects = [...document.querySelectorAll('[data-oxi-input]')].map(el => el.getBoundingClientRect())
+        const rects = [...document.querySelectorAll('[data-oxi-input]')].filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect())
         return { width: document.documentElement.scrollWidth,
           overflow: rects.filter(rect => rect.right > innerWidth + 1 || rect.left < -1 || rect.width < 44 || rect.height < 35).length }
       })
@@ -139,13 +139,13 @@ try {
       await button('DNS 上游').click()
       await field(local).fill(fixture.edits[local])
       await page.getByText(/规则检查通过/).first().waitFor()
-      await button('参数对照').click()
+      await search.fill('引导 DNS')
       assert.equal(await field(local).inputValue(), fixture.edits[local])
+      assert.equal(await page.locator('[aria-label="参数搜索结果"] [data-oxi-input]').count(), 4)
       await shot('compare')
-      await page.locator('#oxi-compare').selectOption({ label: '并发数 · 2 项' })
+      await search.fill('并发数')
       await field(first).fill(String(fixture.edits[first]))
       await field(second).fill(String(fixture.edits[second]))
-      if (width < 640) await button('搜索参数').click()
       await search.fill('连接 IP')
       await field(remote).fill(fixture.edits[remote])
       await shot('search')
