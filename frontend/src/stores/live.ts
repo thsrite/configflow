@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { loadAgentSummaries } from '@/lib/agentSummaries'
+import { agentApi } from '@/api'
 import { useProfileStore } from '@/stores/profile'
 
 /**
@@ -52,7 +52,7 @@ const poll = async () => {
   if (document.hidden || inflight) return
   inflight = true
   try {
-    const data = await loadAgentSummaries()
+    const { data } = await agentApi.summaries('live')
     agents.value = Array.isArray(data) ? data : []
     loaded.value = true
     const t = throughput.value

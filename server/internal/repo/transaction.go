@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 
 	"configflow/internal/ctxx"
 	"configflow/internal/model"
@@ -112,7 +113,7 @@ func (r *Repository) transact(ctx context.Context, options writeOptions, fn func
 	// observers see configuration commits only, never Agent state commits.
 	kinds := current.kinds()
 	if kinds&ChangeConfig != 0 {
-		r.configurationCommitted(current.base, current.document)
+		r.configurationCommitted(current)
 	}
 	r.notifyCommit(kinds)
 	return nil
@@ -185,6 +186,7 @@ func (r *Repository) transactLocked(ctx context.Context, options writeOptions, f
 		r.setCache(committed)
 		r.commitCount.Add(1)
 		tx.changed, tx.committed = true, committed.Head
+		tx.rows = committed.Entry.Document
 	}
 	return nil
 }
@@ -195,6 +197,8 @@ type transaction struct {
 	base storedEntry
 	// document is the typed working copy, owned by the transaction.
 	document *model.Document
+	// rows holds the merged rows of a successful commit for its observers.
+	rows *store.Document
 	// changed and committed: the transaction wrote, and the head it wrote.
 	changed   bool
 	committed store.Head
@@ -224,7 +228,8 @@ func (r *Repository) workingModel(ctx context.Context) (*model.Document, bool, e
 
 // configurationCommitted dispatches the post-commit observers on native,
 // immutable snapshots.
-func (r *Repository) configurationCommitted(base storedEntry, proposed *model.Document) {
+func (r *Repository) configurationCommitted(tx *transaction) {
+	proposed := tx.document
 	observers := r.snapshotObservers()
 	if len(observers) == 0 || proposed == nil {
 		return
@@ -237,7 +242,12 @@ func (r *Repository) configurationCommitted(base storedEntry, proposed *model.Do
 	if raw, _ := backup.get("auto_backup"); !jsonTruthy(raw) {
 		return
 	}
+	before := tx.base.Entry.Document
+	sections := ChangedSections{
+		Shared:   !reflect.DeepEqual(before.Shared, tx.rows.Shared),
+		Profiles: !reflect.DeepEqual(before.Profiles, tx.rows.Profiles),
+	}
 	for _, committed := range observers {
-		committed(r, base.Model, proposed)
+		committed(r, tx.base.Model, proposed, sections)
 	}
 }

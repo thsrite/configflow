@@ -136,7 +136,8 @@ func (h *contentHandler) listContentAgents(c *httpx.Ctx) (*httpx.Response, error
 	if err != nil {
 		return nil, err
 	}
-	summary := c.ArgDefault("summary", "") == "1"
+	mode := c.ArgDefault("summary", "")
+	summary := mode == "1" || mode == "live"
 	records, gen, err := m.ReadAgentsAt(ctx, !summary, nil)
 	if err != nil {
 		return nil, err
@@ -149,13 +150,20 @@ func (h *contentHandler) listContentAgents(c *httpx.Ctx) (*httpx.Response, error
 	}
 	repository := m.Repository()
 	if summary {
+		view := viewSummary
+		if mode == "live" {
+			view = viewLive
+		}
 		request := &contentSources{gen: gen}
 		for i := range records {
 			record := &records[i]
-			public, err := views.public(repository, gen, viewKey{i, record.ID, viewSummary}, record, func() (map[string]json.RawMessage, error) {
+			public, err := views.public(repository, gen, viewKey{i, record.ID, view}, record, func() (map[string]json.RawMessage, error) {
 				secrets, err := liveAgentSecrets(ctx, m, request, record)
 				if err != nil {
 					return nil, err
+				}
+				if view == viewLive {
+					return publicAgentView(liveProjection(record), secrets)
 				}
 				return publicAgentView(record, secrets)
 			})

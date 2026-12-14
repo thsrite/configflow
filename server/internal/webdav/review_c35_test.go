@@ -107,7 +107,7 @@ func TestDisabledCommitNeverStartsOrReschedulesWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	worker := testWorker(t, time.Hour, func(context.Context, Snapshot) error { return nil })
-	r.OnConfigurationCommitted(commitObserver(worker))
+	r.OnConfigurationRowsCommitted(commitObserver(worker))
 	t.Cleanup(func() { _ = worker.Close(context.Background()) })
 	update := func(enabled bool) {
 		t.Helper()
@@ -198,7 +198,7 @@ func TestNonRuntimeAgentCommitsUploadAndRuntimeDoesNot(t *testing.T) {
 		t.Fatal(err)
 	}
 	worker := testWorker(t, 10*time.Millisecond, func(ctx context.Context, snapshot Snapshot) error { _, err := svc.Run(ctx, snapshot, true); return err })
-	r.OnConfigurationCommitted(commitObserver(worker))
+	r.OnConfigurationRowsCommitted(commitObserver(worker))
 	t.Cleanup(func() { _ = worker.Close(context.Background()) })
 	err = r.UpdateSystem(context.Background(), func(_ context.Context, system *model.System) error {
 		settings := fixtureSettings(remote)
@@ -275,7 +275,7 @@ func TestStoredDotPathAutomaticFailureHasClearTaskMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	worker := testWorker(t, 0, func(ctx context.Context, snapshot Snapshot) error { _, err := svc.Run(ctx, snapshot, true); return err })
-	r.OnConfigurationCommitted(commitObserver(worker))
+	r.OnConfigurationRowsCommitted(commitObserver(worker))
 	t.Cleanup(func() { _ = worker.Close(context.Background()) })
 	// Seed a legacy/imported setting directly, bypassing the newly secured form.
 	err = r.UpdateSystem(context.Background(), func(_ context.Context, system *model.System) error {

@@ -152,7 +152,7 @@ func TestCommitHookRunsOutsideLockAndUploadFailureCannotRollback(t *testing.T) {
 		_, err := service.Run(ctx, snapshot, true)
 		return err
 	})
-	r.OnConfigurationCommitted(commitObserver(worker))
+	r.OnConfigurationRowsCommitted(commitObserver(worker))
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()

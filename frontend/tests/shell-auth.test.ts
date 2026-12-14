@@ -96,6 +96,7 @@ describe('authenticated shell startup', () => {
     await router.push('/profiles')
     await flushPromises()
     expect(agentApi.summaries).toHaveBeenCalledTimes(1)
+    expect(agentApi.summaries).toHaveBeenCalledWith('live')
     expect(pollerStarts()).toBe(1)
     await vi.advanceTimersByTimeAsync(5000)
     expect(agentApi.summaries).toHaveBeenCalledTimes(2)

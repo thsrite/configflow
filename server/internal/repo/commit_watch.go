@@ -66,10 +66,17 @@ func (r *Repository) notifyCommit(kinds ChangeKind) {
 // NotifyRuleCacheChanged wakes readers after rule cache bytes are published.
 func (r *Repository) NotifyRuleCacheChanged() { r.notifyCommit(ChangeRuleCache) }
 
+// ChangedSections identifies sections whose merged storage rows may differ.
+type ChangedSections struct {
+	Shared, Profiles bool
+}
+
+type configurationObserver func(*Repository, *model.Document, *model.Document, ChangedSections)
+
 type commitObservers struct {
 	mu   sync.Mutex
 	next int
-	list map[int]func(*Repository, *model.Document, *model.Document)
+	list map[int]configurationObserver
 }
 
 // OnConfigurationCommitted registers fn to observe committed configuration
@@ -78,10 +85,20 @@ func (r *Repository) OnConfigurationCommitted(fn func(*Repository, *model.Docume
 	if fn == nil {
 		return func() {}
 	}
+	return r.OnConfigurationRowsCommitted(func(r *Repository, before, after *model.Document, _ ChangedSections) {
+		fn(r, before, after)
+	})
+}
+
+// OnConfigurationRowsCommitted observes the same commits with section change hints.
+func (r *Repository) OnConfigurationRowsCommitted(fn configurationObserver) (cancel func()) {
+	if fn == nil {
+		return func() {}
+	}
 	r.observers.mu.Lock()
 	defer r.observers.mu.Unlock()
 	if r.observers.list == nil {
-		r.observers.list = map[int]func(*Repository, *model.Document, *model.Document){}
+		r.observers.list = map[int]configurationObserver{}
 	}
 	id := r.observers.next
 	r.observers.next++
@@ -93,13 +110,13 @@ func (r *Repository) OnConfigurationCommitted(fn func(*Repository, *model.Docume
 	}
 }
 
-func (r *Repository) snapshotObservers() []func(*Repository, *model.Document, *model.Document) {
+func (r *Repository) snapshotObservers() []configurationObserver {
 	r.observers.mu.Lock()
 	defer r.observers.mu.Unlock()
 	if len(r.observers.list) == 0 {
 		return nil
 	}
-	fns := make([]func(*Repository, *model.Document, *model.Document), 0, len(r.observers.list))
+	fns := make([]configurationObserver, 0, len(r.observers.list))
 	for _, fn := range r.observers.list {
 		fns = append(fns, fn)
 	}

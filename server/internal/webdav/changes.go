@@ -2,22 +2,13 @@ package webdav
 
 import (
 	"bytes"
-	"configflow/internal/jsondecode"
 	"encoding/json"
 	"reflect"
 
+	"configflow/internal/model"
+	"configflow/internal/repo"
 	"configflow/internal/repo/staterows"
 )
-
-type commitDocument struct {
-	Profiles json.RawMessage `json:"profiles"`
-	Shared   json.RawMessage `json:"shared"`
-	System   struct {
-		Config json.RawMessage   `json:"system_config"`
-		Backup json.RawMessage   `json:"backup"`
-		Agents []json.RawMessage `json:"agents"`
-	} `json:"system"`
-}
 
 // The Agent state members (model.AgentStateMembers, removed with
 // staterows.Split) and updated_at are not configuration a backup has to
@@ -36,17 +27,13 @@ func equalJSON(a, b json.RawMessage) bool {
 	}
 	return reflect.DeepEqual(left, right)
 }
-func configuredAgents(agents []json.RawMessage) (map[string]map[string]json.RawMessage, error) {
+func configuredAgents(row json.RawMessage) (map[string]map[string]json.RawMessage, error) {
 	result := map[string]map[string]json.RawMessage{}
-	if agents == nil {
+	if len(row) == 0 {
 		return result, nil
 	}
-	row, err := json.Marshal(agents)
-	if err != nil {
-		return nil, err
-	}
 	config, _ := staterows.Split(row)
-	agents = nil
+	var agents []json.RawMessage
 	if err := json.Unmarshal(config, &agents); err != nil {
 		return nil, err
 	}
@@ -64,29 +51,58 @@ func configuredAgents(agents []json.RawMessage) (map[string]map[string]json.RawM
 	}
 	return result, nil
 }
-func configurationChanged(previous, current []byte) (bool, error) {
-	var before, after commitDocument
-	if err := jsondecode.Unmarshal(previous, &before); err != nil {
-		return false, err
+
+func backupChanged(before, after *model.Document, sections repo.ChangedSections) (bool, error) {
+	// Compare model encodings for potentially changed rows: key ordering,
+	// stored defaults and undeclared rows do not represent backup changes.
+	differs := func(left, right any) (bool, error) {
+		a, err := json.Marshal(left)
+		if err != nil {
+			return false, err
+		}
+		b, err := json.Marshal(right)
+		if err != nil {
+			return false, err
+		}
+		return !bytes.Equal(a, b) && !equalJSON(a, b), nil
 	}
-	if err := jsondecode.Unmarshal(current, &after); err != nil {
-		return false, err
+	if sections.Profiles {
+		profiles := func(doc *model.Document) map[string]*model.Profile {
+			result := make(map[string]*model.Profile, len(doc.Profiles))
+			for _, profile := range doc.Profiles {
+				result[profile.Key()] = profile
+			}
+			return result
+		}
+		if changed, err := differs(profiles(before), profiles(after)); err != nil || changed {
+			return changed, err
+		}
 	}
-	if !equalJSON(before.Profiles, after.Profiles) || !equalJSON(before.Shared, after.Shared) || !equalJSON(before.System.Config, after.System.Config) || !equalJSON(before.System.Backup, after.System.Backup) {
-		return true, nil
+	if sections.Shared {
+		if changed, err := differs(before.Shared, after.Shared); err != nil || changed {
+			return changed, err
+		}
 	}
-	old, err := configuredAgents(before.System.Agents)
+	if changed, err := differs(before.System.SystemConfig, after.System.SystemConfig); err != nil || changed {
+		return changed, err
+	}
+	if changed, err := differs(before.System.Backup, after.System.Backup); err != nil || changed {
+		return changed, err
+	}
+	configuration := func(agents []model.Agent) (map[string]map[string]json.RawMessage, error) {
+		raw, err := model.Marshal(agents)
+		if err != nil {
+			return nil, err
+		}
+		return configuredAgents(raw)
+	}
+	old, err := configuration(before.System.Agents)
 	if err != nil {
 		return false, err
 	}
-	next, err := configuredAgents(after.System.Agents)
+	next, err := configuration(after.System.Agents)
 	if err != nil {
 		return false, err
 	}
-	a, err := json.Marshal(old)
-	if err != nil {
-		return false, err
-	}
-	b, err := json.Marshal(next)
-	return !equalJSON(a, b), err
+	return differs(old, next)
 }

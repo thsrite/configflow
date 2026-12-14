@@ -2,11 +2,9 @@ import { agentApi } from '@/api'
 import type { Agent } from '@/types'
 
 /**
- * Agent list without content sync status, for device pickers and live polling.
+ * Agent list without content sync status, shared by device pickers.
  *
- * Opening a panel requested the full list next to the live poll, and the full
- * list loads and hashes every profile. Concurrent callers now share one cheap
- * request and a result stays usable for a moment; callers still check the shape.
+ * Concurrent picker requests share a response and reuse it briefly.
  */
 const FRESH_MS = 3000
 
