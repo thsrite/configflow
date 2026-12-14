@@ -56,7 +56,7 @@
         </Collapsible>
       </div>
       <div v-if="compact" class="flex items-center justify-between">
-        <Button type="button" variant="ghost" class="min-h-11 gap-1 text-xs text-primary-accent" @click="add"><Plus class="size-3.5" />添加上游</Button>
+        <Button type="button" variant="ghost" class="min-h-11 gap-1 text-xs text-primary-accent" @click="add"><Plus class="size-3.5" />添加{{ kind === 'upstreams' ? '上游' : '条目' }}</Button>
         <DropdownMenu v-if="$slots['group-actions']">
           <DropdownMenuTrigger as-child>
             <Button type="button" variant="ghost" class="min-h-11 gap-1 text-xs" :aria-label="label + '操作'">分组操作<ChevronDown class="size-3.5" /></Button>
@@ -101,7 +101,7 @@ const upstreamCopy: Record<string, ReturnType<typeof optionCopy>> = {
 const props = defineProps<{ modelValue: unknown; kind: EntryKind; label: string; id: string; placeholder?: string; emptyHint?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string | EntryValue[]]; validity: [valid: boolean]; error: [message: string] }>()
 const phone = useMediaQuery('(width < 640px)')
-const compact = computed(() => phone.value && props.kind === 'upstreams')
+const compact = computed(() => phone.value && (props.kind === 'upstreams' || props.kind === 'lines'))
 const mode = ref<'entries' | 'yaml'>('entries')
 const modes = [{ value: 'entries' as const, label: '条目' }, { value: 'yaml' as const, label: 'YAML' }]
 const rows = ref<Array<{ id: number; value: EntryValue }>>([])

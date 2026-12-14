@@ -12,10 +12,12 @@
             <FieldHelp label="已验证性能参数" :text="canApplyPerformance ? optionHelp('想使用已验证的一组性能参数，且当前结构支持编辑。', '填入 2 线程、3600 秒过期缓存保留及并发和备用参数。保留上游地址、规则及自定义参数，仅改草稿，需统一保存。') : '当前性能设置使用自定义结构，请通过完整参数编辑。'" />
           </div>
           <OxidnsFields :settings="draft" :fields="coreFields" :disabled="disabled" :capabilities="fieldCapabilities" :navigation-disabled="navigationDisabled" @change="change" @error="setError" @navigate="navigate" />
-          <OxidnsFields class="border-t border-border pt-4" :settings="hostSettings" :fields="hostFields" :disabled="disabled" :capabilities="fieldCapabilities" :navigation-disabled="navigationDisabled" @change="change" @error="setError" @navigate="navigate" />
         </TabsContent>
         <TabsContent v-if="visitedTabs.has('upstreams')" force-mount value="upstreams" class="mt-0 space-y-5 data-[state=inactive]:hidden">
           <OxidnsUpstreams :draft="draft" :custom="isCustom" :errors="errors" v-bind="fieldProps" @change="change" @batch="batch" @error="setError" @navigate="navigate" />
+        </TabsContent>
+        <TabsContent v-if="visitedTabs.has('hosts')" force-mount value="hosts" class="mt-0 data-[state=inactive]:hidden">
+          <OxidnsFields :settings="hostSettings" :fields="hostFields" v-bind="fieldProps" @change="change" @error="setError" @navigate="navigate" />
         </TabsContent>
         <TabsContent v-if="visitedTabs.has('cache')" force-mount value="cache" class="mt-0 space-y-4 data-[state=inactive]:hidden"><h3 class="text-sm font-semibold">缓存</h3><OxidnsFields :settings="draft" :fields="cacheFields" :disabled="disabled" :capabilities="fieldCapabilities" :navigation-disabled="navigationDisabled" @change="change" @error="setError" @navigate="navigate" /></TabsContent>
         <TabsContent v-if="visitedTabs.has('features')" force-mount value="features" class="mt-0 space-y-3 data-[state=inactive]:hidden">
@@ -87,7 +89,9 @@ const emit = defineEmits<{ change: [changes: Record<string, unknown>]; error: [m
 const clone = <T,>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value))
 const draft = reactive<Record<string, any>>(clone(props.values))
 const errors = reactive<Record<string, string>>({})
-const tab = ref(props.initialFeature === 'api' ? 'access' : featureGroups.some(feature => feature.key === props.initialFeature) ? 'features' : 'core')
+const tab = ref(props.initialFeature === 'api' ? 'access'
+  : props.initialFeature === 'custom_hosts' ? 'hosts'
+  : featureGroups.some(feature => feature.key === props.initialFeature) ? 'features' : 'core')
 // Build each tab (and feature section) the first time it is shown, then keep it
 // mounted so drafts and field errors survive switching away.
 const visitedTabs = reactive(new Set([tab.value]))
@@ -96,7 +100,7 @@ const openedFeatures = reactive(new Set(props.initialFeature ? [props.initialFea
 const customReason = '当前配置使用自定义结构，请通过完整参数编辑，现有内容会保留。'
 const coreFields = sourceCoreFields
 const hostSettings = computed(() => ({ ...draft, custom_hosts_format: draft.custom_hosts_format ?? 'oxidns' }))
-const tabs = [{ value: 'core', label: '核心设置' }, { value: 'upstreams', label: 'DNS 上游' }, { value: 'cache', label: '缓存' }, { value: 'features', label: '特色功能' }, { value: 'access', label: 'API / 日志' }, { value: 'advanced', label: '高级' }]
+const tabs = [{ value: 'core', label: '核心设置' }, { value: 'upstreams', label: 'DNS 上游' }, { value: 'hosts', label: 'Hosts' }, { value: 'cache', label: '缓存' }, { value: 'features', label: '特色功能' }, { value: 'access', label: 'API / 日志' }, { value: 'advanced', label: '高级' }]
 const hostFields = computed<OxidnsField[]>(() => {
   const standard = draft.custom_hosts_format === 'standard'
   return [{
@@ -105,6 +109,7 @@ const hostFields = computed<OxidnsField[]>(() => {
     ...optionCopy('切换后请按新格式修改已有条目，内容不会自动转换。', '需要导入系统 Hosts 文件时选择标准格式。', '标准格式需要 OxiDNS 1.7 或更高版本，支持精确主机名和别名。要匹配域名规则，请用 OxiDNS 格式。'),
   }, {
     path: 'custom_hosts', label: '自定义 Hosts', type: 'lines', wide: true,
+    emptyHint: standard ? '例如 192.0.2.10 nas.example.com nas' : '例如 full:nas.example.com 192.0.2.10',
     placeholder: standard ? '192.0.2.10 nas.example.com nas' : 'full:example.com 192.0.2.10 2001:db8::10',
     ...(standard
       ? optionCopy('标准 hosts 格式，先写 IP，再写主机名和别名。', '使用系统 Hosts 写法，核心版本为 v1.7 或更高。', '每行写一个 IPv4 或 IPv6 地址和一个或多个主机名。主机名精确匹配，重复出现的同名主机会合并地址并去重。')
