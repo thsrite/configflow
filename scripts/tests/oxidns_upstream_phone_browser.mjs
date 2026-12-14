@@ -140,6 +140,7 @@ try {
       await button('设置内容，当前常用设置').click()
       await menu('完整参数').click()
     } else await button('完整参数').click()
+    await button('结构编辑').click()
     const panel = page.locator('[aria-label="当前配置分组"]')
     const edit = name => panel.getByRole('button', { name, exact: true })
     await edit('编辑 日志').click()

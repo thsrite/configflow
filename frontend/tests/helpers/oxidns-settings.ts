@@ -118,6 +118,7 @@ const yamlInput = '[aria-label="OxiDNS 完整配置 YAML"]'
 
 async function removeNativePlugin(wrapper: ReturnType<typeof mount>, tag: string) {
   await click('完整参数', views())
+  await click('结构编辑')
   const navigation = wrapper.getComponent(OxidnsNativeEditor).getComponent(OxidnsConfigNavigation)
   const flatten = (items: any[]): any[] => items.flatMap(item => [item, ...flatten(item.children || [])])
   const item = flatten(navigation.props('items')).find(item => item.label === tag && !item.available)

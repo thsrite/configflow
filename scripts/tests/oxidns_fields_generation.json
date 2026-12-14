@@ -1,0 +1,17 @@
+{
+  "before": {
+    "config_mode": "native",
+    "native_config": "runtime: {worker_threads: 2}\nlog: {level: info, file: logs/oxidns.log, rotation: {type: daily, max_files: 7}}\nplugins:\n  - tag: forward_local\n    type: forward\n    args:\n      concurrent: 1\n      upstreams:\n        - {addr: https://local.example.org/dns-query, bootstrap: '192.0.2.1:53', bootstrap_version: 4}\n        - {addr: 'udp://192.0.2.2:53'}\n  - tag: forward_remote\n    type: forward\n    args:\n      concurrent: 2\n      upstreams:\n        - {addr: 'tcp://198.51.100.1:53'}\n        - {addr: https://remote.example.org/dns-query, dial_addr: 198.51.100.2}\n  - tag: custom_hosts\n    type: hosts\n    args: {format: standard, files: [./rules/custom_hosts.txt]}\n  - tag: sequence_main\n    type: sequence\n    args:\n      - {exec: $custom_hosts}\n      - {matches: [has_resp], exec: accept}\n      - {matches: [qname domain:example.org], exec: $forward_remote}\n      - {matches: ['!has_resp'], exec: $forward_local}\n  - tag: udp_server\n    type: udp_server\n    args: {entry: sequence_main, listen: '127.0.0.1:18553'}\n",
+    "additional_files": [
+      {"path": "rules/custom_hosts.txt", "encoding": "text", "content": "192.0.2.88 local.example.test\n"},
+      {"path": "extra/bytes.bin", "encoding": "base64", "content": "AAH+/w=="}
+    ]
+  },
+  "edits": {
+    "log.rotation.max_files": 12,
+    "plugins.0.args.concurrent": 2,
+    "plugins.1.args.concurrent": 1,
+    "plugins.0.args.upstreams.0.bootstrap": "192.0.2.53:53",
+    "plugins.1.args.upstreams.1.dial_addr": "198.51.100.53"
+  }
+}
