@@ -21,13 +21,15 @@ const (
 	MinAgentVersion        = "1.7.0-go"
 	MinClientsAgentVersion = "1.7.1-go"
 	// InsightsAgentVersion is the first Agent with extended OxiDNS monitoring.
-	InsightsAgentVersion     = "1.9.9-go"
-	MinDashboardAgentVersion = "1.8.14-go"
-	ClientSampleLimit        = 10000
-	RankingWindowMS          = 24 * 3600 * 1000
-	MaxResponseBytes         = 5 * 1024 * 1024
-	MaxInteger               = 1<<53 - 1
-	BlockRankingMatcherLimit = 32
+	InsightsAgentVersion = "1.9.9-go"
+	// ExtendedInsightsAgentVersion adds recorder rankings, distributions and latency.
+	ExtendedInsightsAgentVersion = "1.9.10-go"
+	MinDashboardAgentVersion     = "1.8.14-go"
+	ClientSampleLimit            = 10000
+	RankingWindowMS              = 24 * 3600 * 1000
+	MaxResponseBytes             = 5 * 1024 * 1024
+	MaxInteger                   = 1<<53 - 1
+	BlockRankingMatcherLimit     = 32
 )
 
 // RankingReuseSeconds and RankingBackoffSeconds are RANKING_REUSE_SECONDS
@@ -95,7 +97,7 @@ func upgradeRequired(minVersion string) *Error {
 	switch minVersion {
 	case MinClientsAgentVersion:
 		feature = msgClientsFeature
-	case InsightsAgentVersion:
+	case InsightsAgentVersion, ExtendedInsightsAgentVersion:
 		feature = msgInsightsFeature
 	case MinDashboardAgentVersion:
 		feature = msgDashboardFeature

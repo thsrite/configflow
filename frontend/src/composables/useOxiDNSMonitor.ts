@@ -237,7 +237,7 @@ export function useOxiDNSMonitor(agentId: Ref<string>, tab: Ref<string>) {
     filters.value = { ...value }
     resetQueries()
   }
-  function drill({ since_ms, until_ms, qname_exact, client_ip, matcher_tag }: OxiDNSQueryDrill) {
+  function drill({ since_ms, until_ms, qname_exact, client_ip, matcher_tag, qtype, rcode, rcode_bucket }: OxiDNSQueryDrill) {
     if (!recorder.value || !overview.value?.recorders.includes(recorder.value)) return
     tab.value = 'queries'
     applyFilters({
@@ -245,7 +245,8 @@ export function useOxiDNSMonitor(agentId: Ref<string>, tab: Ref<string>) {
       range: since_ms != null || until_ms != null ? 'fixed' : 'all',
       drill: { since_ms, until_ms, previous: filters.value.drill?.previous ?? filters.value },
       qname: qname_exact || '', qnameMode: qname_exact ? 'exact' : 'contains',
-      client_ip: client_ip || '', matcher_tag: matcher_tag || ''
+      client_ip: client_ip || '', matcher_tag: matcher_tag || '',
+      qtype: qtype || '', rcode: rcode || '', status: rcode_bucket ?? 'all'
     })
   }
   function nextPage() {

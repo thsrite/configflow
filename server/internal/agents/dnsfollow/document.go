@@ -50,7 +50,7 @@ func document(src *deploy.Source, baseURL string) (*yamlx.Node, *yamlx.Node, err
 	return oxidns.PrepareProfileEditor(p, baseURL)
 }
 func entries(doc *yamlx.Node) []upstream {
-	plugins := elements(yamlx.Get(doc, "plugins"))
+	plugins := elements(yamlx.Get(oxidns.ForwardGroupView(doc), "plugins"))
 	counts := map[string]int{}
 	for _, p := range plugins {
 		counts[text(yamlx.Get(p, "tag"))]++

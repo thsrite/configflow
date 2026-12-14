@@ -117,11 +117,16 @@ export interface OxiDNSQueryDrill {
   since_ms?: number
   until_ms?: number
   matcher_tag?: string
+  qtype?: string
+  rcode?: string
+  rcode_bucket?: OxiDNSBucket
   qname_exact?: string
   client_ip?: string
 }
 export type OxiDNSMatchMode = 'contains' | 'exact'
 export type OxiDNSBucket = '_ERROR' | '_NO_RESPONSE' | '_UNKNOWN'
+export const bucketLabels = { _ERROR: '错误（无响应码）', _NO_RESPONSE: '未收到应答', _UNKNOWN: '未知响应' }
+export const isResponseBucket = (key: string): key is OxiDNSBucket => Object.prototype.hasOwnProperty.call(bucketLabels, key)
 export interface OxiDNSQueryFilters {
   qnameMode: OxiDNSMatchMode
   clientMode: OxiDNSMatchMode

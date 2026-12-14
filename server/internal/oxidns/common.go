@@ -20,7 +20,7 @@ var (
 		"forward_local": "forward", "forward_remote": "forward", "forward_fallback": "forward",
 		"fallback": "fallback", "dynamic_domains": "dynamic_domain_set",
 		"learn_classified_domain": "learn_domain", "adguard_rules": "adguard_rule",
-		"adguard_block": "black_hole", "custom_hosts": "hosts",
+		"adguard_block": "black_hole", "custom_hosts": "hosts", ednsTag: ednsTag,
 		"server_udp": "udp_server", "server_tcp": "tcp_server",
 		"rules_download": "download", "rules_reload": "reload_provider", "rules_cron": "cron",
 		"query_recorder": "query_recorder", "ip_selector": "ip_selector", "ros_address_list": "ros_address_list", "ros_route": "ros_route"}
@@ -91,13 +91,16 @@ var directFields, apiFields, commonFields = func() ([]directField, map[string][]
 		all[f] = true
 	}
 	for _, f := range strings.Fields(`listen tcp_enabled prefer_ipv4 metrics_enabled block_qtypes remote_ttl
-local_dns remote_dns fallback_dns cache_enabled cache_dump_enabled probe_cache_enabled api.enabled custom_hosts
+local_dns remote_dns fallback_dns cache_enabled cache_dump_enabled probe_cache_enabled api.enabled custom_hosts custom_hosts_format edns_filter.enabled
 dynamic_domain_set.enabled dynamic_domain_set.route dynamic_domain_set.learn adguard.enabled adguard.content
 adguard.urls adguard.mode rule_update.enabled rule_update.args.schedule rule_update.args.timezone`) {
 		all[f] = true
 	}
 	for _, name := range features {
 		all[name+".enabled"] = true
+	}
+	for _, k := range ednsFields {
+		all["edns_filter.args."+k] = true
 	}
 	return direct, api, all
 }()
@@ -1058,6 +1061,7 @@ type CommonView struct {
 }
 
 func readCommon(document *nativeDoc, settings *Node, p *Profile) (CommonView, error) {
+	document, balances := projectBalances(document, settings, nil)
 	c, err := newContext(document, settings)
 	if err != nil {
 		return CommonView{}, err
@@ -1101,6 +1105,20 @@ func readCommon(document *nativeDoc, settings *Node, p *Profile) (CommonView, er
 	if !fallbackCap.Editable {
 		for _, field := range fallbackFields {
 			caps[field] = fallbackCap
+		}
+	}
+	for _, name := range UpstreamSources {
+		if group := balances[name]; group != nil {
+			set(values, name+"_strategy", S(group.strategy))
+			caps[name+"_strategy"] = caps[name+"_dns"]
+			if group.layout != nil {
+				set(values, name+"_groups", clone(group.layout))
+				caps[name+"_groups"] = caps[name+"_dns"]
+			}
+			if group.weights != nil {
+				set(values, name+"_weights", clone(group.weights))
+				caps[name+"_weights"] = caps[name+"_dns"]
+			}
 		}
 	}
 	udp, tcp := c.args("server_udp"), c.plugin("server_tcp")
@@ -1262,6 +1280,7 @@ func readCommon(document *nativeDoc, settings *Node, p *Profile) (CommonView, er
 		len(hostPaths) > 0 && !equal(files, L("./rules/custom_hosts.txt")) && !equal(files, L("rules/custom_hosts.txt")) {
 		caps["custom_hosts"] = capability(false, "Hosts 使用自定义文件或处理链，请在完整参数中编辑", "custom_hosts")
 	}
+	c.readFilters(values, caps)
 	routing, err := ReadRouting(document, settings, p)
 	if err != nil {
 		return CommonView{}, err
@@ -1591,7 +1610,7 @@ func (c *commonContext) patchMain(field string, value *Node) {
 		if field != "metrics_enabled" {
 			at = len(list.Content)
 			for i, item := range list.Content {
-				if !isOneOf(get(item, "exec"), "metrics_collector metrics", "$query_recorder", "prefer_ipv4") {
+				if !isOneOf(get(item, "exec"), "metrics_collector metrics", "$query_recorder", "$edns_filter", "prefer_ipv4") {
 					at = i
 					break
 				}
@@ -1856,7 +1875,7 @@ func (c *commonContext) patchResources(changes *Node, p *Profile, baseURL string
 							first = string([]rune(m.Value)[0])
 						}
 					}
-					if !isOneOf(get(item, "exec"), "metrics_collector metrics", "$query_recorder", "prefer_ipv4") && !strings.HasPrefix(first, "qtype ") {
+					if !isOneOf(get(item, "exec"), "metrics_collector metrics", "$query_recorder", "$edns_filter", "prefer_ipv4") && !strings.HasPrefix(first, "qtype ") {
 						index = i
 						break
 					}
@@ -2068,7 +2087,7 @@ func ApplyCommonSettings(settings, changes *Node, p *Profile, baseURL string) (A
 	}
 	var unknown []string
 	for _, field := range keys(changes) {
-		if !commonFields[field] && !containsString(RoutingFields, field) {
+		if !commonFields[balanceField(field)] && !containsString(RoutingFields, field) {
 			unknown = append(unknown, field)
 		}
 	}
@@ -2089,7 +2108,7 @@ func ApplyCommonSettings(settings, changes *Node, p *Profile, baseURL string) (A
 		return Applied{}, err
 	}
 	for _, field := range keys(changes) {
-		cap, ok := projection.Capabilities[field]
+		cap, ok := filterCapability(balanceField(field), projection.Capabilities)
 		_, isAPI := apiFields[field]
 		enablingAPI := isAPI && isTrue(get(changes, "api.enabled")) && projection.Capabilities["api.enabled"].Editable
 		if (!ok || !cap.Editable) && !enablingAPI {
@@ -2116,11 +2135,15 @@ func ApplyCommonSettings(settings, changes *Node, p *Profile, baseURL string) (A
 			return Applied{}, err
 		}
 	}
+	document, balances := projectBalances(document, current, changes)
 	c, err := newContext(document, current)
 	if err != nil {
 		return Applied{}, err
 	}
 	if err := c.applyCommon(changes, p, baseURL); err != nil {
+		return Applied{}, err
+	}
+	if err := c.applyBalances(changes, balances); err != nil {
 		return Applied{}, err
 	}
 	if !same(document, before) {
@@ -2163,6 +2186,12 @@ func (c *commonContext) applyCommon(changes *Node, p *Profile, baseURL string) e
 			}
 			break
 		}
+	}
+	if err := c.patchHostsFormat(changes); err != nil {
+		return err
+	}
+	if err := c.patchEDNS(changes); err != nil {
+		return err
 	}
 	if err := c.patchResources(changes, p, baseURL); err != nil {
 		return err

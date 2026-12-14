@@ -589,9 +589,6 @@ func oxMonitorValidJSON(path string, data []byte) bool {
 	if json.Unmarshal(object["ok"], &ok) != nil || !ok {
 		return false
 	}
-	if strings.HasSuffix(path, "/stats/timeseries") || strings.HasSuffix(path, "/stats/plugins") {
-		return true // writeInsights narrows these two envelopes before forwarding.
-	}
 	if strings.HasSuffix(path, "/stats/top_clients") {
 		var sample uint64
 		var rows []struct {
@@ -794,7 +791,7 @@ func oxMonitorHandlerWithSources(cfg *Config, sources *oxSourceCache) http.Handl
 			oxMonitorWriteError(w, oxMonitorFail(http.StatusNotFound, "NOT_FOUND", "Unknown monitoring endpoint"))
 			return
 		}
-		var recorder string
+		var recorder, insightPath string
 		var query url.Values
 		if overview {
 			if r.URL.RawQuery != "" {
@@ -806,7 +803,7 @@ func oxMonitorHandlerWithSources(cfg *Config, sources *oxSourceCache) http.Handl
 			if rankings {
 				recorder, query, queryErr = oxMonitorParseRankings(r.URL.RawQuery)
 			} else if insights {
-				recorder, query, queryErr = oxMonitorParseInsights(r.URL.RawQuery)
+				recorder, insightPath, query, queryErr = oxMonitorParseInsights(r.URL.RawQuery)
 			} else if clients {
 				recorder, query, queryErr = oxMonitorParseClients(r.URL.RawQuery)
 			} else {
@@ -873,7 +870,7 @@ func oxMonitorHandlerWithSources(cfg *Config, sources *oxSourceCache) http.Handl
 			return
 		}
 		if insights {
-			config.writeInsights(ctx, w, client, tag, query)
+			config.writeInsights(ctx, w, client, tag, insightPath, query)
 			return
 		}
 		var sourceStream *oxSourceStream

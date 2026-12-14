@@ -454,6 +454,25 @@ func compareFrozen(r row, got *Node, err error) string {
 	case "read_common_settings", "apply_common_settings", "apply_native_settings":
 		args := at(want, "values", "ros_route", "args")
 		caps := get(want, "capabilities")
+		// The reference has no keys for these two new controls. Validate
+		// their optional read-only diagnostics, then compare every legacy
+		// field. The new controls have their own round-trip and lock tests.
+		actual := get(got, "capabilities")
+		for _, key := range []string{"edns_filter.enabled", "custom_hosts_format"} {
+			if field := get(actual, key); field != nil && !has(caps, key) {
+				target := "edns_filter"
+				if key == "custom_hosts_format" {
+					target = "custom_hosts"
+				}
+				if !equal(get(field, "editable"), B(false)) || !equal(get(field, "target"), S(target)) || str(get(field, "reason")) == "" {
+					return "invalid read-only capability " + key
+				}
+				got = shallow(got)
+				actual = shallow(actual)
+				del(actual, key)
+				set(got, "capabilities", actual)
+			}
+		}
 		if distance := get(caps, "ros_route.args.distance"); isMap(distance) && isMap(args) {
 			for _, key := range []string{"scope", "target_scope"} {
 				cap := clone(distance)

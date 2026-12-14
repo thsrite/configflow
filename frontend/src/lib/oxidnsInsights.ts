@@ -29,6 +29,22 @@ export interface MatcherStats extends InsightSample {
   stats: { tag: string | null; checked: number; matched: number; query_total: number }[]
 }
 
+export type BreakdownView = 'top_clients' | 'top_qnames' | 'qtype' | 'rcode'
+
+export interface Breakdown extends InsightSample {
+  rows: { key: string; count: number; share: number }[]
+}
+
+export interface LatencyStats extends InsightSample {
+  avg_ms: number
+  p50_ms: number
+  p95_ms: number
+  p99_ms: number
+  max_ms: number
+  histogram: { lt_ms: number | null; count: number }[]
+  slow_top: { qname: string; count: number; avg_ms: number; max_ms: number }[]
+}
+
 export function sampleRange(sample: InsightSample, range: InsightRange) {
   return {
     since_ms: sample.sample_truncated ? sample.sample_since_ms ?? range.since_ms : range.since_ms,
@@ -57,7 +73,7 @@ export function insightBuckets(data: InsightTimeline, range: InsightRange) {
 
 export function dateInput(ms: number) {
   const date = new Date(ms)
-  return new Date(ms - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  return new Date(ms - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 }
 
 export function timeLabel(ms: number, withDate = true) {
@@ -70,3 +86,14 @@ export function durationLabel(ms: number) {
   if (ms < 3600000) return ms / 60000 + ' 分钟'
   return ms / 3600000 + ' 小时'
 }
+
+export function coverage(sample: InsightSample) {
+  if (!sample.sample_size) return '这个时段没有查询记录。'
+  const summary = '实际记录 ' + timeLabel(sample.sample_since_ms!) + ' – ' + timeLabel(sample.sample_until_ms!)
+  const count = sample.sample_size.toLocaleString()
+  return sample.sample_truncated
+    ? summary + ' · 已截断，仅统计最新 ' + count + ' 条。可缩短范围或前移查看更早记录。'
+    : summary + ' · 共 ' + count + ' 条'
+}
+
+export const sampleTone = (sample: InsightSample) => sample.sample_truncated ? 'text-warning-accent' : 'text-muted-foreground'

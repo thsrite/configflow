@@ -12,9 +12,11 @@
             <FieldHelp label="已验证性能参数" :text="canApplyPerformance ? optionHelp('想使用已验证的一组性能参数，且当前结构支持编辑。', '填入 2 线程、3600 秒过期缓存保留及并发和备用参数。保留上游地址、规则及自定义参数，仅改草稿，需统一保存。') : '当前性能设置使用自定义结构，请通过完整参数编辑。'" />
           </div>
           <OxidnsFields :settings="draft" :fields="coreFields" :disabled="disabled" :capabilities="fieldCapabilities" :navigation-disabled="navigationDisabled" @change="change" @error="setError" @navigate="navigate" />
-          <OxidnsFields class="border-t border-border pt-4" :settings="draft" :fields="hostFields" :disabled="disabled" :capabilities="fieldCapabilities" :navigation-disabled="navigationDisabled" @change="change" @error="setError" @navigate="navigate" />
+          <OxidnsFields class="border-t border-border pt-4" :settings="hostSettings" :fields="hostFields" :disabled="disabled" :capabilities="fieldCapabilities" :navigation-disabled="navigationDisabled" @change="change" @error="setError" @navigate="navigate" />
         </TabsContent>
-        <TabsContent v-if="visitedTabs.has('upstreams')" force-mount value="upstreams" class="mt-0 space-y-4 data-[state=inactive]:hidden"><h3 class="text-sm font-semibold">DNS 上游</h3><OxidnsFields :settings="draft" :fields="upstreamFields" :disabled="disabled" :capabilities="fieldCapabilities" :navigation-disabled="navigationDisabled" @change="change" @error="setError" @navigate="navigate" /></TabsContent>
+        <TabsContent v-if="visitedTabs.has('upstreams')" force-mount value="upstreams" class="mt-0 space-y-5 data-[state=inactive]:hidden">
+          <OxidnsUpstreams :draft="draft" :custom="isCustom" :errors="errors" v-bind="fieldProps" @change="change" @batch="batch" @error="setError" @navigate="navigate" />
+        </TabsContent>
         <TabsContent v-if="visitedTabs.has('cache')" force-mount value="cache" class="mt-0 space-y-4 data-[state=inactive]:hidden"><h3 class="text-sm font-semibold">缓存</h3><OxidnsFields :settings="draft" :fields="cacheFields" :disabled="disabled" :capabilities="fieldCapabilities" :navigation-disabled="navigationDisabled" @change="change" @error="setError" @navigate="navigate" /></TabsContent>
         <TabsContent v-if="visitedTabs.has('features')" force-mount value="features" class="mt-0 space-y-3 data-[state=inactive]:hidden">
           <Collapsible v-for="feature in featureGroups" :key="feature.key" :default-open="feature.key === initialFeature" class="group rounded-lg border border-border bg-card" @update:open="open => { if (open) openedFeatures.add(feature.key) }">
@@ -65,8 +67,10 @@
 </template>
 <script setup lang="ts">
 import { reactive, ref, watch, computed, nextTick, onUnmounted } from 'vue'
+import OxidnsUpstreams from './OxidnsUpstreams.vue'
+import { upstreamSources } from '@/lib/oxidnsUpstreamStrategy'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
-import { apiAuthFields, apiExtraFields, apiFields, applyVerifiedOxidnsTemplate, logFields, cacheFields, coreFields as sourceCoreFields, featureGroups, upstreamFields as sourceUpstreamFields, type OxidnsField } from '@/lib/oxidns'
+import { apiAuthFields, apiExtraFields, apiFields, applyVerifiedOxidnsTemplate, logFields, cacheFields, coreFields as sourceCoreFields, featureGroups, type OxidnsField } from '@/lib/oxidns'
 import { optionCopy, optionHelp } from '@/lib/optionCopy'
 import type { OxidnsMatchTarget } from '@/lib/oxidnsMatchActions'
 import OxidnsFields, { type OxidnsFieldCapability } from './OxidnsFields.vue'
@@ -91,20 +95,20 @@ watch(tab, value => visitedTabs.add(value))
 const openedFeatures = reactive(new Set(props.initialFeature ? [props.initialFeature] : []))
 const customReason = '当前配置使用自定义结构，请通过完整参数编辑，现有内容会保留。'
 const coreFields = sourceCoreFields
-const upstreamDescriptions: Record<string, ReturnType<typeof optionCopy>> = {
-  local_dns: optionCopy('为已选直连 DNS 的域名查询网站地址。', '需要设置当前配置中直连域名查询所使用的服务器。', '逐条添加正在使用的地址，展开可调整连接参数，也可切换 YAML 编辑完整上游对象。这里编辑现有配置，不会因清空列表自动补入默认地址。'),
-  remote_dns: optionCopy('设置代理分流的查询上游，临时地址由它提供。', '需要调整代理分流所用上游，Fake-IP 须由外部上游提供。', '逐条填写当前上游。域名地址可用引导 DNS 或指定连接 IP，避免循环解析；标为代理 DNS 不会自动让连接走代理。'),
-}
-const upstreamFields = sourceUpstreamFields.map(field => upstreamDescriptions[field.path] ? { ...field, ...upstreamDescriptions[field.path], emptyHint: '尚未配置上游，点击添加上游填写地址。' } : field)
+const hostSettings = computed(() => ({ ...draft, custom_hosts_format: draft.custom_hosts_format ?? 'oxidns' }))
 const tabs = [{ value: 'core', label: '核心设置' }, { value: 'upstreams', label: 'DNS 上游' }, { value: 'cache', label: '缓存' }, { value: 'features', label: '特色功能' }, { value: 'access', label: 'API / 日志' }, { value: 'advanced', label: '高级' }]
 const hostFields = computed<OxidnsField[]>(() => {
   const standard = draft.custom_hosts_format === 'standard'
   return [{
+    path: 'custom_hosts_format', label: 'Hosts 格式',
+    options: [{ value: 'oxidns', label: 'OxiDNS · 域名在前' }, { value: 'standard', label: '标准 Hosts · IP 在前' }],
+    ...optionCopy('切换后请按新格式修改已有条目，内容不会自动转换。', '需要导入系统 Hosts 文件时选择标准格式。', '标准格式需要 OxiDNS 1.7 或更高版本，支持精确主机名和别名。要匹配域名规则，请用 OxiDNS 格式。'),
+  }, {
     path: 'custom_hosts', label: '自定义 Hosts', type: 'lines', wide: true,
     placeholder: standard ? '192.0.2.10 nas.example.com nas' : 'full:example.com 192.0.2.10 2001:db8::10',
     ...(standard
-      ? optionCopy('标准 hosts 格式，先写 IP，再写主机名和别名。', '已在完整参数选择 standard，核心版本为 v1.7 或更高。', '每行写一个 IPv4 或 IPv6 地址和一个或多个主机名。主机名精确匹配，重复出现的同名主机会合并地址并去重。')
-      : optionCopy('为指定域名固定返回地址，支持双栈查询。', '希望手动指定某个域名的查询结果。', '每行先写域名规则，再写一个或多个 IPv4 或 IPv6 地址。要使用 IP 在前的标准 hosts 写法，请在完整参数中将 format 设为 standard，并同步调整已有条目。')),
+      ? optionCopy('标准 hosts 格式，先写 IP，再写主机名和别名。', '使用系统 Hosts 写法，核心版本为 v1.7 或更高。', '每行写一个 IPv4 或 IPv6 地址和一个或多个主机名。主机名精确匹配，重复出现的同名主机会合并地址并去重。')
+      : optionCopy('为指定域名固定返回地址，支持双栈查询。', '希望手动指定某个域名的查询结果。', '每行先写域名规则，再写一个或多个 IPv4 或 IPv6 地址。要使用 IP 在前的标准 hosts 写法，请在上方选择标准 Hosts，并同步调整已有条目。')),
   }]
 })
 const positionFields: OxidnsField[] = [{ path: 'custom_match_position', label: '自定义匹配执行顺序', ...optionCopy('选择先执行自定义匹配，还是先执行分流规则。', '添加自定义匹配后，需要调整执行顺序时设置。', '此处只调整与策略规则页所设域名分流的先后。先执行的一方若结束请求，就不再执行另一方。自定义匹配始终早于动态域名集和默认转发。'), options: [{ value: 'head', label: '先执行自定义匹配' }, { value: 'tail', label: '先执行分流规则' }] }]
@@ -118,11 +122,13 @@ const customMatches = computed(() => {
 // The backend accepts API argument edits in the same batch that enables the API,
 // so don't keep them locked while the projection still reflects the disabled state.
 const fieldCapabilities = computed(() => {
-  const capabilities = props.capabilities
+  const capabilities = { ...props.capabilities }
+  if (!capabilities.custom_hosts_format && capabilities.custom_hosts) capabilities.custom_hosts_format = capabilities.custom_hosts
   if (!read('api.enabled') || capabilities['api.enabled']?.editable === false) return capabilities
   return Object.fromEntries(Object.entries(capabilities).map(([key, value]) =>
     [key, key.startsWith('api.') && key !== 'api.enabled' && value.editable === false && value.reason?.startsWith('请先启用 API') ? { ...value, editable: true, reason: undefined } : value]))
 })
+const fieldProps = computed(() => ({ disabled: props.disabled, capabilities: fieldCapabilities.value, navigationDisabled: props.navigationDisabled }))
 function capability(path: string): OxidnsFieldCapability | undefined {
   const parts = path.split('.')
   while (parts.length) { const found = fieldCapabilities.value[parts.join('.')]; if (found) return found; parts.pop() }
@@ -131,19 +137,31 @@ const isCustom = (path: string) => capability(path)?.editable === false
 const ruleDownloadFields = new Set(['rule_update.args.timeout', 'rule_update.args.outbound', 'rule_update.args.socks5'])
 const featureFields = (feature: typeof featureGroups[number]) => feature.key === 'rule_update'
   ? feature.fields.filter(field => ruleDownloadFields.has(field.path) || (read('rule_update.enabled') && !isCustom('rule_update.enabled')))
-  : feature.fields
+  : feature.key === 'edns_filter' && read('edns_filter.args.policy') === 'strip'
+    ? feature.fields.filter(field => !field.path.endsWith('list'))
+    : feature.fields
 function write(path: string, value: unknown) {
   const parts = path.split('.'); const key = parts.pop()!
   const target = parts.reduce((object, part) => (object[part] ??= {}), draft)
   if (value === undefined) delete target[key]
   else target[key] = clone(value)
 }
+function batch(changes: Record<string, unknown>) {
+  if (props.disabled) return
+  for (const [path, value] of Object.entries(changes)) write(path, value)
+  reportErrors()
+  emit('change', clone(changes))
+}
 function change(path: string, value: unknown) {
   if (props.disabled || isCustom(path)) return
+  const changes: Record<string, unknown> = { [path]: value === undefined ? null : clone(value) }
   write(path, value)
+  if (path === 'edns_filter.enabled' && value) {
+    draft.edns_filter.args = { policy: 'preserve', restore_request: true, allowlist: [], denylist: [], ...draft.edns_filter.args }
+  }
   if (path.startsWith('api.')) checkApiAuth()
   reportErrors()
-  emit('change', { [path]: value === undefined ? null : clone(value) })
+  emit('change', changes)
   // Turning the API on is when credentials matter; bring the optional block into view.
   if (path === 'api.enabled' && value === true) nextTick(() => apiAuthSection.value?.scrollIntoView?.({ block: 'nearest' }))
 }
@@ -178,6 +196,7 @@ const cacheErrorDependencies: Record<string, string[]> = {
 }
 function activeError() {
   return Object.entries(errors).find(([path, message]) => message && !isCustom(path)
+    && !(path.startsWith('edns_filter.args.') && path.endsWith('list') && read('edns_filter.args.policy') === 'strip')
     && !(cacheErrorDependencies[path] || []).some(dependency => !read(dependency))
     && !featureGroups.some(feature => path.startsWith(`${feature.key}.`) && !path.endsWith('.enabled') && !ruleDownloadFields.has(path) && !read(`${feature.key}.enabled`))
     && !(path.startsWith('api.') && path !== 'api.enabled' && !read('api.enabled'))
@@ -187,7 +206,7 @@ function reportErrors() { emit('error', activeError()) }
 function setError(path: string, message: string) { errors[path] = message; reportErrors() }
 const navigate = (target: string) => emit('navigate', target)
 const performance = applyVerifiedOxidnsTemplate({})
-const availablePerformance = computed(() => Object.fromEntries(Object.entries(performance).filter(([path]) => !isCustom(path))))
+const availablePerformance = computed(() => Object.fromEntries(Object.entries(performance).filter(([path]) => !isCustom(path) && !upstreamSources.some(source => path === source + '_concurrent' && draft[source + '_strategy'] && draft[source + '_strategy'] !== 'concurrent'))))
 const canApplyPerformance = computed(() => Object.keys(availablePerformance.value).length > 0)
 function applyPerformance() {
   if (props.disabled || !canApplyPerformance.value) return

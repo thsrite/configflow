@@ -3,7 +3,7 @@ import { optionCopy } from './optionCopy'
 export interface OxidnsField {
   path: string
   label: string
-  type?: 'text' | 'number' | 'password' | 'switch' | 'tls' | 'textarea' | 'list' | 'numbers' | 'upstreams' | 'lines'
+  type?: 'text' | 'number' | 'password' | 'switch' | 'tls' | 'textarea' | 'list' | 'numbers' | 'ednsCodes' | 'upstreams' | 'lines'
   when?: string
   hint?: string
   help?: string
@@ -112,6 +112,14 @@ export const featureGroups: Array<{ key: string; title: string; hint: string; he
     number('query_recorder.args.memory_tail', '内存最近记录数', 1, optionCopy('为实时查询回放保留最近记录，会占用内存。', '使用实时查询流，希望能回放最近记录时调整。', '设置内存中保留的最近记录数，不改变数据库历史的保留天数。至少保留 1 条，数量越多越占内存。')),
     number('query_recorder.args.cleanup_interval_hours', '清理间隔（小时）', 1, optionCopy('定期删除过期记录，间隔以小时为单位。', '已设置查询历史保留天数，需要控制清理频率。', '按此小时数检查并删除超出保留范围的记录。因此记录到期后，可能继续保留到下一次清理；此处不改变保留天数本身。')),
     number('query_recorder.args.reader_concurrency', '读取并发数', 1, optionCopy('限制同时查阅历史和统计的任务，节省资源。', '多人同时查看 WebUI 或调用历史统计 API 时调整。', '限制同时运行的 SQLite 读取任务数量，以控制线程和内存开销。增大可允许更多任务同时读取，也会增加设备负担。'))
+  ] },
+  { key: 'edns_filter', title: 'EDNS 选项过滤', ...optionCopy('控制后续解析流程可以看到哪些 EDNS 选项。', 'OxiDNS 1.7 及以上。希望减少发送给上游的扩展信息时启用。', '在主处理链中接入，先执行基础策略，再应用允许列表和拒绝列表。只想移除客户端网段 ECS 时，保留全部并在拒绝列表填写 8。后续插件仍可以添加新的选项。'), fields: [
+    { path: 'edns_filter.args.policy', label: '基础策略', options: [
+      { value: 'preserve', label: '保留全部' }, { value: 'strip_unknown', label: '移除未知选项' }, { value: 'strip', label: '移除全部' },
+    ], ...optionCopy('先决定保留哪些选项。', '需要过滤部分或所有 EDNS 选项时设置。', '移除全部后，允许列表不能恢复已移除的选项。') },
+    toggle('edns_filter.args.restore_request', '处理后恢复原请求', optionCopy('默认开启，过滤只在后续执行链中生效。', '希望下游处理结束时恢复原始请求。', '还会撤销后续插件对请求的修改，不影响应答。')),
+    { path: 'edns_filter.args.allowlist', label: '允许列表', type: 'ednsCodes', ...optionCopy('留空不额外限制。', '只需保留指定选项时填写。', '每项填一个 0–65535 的代码，仅保留列出的选项。') },
+    { path: 'edns_filter.args.denylist', label: '拒绝列表', type: 'ednsCodes', ...optionCopy('例如填 8 可移除客户端网段 ECS。', '要去掉个别选项时填写。', '每项填一个 0–65535 的代码。允许和拒绝列表有相同项时，拒绝优先。') },
   ] },
   { key: 'ip_selector', title: 'IP 优选（实验性）', ...optionCopy('网站有多个真实 IP 时，尝试优先使用更快地址。', '希望优化直连网站的地址选择，且愿意试用实验功能。', '仅探测直连真实 IP，代理和 Fake-IP 分支不参与。后台模式配合保留数量 0 只调整地址顺序；前台模式可能增加查询等待。'), fields: [
     select('ip_selector.args.selection_mode', '探测模式', ['background', 'first_success', 'best_within_budget'], optionCopy('选择后台测速，或等待测速后再返回地址。', 'IP 优选已启用，按能接受的查询等待时间选择。', 'background 先返回、后台测；first_success 用首个成功 IP；best_within_budget 在限时内比延迟。后两项会增加等待。')),

@@ -46,9 +46,9 @@
       <FieldHelp :label="`${label} 值类型`" text="按原生配置选择文本、数字、布尔值、列表或对象。环境变量引用使用文本类型。更改类型会清空该字段当前值；只切换表单与 YAML 不会改变值。" />
     </div>
 
-    <div v-if="node.type === 'object' && (node.entries.some(entry => !inlineAddress || entry.key !== 'addr') || missingSuggestedFields.length)" class="grid min-w-0 gap-3" :class="{ 'md:grid-cols-2': layout === 'plugin' }">
+    <div v-if="node.type === 'object' && (node.entries.some(entry => showEntry(entry.key)) || missingSuggestedFields.length)" class="grid min-w-0 gap-3" :class="{ 'md:grid-cols-2': layout === 'plugin' }">
       <template v-for="(entry, index) in node.entries" :key="entry.id">
-      <div v-if="!inlineAddress || entry.key !== 'addr'" class="min-w-0" :class="entryClasses(entry.key, entry.value)">
+      <div v-if="showEntry(entry.key)" class="min-w-0" :class="entryClasses(entry.key, entry.value)">
         <div v-if="navigateEntry(entry.key, entry.value)" class="oxi-schema-group-link flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
           <div class="min-w-0 flex-1">
             <div class="flex min-w-0 items-center gap-1.5">
@@ -56,7 +56,7 @@
               <Input v-else :model-value="entry.key" :disabled="disabled" :aria-label="`${label} 字段名 ${index + 1}`" placeholder="字段名" class="oxi-native-control min-w-0 flex-1 font-mono text-xs" @update:model-value="entry.key = String($event); emit('change')" />
               <FieldHelp :label="`${label}.${entry.key}`" :text="fieldHelp(entry.key)" />
             </div>
-            <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground"><code class="break-all">{{ entry.key }}</code><span class="num">{{ countSummary(entry.value) }}</span></div>
+            <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground"><code class="break-all">{{ entry.key }}</code><span class="num">{{ countSummary(entry.value, fieldSchema(entry.key)) }}</span></div>
           </div>
           <Button type="button" variant="ghost" class="oxi-native-control shrink-0 gap-1 text-xs" :disabled="disabled" :aria-label="`${label}.${entry.key} 编辑分组`" @click="emit('navigate', entry.value.id)">编辑分组<ChevronRight class="size-3.5" /></Button>
           <DropdownMenu :modal="true">
@@ -77,7 +77,7 @@
           </template>
         </OxidnsSchemaValueEditor>
         <p v-if="knownField(entry.key)?.hint" class="mt-1 mb-0 text-xs leading-relaxed text-muted-foreground">{{ knownField(entry.key)?.hint }}</p>
-        <div v-if="!focused && complex(entry.value) && !inlineEntry(entry.key, entry.value) && !isOpen(entry.id)" class="ml-10 text-[11px] text-muted-foreground num">{{ countSummary(entry.value) }}</div>
+        <div v-if="!focused && complex(entry.value) && !inlineEntry(entry.key, entry.value) && !isOpen(entry.id)" class="ml-10 text-[11px] text-muted-foreground num">{{ countSummary(entry.value, fieldSchema(entry.key)) }}</div>
       </div>
       </template>
       <div v-for="field in missingSuggestedFields" :key="field.key" class="flex min-w-0 items-center gap-2 border-t border-border py-2" :class="{ 'md:col-span-2': layout === 'plugin' }">
@@ -130,6 +130,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import FieldHelp from '@/components/common/FieldHelp.vue'
 import OxidnsParameterPicker from './OxidnsParameterPicker.vue'
 import { appendConfigEntry, configValueTypes, defaultConfigNode, valueToConfigNode, type ConfigValueNode, type ConfigValueType } from '@/lib/oxidnsConfigEditor'
+import { visibleField } from '@/lib/oxidnsVisibility'
 import type { OxidnsSchema } from '@/lib/oxidnsSchema'
 
 const props = withDefaults(defineProps<{ node: ConfigValueNode; schema?: OxidnsSchema; label: string; scopeTitle?: string; collapsed?: boolean; depth?: number; disabled?: boolean; layout?: 'default' | 'plugin'; autoExpandDepth?: number; focused?: boolean; removable?: boolean; inlineAddress?: boolean; typeLocked?: boolean }>(), { depth: 0, disabled: false, collapsed: false, layout: 'default', autoExpandDepth: 0, focused: false, removable: false, inlineAddress: false, typeLocked: false })
@@ -141,7 +142,8 @@ watch(() => props.node.id, () => {
   opened.value = new Set(expand ? [...props.node.entries.map(entry => entry.id), ...props.node.items.map(item => item.id)] : [])
 }, { immediate: true })
 const sensitive = computed(() => /(?:^|\.)(?:(?:[a-z_]+_)?(?:password|passwd|secret|token)|api_key|authorization)$/i.test(props.label))
-const missingFields = computed(() => Object.entries(props.schema?.properties ?? {}).filter(([key]) => !props.node.entries.some(entry => entry.key === key)).map(([key, schema]) => ({ key, schema })))
+const showEntry = (key: string) => (!props.inlineAddress || key !== 'addr') && visibleField(props.schema, key)
+const missingFields = computed(() => Object.entries(props.schema?.properties ?? {}).filter(([key]) => visibleField(props.schema, key) && !props.node.entries.some(entry => entry.key === key)).map(([key, schema]) => ({ key, schema })))
 const suggestedScalarKeys = new Set(['worker_threads', 'level', 'file', 'concurrent'])
 const missingSuggestedFields = computed(() => props.focused ? missingFields.value.filter(field => field.schema.required || (suggestedScalarKeys.has(field.key) && !['object', 'array'].includes(field.schema.type))) : [])
 const enumValues = computed(() => {
@@ -149,7 +151,7 @@ const enumValues = computed(() => {
   return props.node.scalar && !options.some(value => String(value) === props.node.scalar) ? [props.node.scalar, ...options] : options
 })
 const complex = (node: ConfigValueNode) => node.type === 'object' || node.type === 'array'
-const countSummary = (node: ConfigValueNode) => node.type === 'object' ? `${node.entries.length} 个参数` : `${node.items.length} 个条目`
+const countSummary = (node: ConfigValueNode, schema?: OxidnsSchema) => node.type === 'object' ? `${node.entries.filter(entry => visibleField(schema, entry.key)).length} 个参数` : `${node.items.length} 个条目`
 const knownField = (key: string) => props.schema?.properties?.[key]
 const fieldSchema = (key: string) => knownField(key) ?? props.schema?.additionalProperties
 function fieldHelp(key: string) {
@@ -158,7 +160,7 @@ function fieldHelp(key: string) {
 }
 function itemSummary(node: ConfigValueNode) {
   const title = node.entries.find(entry => ['addr', 'tag', 'exec', 'path', 'name', 'domain'].includes(entry.key) && entry.value.type === 'string')
-  return title?.value.scalar || countSummary(node)
+  return title?.value.scalar || countSummary(node, props.schema?.items)
 }
 const upstreamAddress = (node: ConfigValueNode) => node.entries.find(entry => entry.key === 'addr')?.value
 function compactUpstream(node: ConfigValueNode) {
@@ -195,7 +197,7 @@ function changeType(type: ConfigValueType) {
   emit('change')
 }
 function addField(key: string) {
-  if (props.disabled || !knownField(key) || props.node.entries.some(entry => entry.key === key)) return
+  if (props.disabled || !visibleField(props.schema, key) || !knownField(key) || props.node.entries.some(entry => entry.key === key)) return
   const entry = appendConfigEntry(props.node, key)
   entry.value = initialNode(knownField(key))
   opened.value.add(entry.id)

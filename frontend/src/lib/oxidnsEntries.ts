@@ -1,6 +1,6 @@
 import { dumpYaml, loadOxidnsYaml } from '@/lib/yamlText'
 
-export type EntryKind = 'upstreams' | 'strings' | 'numbers' | 'lines'
+export type EntryKind = 'upstreams' | 'strings' | 'numbers' | 'ednsCodes' | 'lines'
 export type EntryValue = string | number | Record<string, any>
 
 export function assertPlainData(value: unknown, ancestors = new Set<object>(), depth = 0): void {
@@ -27,8 +27,9 @@ export function validateEntries(value: unknown, kind: EntryKind): asserts value 
     if (kind === 'upstreams') {
       const address = typeof item === 'string' ? item : item && typeof item === 'object' && !Array.isArray(item) ? item.addr : undefined
       if (typeof address !== 'string' || !address.trim()) throw new Error(`第 ${index + 1} 个上游需要填写 addr 地址。`)
-    } else if (kind === 'numbers') {
-      if (typeof item !== 'number' || !Number.isInteger(item) || item < 1 || item > 65535) throw new Error(`第 ${index + 1} 项必须是 1–65535 的整数。`)
+    } else if (kind === 'numbers' || kind === 'ednsCodes') {
+      const minimum = kind === 'numbers' ? 1 : 0
+      if (typeof item !== 'number' || !Number.isInteger(item) || item < minimum || item > 65535) throw new Error(`第 ${index + 1} 项必须是 ${minimum}–65535 的整数。`)
     } else if (typeof item !== 'string' || (kind === 'strings' && !item.trim())) {
       throw new Error(`第 ${index + 1} 项需要填写文本。`)
     }

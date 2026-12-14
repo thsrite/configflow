@@ -6,7 +6,7 @@
         <Button variant="ghost" type="button" class="ml-auto min-h-11 shrink-0 text-xs" :disabled="disabled || navigationDisabled" @click="emit('navigate', capability(field.path)?.target || field.path)">完整参数<ChevronRight class="size-3.5" /></Button>
       </div>
       <fieldset v-else class="m-0 min-w-0 space-y-2 border-0 p-0" :disabled="disabled">
-      <OxidnsEntryEditor v-if="['list', 'numbers', 'upstreams', 'lines'].includes(field.type || '')" :id="`oxi-${field.path}`" :model-value="read(field.path)" :label="field.label" :kind="field.type === 'list' ? 'strings' : field.type as 'numbers' | 'upstreams' | 'lines'" :placeholder="field.placeholder" :empty-hint="field.emptyHint" @update:model-value="write(field.path, $event)" @error="report(field.path, $event ? `${field.label}：${$event}` : '')" />
+      <OxidnsEntryEditor v-if="['list', 'numbers', 'ednsCodes', 'upstreams', 'lines'].includes(field.type || '')" :id="`oxi-${field.path}`" :model-value="read(field.path)" :label="field.label" :kind="field.type === 'list' ? 'strings' : field.type as 'numbers' | 'ednsCodes' | 'upstreams' | 'lines'" :placeholder="field.placeholder" :empty-hint="field.emptyHint" @update:model-value="write(field.path, $event)" @error="report(field.path, $event ? `${field.label}：${$event}` : '')" />
       <div v-else-if="field.type === 'switch' || field.type === 'tls'" class="flex min-h-11 items-center">
         <span v-if="read(field.path) == null" class="mr-3 text-xs text-muted-foreground">未配置 · 核心默认</span>
         <Switch :id="`oxi-${field.path}`" :aria-label="field.label" :disabled="disabled" :model-value="Boolean(read(field.path))" @update:model-value="write(field.path, field.type === 'tls' ? ($event ? {} : undefined) : $event)" />

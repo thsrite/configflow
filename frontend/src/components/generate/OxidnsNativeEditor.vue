@@ -107,6 +107,7 @@ import OxidnsParameterPicker from './OxidnsParameterPicker.vue'
 import OxidnsConfigNavigation, { type OxidnsNavigationItem } from './OxidnsConfigNavigation.vue'
 import { oxidnsFeatureCategories, getOxidnsGlobalCategory, getOxidnsPluginCategory } from '@/lib/oxidnsFeatureNavigation'
 import { appendConfigEntry, configNodeToValue, defaultConfigNode, parseConfigDocument, reconcileConfigNode, serializeConfigDocument, valueToConfigNode, type ConfigValueNode } from '@/lib/oxidnsConfigEditor'
+import { pluginFormArgs, visibleField } from '@/lib/oxidnsVisibility'
 import { oxidnsGlobalSchema, oxidnsPluginCatalog, type OxidnsSchema } from '@/lib/oxidnsSchema'
 import { needsOxidnsReconciliation, type OxidnsNativeChangeResult, type OxidnsNativeReference } from '@/lib/oxidnsNativeChanges'
 
@@ -172,7 +173,7 @@ function pluginSchema(node: ConfigValueNode): OxidnsSchema {
   return { type: 'object', help: pluginDefinition(node)?.help || '自定义插件类型。全部原生字段都会保留，请按对应文档设置参数。', properties: {
     tag: { type: 'string', label: '唯一标识', help: '其他插件通过 $tag 引用此插件。标识不得与其他插件重复。' },
     type: { type: 'string', label: '插件类型', help: '选择官方插件类型，或更改值类型后填写自定义类型。更改插件类型会保留已有参数，请按新插件文档调整。', enum: oxidnsPluginCatalog.map(plugin => plugin.type) },
-    args: pluginDefinition(node)?.args ?? { type: 'object', label: '参数', help: '按插件定义添加参数。支持对象、列表、文本等全部原生值类型。' },
+    args: pluginFormArgs(node, pluginDefinition(node)) ?? { type: 'object', label: '参数', help: '按插件定义添加参数。支持对象、列表、文本等全部原生值类型。' },
   } }
 }
 type NavigationItem = OxidnsNavigationItem
@@ -186,7 +187,7 @@ const directory = computed(() => {
   scopes.set(root.id, root)
   function descend(parent: Scope): NavigationItem[] {
     const children: NavigationItem[] = []
-    const entries = parent.node.type === 'object' ? parent.node.entries.map(entry => ({ key: entry.key, node: entry.value, schema: parent.schema?.properties?.[entry.key] ?? parent.schema?.additionalProperties }))
+    const entries = parent.node.type === 'object' ? parent.node.entries.filter(entry => visibleField(parent.schema, entry.key)).map(entry => ({ key: entry.key, node: entry.value, schema: parent.schema?.properties?.[entry.key] ?? parent.schema?.additionalProperties }))
       : parent.node.type === 'array' ? parent.node.items.map((node, index) => ({ key: String(index + 1), node, schema: parent.schema?.items })) : []
     for (const entry of entries) {
       const isArray = parent.node.type === 'array'

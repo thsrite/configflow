@@ -152,20 +152,34 @@ func decodeRankingSection(raw json.RawMessage, kind string, limit int) (*Ranking
 	}
 	sample, valid := protocolInt(fields, "sample_size", 0, ClientSampleLimit)
 	atLimit, present, flagValid := answerBool(fields, "at_limit")
-	rawRows, _ := fields.Get("rows")
-	var rows []json.RawMessage
-	if !valid || !present || !flagValid || atLimit != (sample == ClientSampleLimit) || jsondecode.Unmarshal(rawRows, &rows) != nil || rows == nil || len(rows) > limit {
+	if !valid || !present || !flagValid || atLimit != (sample == ClientSampleLimit) {
 		return nil, invalid
-	}
-	factor := int64(65535)
-	if kind == "clients" {
-		factor = 1
 	}
 	truncated, valid := sampleTruncated(fields, sample)
 	if !valid {
 		return nil, invalid
 	}
-	result := &RankingSection{SampleSize: sample, AtLimit: atLimit, SampleTruncated: truncated, Rows: make([]RankingRow, 0, len(rows))}
+	rows, err := decodeRankingRows(fields, sample, kind == "clients", limit)
+	if err != nil {
+		return nil, err
+	}
+	return &RankingSection{SampleSize: sample, AtLimit: atLimit, SampleTruncated: truncated, Rows: rows}, nil
+}
+
+// Count question occurrences separately, since one request may contain
+// multiple questions. Always compute shares from the validated sample.
+func decodeRankingRows(fields model.Fields, sample int64, clients bool, limit int) ([]RankingRow, error) {
+	invalid := NewError("INVALID_RESPONSE", 0, "")
+	rawRows, _ := fields.Get("rows")
+	var rows []json.RawMessage
+	if jsondecode.Unmarshal(rawRows, &rows) != nil || rows == nil || len(rows) > limit {
+		return nil, invalid
+	}
+	factor := int64(65535)
+	if clients {
+		factor = 1
+	}
+	result := make([]RankingRow, 0, len(rows))
 	seen := map[string]bool{}
 	total := int64(0)
 	for _, raw := range rows {
@@ -175,18 +189,18 @@ func decodeRankingSection(raw json.RawMessage, kind string, limit int) (*Ranking
 		}
 		key := fieldText(row, "key")
 		count, valid := protocolInt(row, "count", 1, sample*factor)
-		if key == "" || runeLen(key) > 1024 || hasControl(key) || seen[key] || !valid || kind == "clients" && !isPlainIP(key) {
+		if key == "" || runeLen(key) > 1024 || hasControl(key) || seen[key] || !valid || clients && !isPlainIP(key) {
 			return nil, invalid
 		}
 		seen[key] = true
 		total += count
-		result.Rows = append(result.Rows, RankingRow{key, count, metricRatio(metricInt(count), metricInt(sample), false)})
+		result = append(result, RankingRow{key, count, metricRatio(metricInt(count), metricInt(sample), false)})
 	}
 	if total > sample*factor {
 		return nil, invalid
 	}
-	sort.SliceStable(result.Rows, func(i, j int) bool {
-		a, b := result.Rows[i], result.Rows[j]
+	sort.SliceStable(result, func(i, j int) bool {
+		a, b := result[i], result[j]
 		return a.Count > b.Count || a.Count == b.Count && a.Key < b.Key
 	})
 	return result, nil

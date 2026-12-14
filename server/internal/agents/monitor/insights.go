@@ -9,8 +9,10 @@ import (
 	"configflow/internal/model"
 )
 
-// Insights contains a bounded sample from one recorder. The core reads
-// timeline and matcher events independently, so each has its own bounds.
+const insightTopLimit = 100
+
+// Insights contains a bounded sample from one recorder. Each view is
+// sampled independently and reports its own bounds.
 type Insights struct {
 	Success         bool            `json:"success"`
 	Recorder        string          `json:"recorder"`
@@ -22,6 +24,8 @@ type Insights struct {
 	BucketMS        int64           `json:"bucket_ms,omitempty"`
 	Points          *[]insightPoint `json:"points,omitempty"`
 	Stats           *[]matcherStat  `json:"stats,omitempty"`
+	Rows            *[]RankingRow   `json:"rows,omitempty"`
+	*latencySummary
 }
 
 type insightPoint struct {
@@ -63,14 +67,23 @@ func ReadInsights(ctx context.Context, m Registry, id string, args [][2]string) 
 	end, _ := params.get("until_ms")
 	since, _ := strconv.ParseInt(start, 10, 64)
 	until, _ := strconv.ParseInt(end, 10, 64)
-	if err != nil || recorder == "" || start == "" || until <= since || until-since > RankingWindowMS || view != "timeline" && view != "matchers" {
+	if err != nil || recorder == "" || start == "" || until <= since || until-since > RankingWindowMS {
 		return nil, invalidQuery()
 	}
-	a, err := readDNSAgent(ctx, m, id, InsightsAgentVersion, false)
+	var minimum string
+	switch view {
+	case "timeline", "matchers":
+		minimum = InsightsAgentVersion
+	case "top_clients", "top_qnames", "qtype", "rcode", "latency":
+		minimum = ExtendedInsightsAgentVersion
+	default:
+		return nil, invalidQuery()
+	}
+	a, err := readDNSAgent(ctx, m, id, minimum, false)
 	if err != nil {
 		return nil, err
 	}
-	fields, err := requestNative(ctx, m, a, "insights", params.set("view", view), InsightsAgentVersion)
+	fields, err := requestNative(ctx, m, a, "insights", params.set("view", view), minimum)
 	if err != nil {
 		return nil, err
 	}
@@ -93,11 +106,17 @@ func ReadInsights(ctx context.Context, m Registry, id string, args [][2]string) 
 			since = first
 		}
 	}
-	if view == "timeline" {
-		if !result.readTimeline(fields, since, until) {
-			return nil, invalid
-		}
-	} else if !result.readMatchers(fields) {
+	switch view {
+	case "timeline":
+		valid = result.readTimeline(fields, since, until)
+	case "matchers":
+		valid = result.readMatchers(fields)
+	case "latency":
+		valid = result.readLatency(fields)
+	default:
+		valid = result.readRows(fields, view)
+	}
+	if !valid {
 		return nil, invalid
 	}
 	return result, nil
@@ -158,5 +177,119 @@ func (s *Insights) readMatchers(fields model.Fields) bool {
 		seen[tag] = true
 	}
 	s.Stats = &stats
+	return true
+}
+
+func validInsightName(name string) bool {
+	return name != "" && trimText(name) == name && !hasControl(name) && len(name) <= 512
+}
+
+func (s *Insights) readRows(fields model.Fields, view string) bool {
+	limit := ClientSampleLimit
+	if view == "top_clients" || view == "top_qnames" {
+		limit = insightTopLimit
+	}
+	rows, err := decodeRankingRows(fields, s.SampleSize, view == "top_clients", limit)
+	if err != nil {
+		return false
+	}
+	total := int64(0)
+	for _, row := range rows {
+		key := row.Key
+		switch view {
+		case "top_qnames":
+			if !validInsightName(key) {
+				return false
+			}
+		case "qtype":
+			if !qtypeRE.MatchString(key) {
+				return false
+			}
+		case "rcode":
+			if !rcodeRE.MatchString(key) || trimText(key) != key ||
+				strings.HasPrefix(key, "_") && key != "_ERROR" && key != "_NO_RESPONSE" && key != "_UNKNOWN" {
+				return false
+			}
+		}
+		total += row.Count
+	}
+	// Only full, single-valued distributions must account for every request.
+	if (view == "rcode" || view == "top_clients" && len(rows) < limit) && total != s.SampleSize {
+		return false
+	}
+	s.Rows = &rows
+	return true
+}
+
+type latencySummary struct {
+	AvgMS     *float64        `json:"avg_ms"`
+	P50MS     *int64          `json:"p50_ms"`
+	P95MS     *int64          `json:"p95_ms"`
+	P99MS     *int64          `json:"p99_ms"`
+	MaxMS     *int64          `json:"max_ms"`
+	Histogram []latencyBucket `json:"histogram"`
+	SlowTop   []slowDomain    `json:"slow_top"`
+}
+
+type latencyBucket struct {
+	LtMS  *int64 `json:"lt_ms"`
+	Count *int64 `json:"count"`
+}
+
+type slowDomain struct {
+	Qname string   `json:"qname"`
+	Count int64    `json:"count"`
+	AvgMS *float64 `json:"avg_ms"`
+	MaxMS *int64   `json:"max_ms"`
+}
+
+func (s *Insights) readLatency(fields model.Fields) bool {
+	raw, err := fields.MarshalJSON()
+	var summary latencySummary
+	if err != nil || jsondecode.Unmarshal(raw, &summary) != nil || summary.AvgMS == nil ||
+		summary.SlowTop == nil || len(summary.SlowTop) > insightTopLimit {
+		return false
+	}
+	last := int64(0)
+	for _, value := range []*int64{summary.P50MS, summary.P95MS, summary.P99MS, summary.MaxMS} {
+		if value == nil || *value < last || *value > MaxInteger {
+			return false
+		}
+		last = *value
+	}
+	if *summary.AvgMS < 0 || *summary.AvgMS > float64(last) || s.SampleSize == 0 && last != 0 {
+		return false
+	}
+	// OxiDNS v1.7.1 uses exclusive upper bounds and a final open bucket.
+	edges := [...]int64{10, 20, 50, 100, 300, 1000}
+	if len(summary.Histogram) != len(edges)+1 {
+		return false
+	}
+	remaining := s.SampleSize
+	for i, bucket := range summary.Histogram {
+		if bucket.Count == nil || *bucket.Count < 0 || *bucket.Count > remaining ||
+			i < len(edges) && (bucket.LtMS == nil || *bucket.LtMS != edges[i]) ||
+			i == len(edges) && bucket.LtMS != nil {
+			return false
+		}
+		remaining -= *bucket.Count
+	}
+	if remaining != 0 {
+		return false
+	}
+	seen := map[string]bool{}
+	questions := s.SampleSize * 65535
+	previous := float64(last)
+	for _, row := range summary.SlowTop {
+		if !validInsightName(row.Qname) || seen[row.Qname] || row.Count < 1 || row.Count > questions ||
+			row.MaxMS == nil || *row.MaxMS > last || row.AvgMS == nil ||
+			*row.AvgMS < 0 || *row.AvgMS > float64(*row.MaxMS) || *row.AvgMS > previous {
+			return false
+		}
+		seen[row.Qname] = true
+		questions -= row.Count
+		previous = *row.AvgMS
+	}
+	s.latencySummary = &summary
 	return true
 }

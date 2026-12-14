@@ -88,6 +88,7 @@
   </SettingsWorkspace>
 </template>
 <script setup lang="ts">
+import { mergeCommonChanges } from '@/lib/oxidnsUpstreamStrategy'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Check, Download, Loader2 } from '@lucide/vue'
 import { oxidnsApi, type PublishGuard } from '@/api'
@@ -341,7 +342,7 @@ async function load() {
 }
 function queueChanges(changes: Record<string, unknown>) {
   if (!settings.value || saving.value) return
-  pending.value = { ...pending.value, ...Object.fromEntries(Object.entries(changes).map(([key, value]) => [key, value === undefined ? null : value])) }
+  pending.value = mergeCommonChanges(pending.value, changes)
   applyError.value = ''
   saveError.value = ''
   clearTimer()
@@ -361,7 +362,7 @@ async function flushChanges() {
     if (JSON.stringify(settings.value) !== source) throw new Error('配置已变化，请撤销未同步修改后重新编辑。')
     projectionSource = JSON.stringify(response.data.settings)
     settings.value = response.data.settings
-    commonChanges = { ...commonChanges, ...changes }
+    commonChanges = mergeCommonChanges(commonChanges, changes)
     customMatchTargets.value = response.data.custom_match_targets ?? []
     customMatchTargetTags.value = response.data.custom_match_target_tags ?? []
     if (!pendingCount.value) {
@@ -371,7 +372,7 @@ async function flushChanges() {
   } catch (error: any) {
     if (version !== loadVersion) return
     const newerChanges = pendingCount.value > 0
-    pending.value = { ...changes, ...pending.value }
+    pending.value = mergeCommonChanges(changes, pending.value)
     applyError.value = newerChanges ? '' : error.response?.data?.message || error.message || '同步草稿失败，请重试。'
   } finally {
     if (version === loadVersion) {

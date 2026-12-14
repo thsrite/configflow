@@ -182,6 +182,9 @@ func checkMain(document *nativeDoc, plugins map[string]*Node) error {
 		return refuse("主处理链 sequence_main 的最后一步是「" + text + "」，设备策略要求最后一步是不带条件的 goto china_dns 或 goto proxy_dns_seq")
 	}
 	forward := plugins["forward_local"]
+	if isOneOf(get(forward, "type"), "load_balance") {
+		forward = pluginMap(ForwardGroupView(document))["forward_local"]
+	}
 	switch {
 	case forward == nil:
 		return refuse("找不到本地上游 forward_local，直连设备没有可用的上游")
