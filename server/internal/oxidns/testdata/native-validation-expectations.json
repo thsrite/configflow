@@ -122,6 +122,102 @@
     "out": [],
     "reason": "native scalar and day-list type constraints"
   },
+  "custom_files:1a8e603937c7dc31215c273b6d2cab8a2fe185d850cc1e39a8b1ab820db3c9bf": {
+    "err": [
+      "OxidnsSettingsError",
+      "prefer_ipv4 必须为布尔值"
+    ],
+    "fn": "custom_files",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "custom_files:b5b53c610f8bb563f79cdeff61d01b93cee0b9209af8f3f95c30925f3e998e8f": {
+    "err": [
+      "OxidnsSettingsError",
+      "dynamic_domain_set 必须为对象"
+    ],
+    "fn": "custom_files",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "custom_files:b708f719beeb25ef677e1ccbbe4f5297682e0221e4e85bc0a610a797b20f58b8": {
+    "err": [
+      "OxidnsSettingsError",
+      "adguard 必须为对象"
+    ],
+    "fn": "custom_files",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "custom_files:ebb3b90aa73a45532096bf2eb60b611fe935cd22379c3197ac4550061f54a05a": {
+    "err": [
+      "OxidnsSettingsError",
+      "aggregate_rules 必须为布尔值"
+    ],
+    "fn": "custom_files",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "downloads:2fabbcc735e1d4a81ae7d34818237d57d350e18a7609fe86c31d0bd0e946b696": {
+    "err": [
+      "OxidnsSettingsError",
+      "prefer_ipv4 必须为布尔值"
+    ],
+    "fn": "downloads",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "downloads:36c94eff4b7c495b42fc2ea4a1fba271f6b0f08e37c4963c7f6905b9f43613b7": {
+    "err": [
+      "OxidnsSettingsError",
+      "dynamic_domain_set 必须为对象"
+    ],
+    "fn": "downloads",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "downloads:4acd56d2578847a46f94fea23938173e629cf00a9eec41c575ba6d8d20c24a78": {
+    "err": [
+      "OxidnsSettingsError",
+      "aggregate_rules 必须为布尔值"
+    ],
+    "fn": "downloads",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "downloads:de324b6632b46eeb358cd62d775074d306d20742be56caf707e981c1b52522a1": {
+    "err": [
+      "OxidnsSettingsError",
+      "adguard 必须为对象"
+    ],
+    "fn": "downloads",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "generate:2fabbcc735e1d4a81ae7d34818237d57d350e18a7609fe86c31d0bd0e946b696": {
+    "err": [
+      "OxidnsSettingsError",
+      "prefer_ipv4 必须为布尔值"
+    ],
+    "fn": "generate",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "generate:36c94eff4b7c495b42fc2ea4a1fba271f6b0f08e37c4963c7f6905b9f43613b7": {
+    "err": [
+      "OxidnsSettingsError",
+      "dynamic_domain_set 必须为对象"
+    ],
+    "fn": "generate",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "generate:4acd56d2578847a46f94fea23938173e629cf00a9eec41c575ba6d8d20c24a78": {
+    "err": [
+      "OxidnsSettingsError",
+      "aggregate_rules 必须为布尔值"
+    ],
+    "fn": "generate",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
+  "generate:de324b6632b46eeb358cd62d775074d306d20742be56caf707e981c1b52522a1": {
+    "err": [
+      "OxidnsSettingsError",
+      "adguard 必须为对象"
+    ],
+    "fn": "generate",
+    "reason": "OxiDNS 1.7 accepts an explicit zero fallback threshold"
+  },
   "normalize:36a91366ea5cd4850661fbeeba72a47a88e1ada04034b681768f6e30a1388430": {
     "fn": "normalize",
     "out": {

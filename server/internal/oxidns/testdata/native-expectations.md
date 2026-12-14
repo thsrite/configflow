@@ -19,4 +19,4 @@ JSON 边界遵守共享 yamlx.ToJSON 的实际 token：大整数源码被 yaml.v
 
 保留 1.6.1 的原始录制。比较时仅更新校验结果的版本、`fallback_threshold` 下限提示及 RouterOS 两个新增可选参数的未设置状态。未配置的 `scope` 和 `target_scope` 值为 null，编辑权限沿用录制中同层 `distance` 的权限，`absent` 为 true。
 
-`native-validation-expectations.json` 另登记 10 个明确将 `fallback_threshold` 设为整数 0 的输入。这些输入从 1.7 起通过该项校验，其中 8 个仍需定位到后续首个无效的开关或规则 ID 数组。其余 2 个逐项比对完整输出，一项沿用原输入中的完整设置，一项按仓库默认设置补齐缺失字段。
+`native-validation-expectations.json` 另登记 22 个明确将 `fallback_threshold` 设为整数 0 的输入。这些输入从 1.7 起通过该项校验，其中 8 个设置输入和 4 组各 3 个调用（生成配置、下载和自定义文件）仍需定位到后续首个无效的开关、对象或规则 ID 数组。其余 2 个逐项比对完整输出，一项沿用原输入中的完整设置，一项按仓库默认设置补齐缺失字段。

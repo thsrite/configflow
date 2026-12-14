@@ -409,7 +409,7 @@ func compareFrozen(r row, got *Node, err error) string {
 	if r.Err != nil && settingsClasses[r.Err[0]] && n73ReaderDiagnostic(err) {
 		return ""
 	}
-	if r.Fn == "normalize" && len(r.Err) == 2 && r.Err[1] == "fallback_threshold 必须为 1–2147483647 的整数" {
+	if len(r.Err) == 2 && r.Err[1] == "fallback_threshold 必须为 1–2147483647 的整数" {
 		// The zero-valued cases have independent complete expectations.
 		r.Err = []string{r.Err[0], "fallback_threshold 必须为 0–2147483647 的整数"}
 	}
