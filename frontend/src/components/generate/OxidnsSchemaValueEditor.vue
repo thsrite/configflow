@@ -1,11 +1,11 @@
 <template>
-  <div class="oxi-schema-value min-w-0 space-y-2" :data-value-type="node.type">
+  <div ref="editor" class="oxi-schema-value min-w-0 space-y-2" :data-value-type="node.type" :class="{ 'oxi-field-row': focused && removable && !complex(node) && !showType }">
     <div v-if="$slots.header || complex(node) || focused" class="oxi-schema-header flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <div class="flex min-w-0 flex-1 items-center gap-1.5" :class="{ 'basis-full lg:basis-auto max-md:contents': inlineAddress, 'max-md:basis-full': focused && complex(node) }">
+      <div class="flex min-w-0 flex-1 items-center gap-1" :class="{ 'basis-full lg:basis-auto max-md:contents': inlineAddress }">
         <slot name="header"><span class="text-xs font-medium">{{ scopeTitle || schema?.label || '参数' }}</span></slot>
       </div>
       <div v-if="(complex(node) || focused) && !collapsed" role="group" :aria-label="`${label} 参数操作`" class="oxi-schema-actions flex min-w-0 flex-wrap items-center gap-1" :class="{ 'max-md:basis-full': !focused, 'ml-auto': inlineAddress }">
-        <OxidnsParameterPicker v-if="node.type === 'object' && missingFields.length" :fields="missingFields" :label="label" :scope-title="scopeTitle || schema?.label || label" :compact-mobile="inlineAddress" :disabled="disabled" @select="addField" />
+        <OxidnsParameterPicker v-if="node.type === 'object' && missingFields.length" :inline="focused" :fields="missingFields" :label="label" :scope-title="scopeTitle || schema?.label || label" :compact-mobile="inlineAddress" :disabled="disabled" @select="addField" />
         <Button v-if="!focused && node.type === 'object'" type="button" variant="ghost" class="oxi-native-control text-xs text-muted-foreground" :disabled="disabled" :aria-label="`${label} 添加自定义字段`" @click="addUnknown"><Plus class="size-3.5" />自定义字段</Button>
         <Button v-if="node.type === 'array'" type="button" variant="outline" class="oxi-native-control" :disabled="disabled" :aria-label="`${label} 添加条目`" @click="addItem"><Plus class="size-3.5" />添加条目</Button>
         <DropdownMenu v-if="focused" :modal="true">
@@ -46,10 +46,13 @@
       <FieldHelp :label="`${label} 值类型`" text="按原生配置选择文本、数字、布尔值、列表或对象。环境变量引用使用文本类型。更改类型会清空该字段当前值；只切换表单与 YAML 不会改变值。" />
     </div>
 
-    <div v-if="node.type === 'object' && (node.entries.some(entry => showEntry(entry.key)) || missingSuggestedFields.length)" class="grid min-w-0 gap-3" :class="{ 'md:grid-cols-2': layout === 'plugin' }">
+    <div v-if="node.type === 'object' && (node.entries.some(entry => showEntry(entry.key)) || missingSuggestedFields.length)" class="grid min-w-0" :class="[focused ? 'gap-2' : 'gap-3', layout === 'plugin' && (focused ? 'lg:grid-cols-2' : 'md:grid-cols-2')]">
       <template v-for="(entry, index) in node.entries" :key="entry.id">
-      <div v-if="showEntry(entry.key)" class="min-w-0" :class="entryClasses(entry.key, entry.value)">
-        <div v-if="navigateEntry(entry.key, entry.value)" class="oxi-schema-group-link flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+      <div v-if="showEntry(entry.key)" :data-oxi-row="entry.id" class="min-w-0" :class="entryClasses(entry.key, entry.value)">
+        <div v-if="navigateEntry(entry.key, entry.value) && !isOpen(entry.id)" class="oxi-schema-group-link flex min-w-0 items-center gap-1 rounded-md border border-border bg-muted/30 px-1 py-1 md:px-2">
+          <button type="button" class="oxi-native-control flex min-w-11 shrink-0 items-center justify-center rounded-md text-xs text-primary-accent hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent focus-visible:outline-none disabled:opacity-50" :aria-label="`${label}.${entry.key} 就地编辑`" :aria-expanded="false" :disabled="disabled" @click="toggle(entry.id)">
+            <ChevronRight class="size-4" />展开
+          </button>
           <div class="min-w-0 flex-1">
             <div class="flex min-w-0 items-center gap-1.5">
               <span v-if="knownField(entry.key)" class="truncate text-xs font-medium">{{ knownField(entry.key)?.label || entry.key }}</span>
@@ -58,7 +61,7 @@
             </div>
             <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground"><code class="break-all">{{ entry.key }}</code><span class="num">{{ countSummary(entry.value, fieldSchema(entry.key)) }}</span></div>
           </div>
-          <Button type="button" variant="ghost" class="oxi-native-control shrink-0 gap-1 text-xs" :disabled="disabled" :aria-label="`${label}.${entry.key} 编辑分组`" @click="emit('navigate', entry.value.id)">编辑分组<ChevronRight class="size-3.5" /></Button>
+          <Button type="button" variant="ghost" size="icon" class="oxi-native-icon shrink-0 text-muted-foreground" :disabled="disabled" :aria-label="`${label}.${entry.key} 编辑分组`" title="单独编辑分组" @click="emit('navigate', entry.value.id)"><ArrowUpRight class="size-3.5" /></Button>
           <DropdownMenu :modal="true">
             <DropdownMenuTrigger as-child><Button type="button" variant="ghost" size="icon" class="oxi-native-icon text-muted-foreground" :disabled="disabled" :aria-label="`${label}.${entry.key} 更多操作`"><Ellipsis class="size-3.5" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end"><DropdownMenuItem class="oxi-native-control" variant="destructive" :disabled="disabled" :aria-label="`${label} 删除字段 ${entry.key}`" @select="removeEntry(index)"><Trash2 class="size-3.5" />删除分组</DropdownMenuItem></DropdownMenuContent>
@@ -66,6 +69,9 @@
         </div>
         <OxidnsSchemaValueEditor v-else :node="entry.value" :schema="fieldSchema(entry.key)" :label="`${label}.${entry.key}`" :scope-title="knownField(entry.key)?.label || entry.key" :focused="focused" :removable="focused" :collapsed="!focused && complex(entry.value) && !inlineEntry(entry.key, entry.value) && !isOpen(entry.id)" :depth="focused ? 0 : depth + 1" :auto-expand-depth="autoExpandDepth" :disabled="disabled" @change="emit('change')" @navigate="emit('navigate', $event)" @remove="removeEntry(index)">
           <template #header>
+            <button v-if="navigateEntry(entry.key, entry.value)" type="button" class="oxi-native-control flex min-w-11 shrink-0 items-center justify-center rounded-md text-xs text-primary-accent hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent focus-visible:outline-none disabled:opacity-50" :aria-label="`${label}.${entry.key} 就地编辑`" :aria-expanded="true" :disabled="disabled" @click="toggle(entry.id)">
+              <ChevronDown class="size-4" />收起
+            </button>
             <button v-if="!focused && complex(entry.value) && !inlineEntry(entry.key, entry.value)" type="button" class="oxi-native-icon inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent disabled:opacity-50" :disabled="disabled" :aria-label="`${label}.${entry.key} 展开参数`" :aria-expanded="isOpen(entry.id)" @click="toggle(entry.id)"><ChevronDown class="size-3.5" :class="{ '-rotate-90': !isOpen(entry.id) }" /></button>
             <div v-if="knownField(entry.key)" class="min-w-0 flex-1">
               <span class="block text-xs font-medium">{{ knownField(entry.key)?.label || entry.key }}<span v-if="knownField(entry.key)?.required" class="ml-2 text-[11px] font-normal text-warning-accent">必填</span></span>
@@ -76,11 +82,11 @@
             <Button v-if="!focused" type="button" variant="ghost" size="icon" class="oxi-native-icon shrink-0 text-muted-foreground hover:text-destructive-accent" :disabled="disabled" :aria-label="`${label} 删除字段 ${entry.key}`" @click="removeEntry(index)"><Trash2 class="size-3.5" /></Button>
           </template>
         </OxidnsSchemaValueEditor>
-        <p v-if="knownField(entry.key)?.hint" class="mt-1 mb-0 text-xs leading-relaxed text-muted-foreground">{{ knownField(entry.key)?.hint }}</p>
+        <p v-if="knownField(entry.key)?.hint && !focused" class="mt-1 mb-0 text-xs leading-relaxed text-muted-foreground">{{ knownField(entry.key)?.hint }}</p>
         <div v-if="!focused && complex(entry.value) && !inlineEntry(entry.key, entry.value) && !isOpen(entry.id)" class="ml-10 text-[11px] text-muted-foreground num">{{ countSummary(entry.value, fieldSchema(entry.key)) }}</div>
       </div>
       </template>
-      <div v-for="field in missingSuggestedFields" :key="field.key" class="flex min-w-0 items-center gap-2 border-t border-border py-2" :class="{ 'md:col-span-2': layout === 'plugin' }">
+      <div v-for="field in missingSuggestedFields" :key="field.key" class="flex min-w-0 items-center gap-2 border-t border-border py-2" :class="{ 'col-span-full': layout === 'plugin' }">
         <div class="min-w-0 flex-1"><span class="text-xs font-medium">{{ field.schema.label || field.key }}</span><code class="ml-2 break-all text-[11px] text-muted-foreground">{{ field.key }}</code><span class="mt-1 block text-[11px]" :class="field.schema.required ? 'text-warning-accent' : 'text-muted-foreground'">{{ field.schema.required ? '必填 · 待填写' : '未配置' }}</span></div>
         <FieldHelp :label="`${label}.${field.key}`" :text="fieldHelp(field.key)" />
         <Button type="button" variant="outline" class="oxi-native-control shrink-0 gap-1 text-xs" :disabled="disabled" :aria-label="`${label}.${field.key} 添加参数`" @click="addField(field.key)"><Plus class="size-3.5" />添加参数</Button>
@@ -88,12 +94,12 @@
     </div>
 
     <div v-else-if="node.type === 'array'" class="min-w-0 space-y-2">
-      <div v-for="(item, index) in node.items" :key="item.id" class="min-w-0 rounded-md border border-border py-2" :class="depth === 0 ? 'px-3' : 'px-2 max-md:border-x-0 max-md:px-0'">
-        <OxidnsSchemaValueEditor :node="item" :schema="schema?.items" :label="`${label}[${index + 1}]`" :scope-title="`${scopeTitle || schema?.label || '条目'} ${index + 1}`" :focused="focused" :inline-address="compactUpstream(item)" :collapsed="focused ? item.type === 'array' : complex(item) && !isOpen(item.id)" :depth="focused ? 0 : depth + 1" :auto-expand-depth="autoExpandDepth" :disabled="disabled" @change="emit('change')" @navigate="emit('navigate', $event)">
+      <div v-for="(item, index) in node.items" :key="item.id" :data-oxi-row="item.id" class="min-w-0 rounded-md border border-border py-2" :class="depth === 0 ? 'px-3' : 'px-2 max-md:border-x-0 max-md:px-0'">
+        <OxidnsSchemaValueEditor :node="item" :schema="schema?.items" :label="`${label}[${index + 1}]`" :scope-title="`${scopeTitle || schema?.label || '条目'} ${index + 1}`" :focused="focused" :inline-address="compactUpstream(item)" :collapsed="(focused && item.type === 'array') || (foldable(item) && !isOpen(item.id))" :depth="focused ? 0 : depth + 1" :auto-expand-depth="autoExpandDepth" :disabled="disabled" @change="emit('change')" @navigate="emit('navigate', $event)">
           <template #header>
             <div class="oxi-schema-item-header flex min-w-0 flex-1 flex-wrap items-center gap-1" :class="{ 'max-md:contents': compactUpstream(item) }">
               <div class="oxi-schema-item-summary flex min-w-0 flex-1 items-center gap-1" :class="{ 'max-md:basis-full': compactUpstream(item) }">
-                <button v-if="!focused && complex(item)" type="button" class="oxi-native-icon inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent disabled:opacity-50" :disabled="disabled" :aria-label="`${label}[${index + 1}] 展开参数`" :aria-expanded="isOpen(item.id)" @click="toggle(item.id)"><ChevronDown class="size-3.5" :class="{ '-rotate-90': !isOpen(item.id) }" /></button>
+                <button v-if="foldable(item)" type="button" class="oxi-native-icon inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent disabled:opacity-50" :disabled="disabled" :aria-label="`${label}[${index + 1}] 展开参数`" :aria-expanded="isOpen(item.id)" @click="toggle(item.id)"><ChevronDown class="size-3.5" :class="{ '-rotate-90': !isOpen(item.id) }" /></button>
                 <template v-if="compactUpstream(item)">
                   <span class="shrink-0 text-xs text-muted-foreground num">{{ index + 1 }}</span>
                   <Input :model-value="upstreamAddress(item)?.scalar" :disabled="disabled" :aria-label="`${label}[${index + 1}].addr 值`" placeholder="上游地址" class="oxi-native-control min-w-0 flex-1 font-mono text-xs" @update:model-value="updateUpstreamAddress(item, $event)" />
@@ -105,7 +111,7 @@
                 </template>
                 <Button v-if="focused && item.type === 'array'" type="button" variant="ghost" class="oxi-native-control shrink-0 gap-1 text-xs" :disabled="disabled" :aria-label="`${label}[${index + 1}] 编辑分组`" @click="emit('navigate', item.id)">编辑分组<ChevronRight class="size-3.5" /></Button>
               </div>
-              <div class="oxi-schema-item-actions ml-auto flex shrink-0 items-center justify-end gap-0.5" :class="{ 'max-md:basis-full': !focused }" role="group" :aria-label="`${label} 条目 ${index + 1} 操作`">
+              <div class="oxi-schema-item-actions ml-auto flex shrink-0 items-center justify-end gap-0.5" :class="{ 'max-md:basis-full': !focused || foldable(item) }" role="group" :aria-label="`${label} 条目 ${index + 1} 操作`">
                 <Button type="button" variant="ghost" size="icon" class="oxi-native-icon shrink-0" :disabled="disabled || index === 0" :aria-label="`${label} 上移条目 ${index + 1}`" @click="move(index, -1)"><ArrowUp class="size-3.5" /></Button>
                 <Button type="button" variant="ghost" size="icon" class="oxi-native-icon shrink-0" :disabled="disabled || index === node.items.length - 1" :aria-label="`${label} 下移条目 ${index + 1}`" @click="move(index, 1)"><ArrowDown class="size-3.5" /></Button>
                 <Button type="button" variant="ghost" size="icon" class="oxi-native-icon shrink-0 text-muted-foreground hover:text-destructive-accent" :disabled="disabled" :aria-label="`${label} 删除条目 ${index + 1}`" @click="node.items.splice(index, 1); emit('change')"><Trash2 class="size-3.5" /></Button>
@@ -120,8 +126,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp, Braces, ChevronDown, ChevronRight, Ellipsis, Plus, Trash2 } from '@lucide/vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { ArrowDown, ArrowUp, ArrowUpRight, Braces, ChevronDown, ChevronRight, Ellipsis, Plus, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -135,6 +141,7 @@ import type { OxidnsSchema } from '@/lib/oxidnsSchema'
 
 const props = withDefaults(defineProps<{ node: ConfigValueNode; schema?: OxidnsSchema; label: string; scopeTitle?: string; collapsed?: boolean; depth?: number; disabled?: boolean; layout?: 'default' | 'plugin'; autoExpandDepth?: number; focused?: boolean; removable?: boolean; inlineAddress?: boolean; typeLocked?: boolean }>(), { depth: 0, disabled: false, collapsed: false, layout: 'default', autoExpandDepth: 0, focused: false, removable: false, inlineAddress: false, typeLocked: false })
 const emit = defineEmits<{ (event: 'change'): void; (event: 'navigate', nodeId: string): void; (event: 'remove'): void }>()
+const editor = ref<HTMLElement>()
 const showType = ref(false)
 const opened = ref(new Set<string>())
 watch(() => props.node.id, () => {
@@ -156,13 +163,19 @@ const knownField = (key: string) => props.schema?.properties?.[key]
 const fieldSchema = (key: string) => knownField(key) ?? props.schema?.additionalProperties
 function fieldHelp(key: string) {
   const schema = fieldSchema(key)
-  return (schema?.help || '扩展参数。字段名、值类型与含义以对应 OxiDNS 插件文档为准；切换 YAML 会保留该字段。') + (schema?.required ? '\n此参数为官方文档中的必填项。' : '')
+  return (props.focused && schema?.hint ? schema.hint + '\n' : '') + (schema?.help || '扩展参数。字段名、值类型与含义以对应 OxiDNS 插件文档为准；切换 YAML 会保留该字段。') + (schema?.required ? '\n此参数为官方文档中的必填项。' : '')
 }
 function itemSummary(node: ConfigValueNode) {
   const title = node.entries.find(entry => ['addr', 'tag', 'exec', 'path', 'name', 'domain'].includes(entry.key) && entry.value.type === 'string')
   return title?.value.scalar || countSummary(node, props.schema?.items)
 }
 const upstreamAddress = (node: ConfigValueNode) => node.entries.find(entry => entry.key === 'addr')?.value
+function foldable(item: ConfigValueNode) {
+  if (!props.focused) return complex(item)
+  // Keep addresses and short lists immediately editable. Long sequences can
+  // contain hundreds of steps, so mount only the step being edited.
+  return props.node.items.length > 4 && item.type === 'object' && !compactUpstream(item)
+}
 function compactUpstream(node: ConfigValueNode) {
   const addr = upstreamAddress(node)
   return props.focused && /(?:^|\.)upstreams$/.test(props.label) && node.type === 'object'
@@ -177,7 +190,10 @@ function updateUpstreamAddress(node: ConfigValueNode, value: string | number) {
 const inlineEntry = (key: string, node?: ConfigValueNode) => (props.layout === 'plugin' && key === 'args') || (props.focused && key === 'upstreams' && node?.type === 'array')
 const navigateEntry = (key: string, node: ConfigValueNode) => props.focused && complex(node) && !inlineEntry(key, node)
 function entryClasses(key: string, node: ConfigValueNode) {
-  if (props.focused) return complex(node) ? 'md:col-span-full' + (inlineEntry(key, node) ? ' border-t border-border pt-3' : '') : ''
+  if (props.focused && complex(node)) return inlineEntry(key, node)
+    ? 'col-span-full border-t border-border pt-2'
+    : 'col-span-full rounded-md bg-muted/40 p-1'
+  if (props.focused) return ''
   if (inlineEntry(key, node)) return 'border-t border-border pt-3 md:col-span-2'
   if (complex(node)) return props.depth === 0 ? 'rounded-md border border-border p-2 md:col-span-full' : 'border-t border-border pt-2'
   return props.layout === 'plugin' && !['tag', 'type'].includes(key) ? 'md:col-span-2' : ''
@@ -185,8 +201,23 @@ function entryClasses(key: string, node: ConfigValueNode) {
 function isOpen(id: string) {
   return opened.value.has(id)
 }
+function reveal(id: string) {
+  if (props.focused) opened.value.clear()
+  opened.value.add(id)
+}
 function toggle(id: string) {
-  opened.value.has(id) ? opened.value.delete(id) : opened.value.add(id)
+  if (opened.value.has(id)) opened.value.delete(id)
+  else reveal(id)
+}
+function added(id: string) {
+  reveal(id)
+  emit('change')
+  if (!props.focused) return
+  nextTick(() => {
+    const row = editor.value?.querySelector<HTMLElement>(`[data-oxi-row="${id}"]`)
+    row?.scrollIntoView?.({ block: 'nearest' })
+    row?.querySelector<HTMLElement>('input:not([type=hidden]), textarea, [role=combobox]')?.focus({ preventScroll: true })
+  })
 }
 function initialNode(schema?: OxidnsSchema) {
   return schema && Object.prototype.hasOwnProperty.call(schema, 'default') ? valueToConfigNode(schema.default) : defaultConfigNode(schema?.type ?? 'string')
@@ -200,22 +231,19 @@ function addField(key: string) {
   if (props.disabled || !visibleField(props.schema, key) || !knownField(key) || props.node.entries.some(entry => entry.key === key)) return
   const entry = appendConfigEntry(props.node, key)
   entry.value = initialNode(knownField(key))
-  opened.value.add(entry.id)
-  emit('change')
+  added(entry.id)
 }
 function addUnknown() {
   if (props.disabled) return
   const entry = appendConfigEntry(props.node, 'field')
   if (props.schema?.additionalProperties) entry.value = initialNode(props.schema.additionalProperties)
-  opened.value.add(entry.id)
-  emit('change')
+  added(entry.id)
 }
 function addItem() {
   if (props.disabled) return
   const node = initialNode(props.schema?.items)
   props.node.items.push(node)
-  opened.value.add(node.id)
-  emit('change')
+  added(node.id)
 }
 function move(index: number, offset: number) {
   if (props.disabled || index + offset < 0 || index + offset >= props.node.items.length) return
@@ -231,6 +259,27 @@ function removeEntry(index: number) {
 </script>
 
 <style>
+.oxi-schema-actions:has(> .oxi-inline-picker) {
+  flex-basis: 100%;
+}
+.oxi-field-row {
+  display: grid;
+  grid-template-columns: clamp(6.25rem, 38%, 13rem) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--cf-sp-1);
+}
+.oxi-field-row > .oxi-schema-header {
+  display: contents;
+}
+.oxi-field-row > .oxi-schema-header > .oxi-schema-actions {
+  grid-column: 3;
+  grid-row: 1;
+}
+.oxi-field-row > .oxi-schema-header + div {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+}
 .oxi-native-control { min-height: 36px; height: auto; }
 .oxi-native-icon { width: 36px; height: 36px; }
 @media (max-width: 767px), (pointer: coarse) {

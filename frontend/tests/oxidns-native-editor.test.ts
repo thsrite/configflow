@@ -123,12 +123,40 @@ describe('complete OxiDNS editor', () => {
     expect(reconcile.mock.calls.at(-1)![3]).toBeUndefined()
   })
 
-  it('places both mobile addition menus above their directory sheet', async () => {
+  it('uses one directory on mobile and desktop without opening a sheet over the editor', async () => {
     const wrapper = render('plugins: []', vi.fn(async (_before, candidate) => ({native_config: candidate})))
-    await wrapper.get('[aria-label="目录"]').trigger('click'); await flushPromises()
-    const pickers = wrapper.findAllComponents(OxidnsParameterPicker)
-    for (const label of ['移动端标准功能', '移动端原生插件']) expect(pickers.find(picker => picker.props('label') === label)!.props('contentClass')).toBe('z-[70]')
-    expect(pickers.find(picker => picker.props('label') === '标准功能')!.props('contentClass')).toBeUndefined()
+    const toggle = wrapper.get('[aria-label="目录"]')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAllComponents(OxidnsConfigNavigation)).toHaveLength(1)
+    for (const label of ['标准功能', '原生插件']) {
+      expect(wrapper.findAllComponents(OxidnsParameterPicker).some(picker => picker.props('label') === label)).toBe(true)
+    }
+    await navigate(wrapper, 'category:upstreams')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+  })
+
+  it('keeps one instance open and edits nested groups in place without materializing defaults', async () => {
+    const wrapper = render('api: {http: {listen: ":9090", auth: {enabled: true}}}\nruntime: {worker_threads: 2}')
+    const panel = wrapper.get('[aria-label="当前配置分组"]')
+    const api = panel.get('[aria-label="编辑 管理 API"]')
+    await api.trigger('click')
+    expect(api.attributes('aria-expanded')).toBe('true')
+    const selected = selectedId(wrapper)
+    await panel.get('[aria-label="全局参数.api.http 就地编辑"]').trigger('click')
+    await panel.get('[aria-label="全局参数.api.http.auth 就地编辑"]').trigger('click')
+    expect(selectedId(wrapper)).toBe(selected)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    await panel.get('[aria-label="全局参数.api.http.listen 值"]').setValue(':9091')
+    expect(model(wrapper).api.http).toEqual({ listen: ':9091', auth: { enabled: true } })
+    await panel.get('[aria-label="编辑 运行时"]').trigger('click')
+    expect(api.attributes('aria-expanded')).toBe('false')
+    expect(panel.find('[aria-label="全局参数.api.http.listen 值"]').exists()).toBe(false)
+    await panel.get('[aria-label="全局参数.runtime.worker_threads 值"]').setValue('1e')
+    await api.trigger('click')
+    await panel.get('[aria-label="编辑 运行时"]').trigger('click')
+    expect(panel.get('[aria-label="全局参数.runtime.worker_threads 值"]').element).toHaveProperty('value', '1e')
+    expect(error(wrapper)).toContain('数字')
   })
 
   it('retains standard intent across retry and clears it when the failed draft is discarded', async () => {
