@@ -100,7 +100,7 @@
             </EmptyState>
           </SectionCard>
           <OxiDNSInsights v-else-if="overview && tab === 'insights'" :key="agentId" :agent-id="agentId" :instance-id="overview.core.instance_id"
-            :collected-at="overview.collected_at" :recorder="recorder" :recorders="overview.recorders" :refresh-key="refreshKey" :auto-refresh="autoRefresh"
+            :collected-at="overview.collected_at" :notes="clientNotes" :recorder="recorder" :recorders="overview.recorders" :refresh-key="refreshKey" :auto-refresh="autoRefresh"
             @recorder="selectRecorder" @drill="drill" />
           <OxiDNSQueryTable v-else-if="overview" :agent-id="agentId" :instance-id="overview.core.instance_id" :recorders="overview.recorders" :recorder="recorder" :filters="filters" :data="queries"
             :collected-at="overview.collected_at" :clock-skew-ms="clockSkewMs" :notes="clientNotes"

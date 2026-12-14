@@ -22,7 +22,14 @@
       {{ disabled ? '请等待设备在线后再管理缓存。' : error }}
       <Button v-if="!disabled" variant="ghost" class="min-h-11" :disabled="busy" @click="reload">重试</Button>
     </p>
-    <LoadingRows v-if="loading && !rows.length" :rows="5" />
+    <div v-if="loading" role="status" class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+      正在读取缓存条目…
+      <Button type="button" variant="ghost" class="min-h-11" @click="cancelRead">取消查询</Button>
+    </div>
+    <div v-if="cancelled" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      已取消本次查询。<Button type="button" class="min-h-11" variant="outline" @click="reload">重新查询</Button>
+    </div>
+    <LoadingRows v-else-if="loading && !rows.length" :rows="5" />
     <EmptyState v-else-if="!disabled && !error && !tags.length" title="没有缓存实例" description="设备当前部署的配置中没有带标签的缓存插件。" />
     <SectionCard v-else-if="tag" title="缓存条目" :padded="false" help="按最近访问时间倒序，每次加载 50 条。剩余时间是读取列表时距条目移除的时间。过期缓存仍可能在延迟刷新期间用于应答。">
       <template #title-extra>
@@ -110,6 +117,16 @@ const loading = ref(false)
 const deleting = ref(false)
 const confirming = ref(false)
 let generation = 0
+let request: AbortController | undefined
+const cancelled = ref(false)
+function cancelRead() {
+  if (!loading.value) return
+  ++generation
+  request?.abort()
+  request = undefined
+  loading.value = false
+  cancelled.value = !rows.value.length
+}
 const busy = computed(() => props.disabled || !props.agentId || loading.value || deleting.value || confirming.value)
 const dirty = computed(() => name.value.trim() !== (filter.value?.qname || '') || address.value.trim() !== (filter.value?.answer_ip || ''))
 const locked = computed(() => busy.value || dirty.value || !!error.value)
@@ -160,19 +177,22 @@ function reload() {
 }
 
 async function load(more = false, discover = false) {
+  request?.abort()
+  const controller = request = new AbortController()
+  cancelled.value = false
   const id = ++generation
   error.value = ''
   if (!more) clearRows()
   loading.value = true
   try {
     if (discover) {
-      const { data } = await oxidnsCacheApi.list(props.agentId)
+      const { data } = await oxidnsCacheApi.list(props.agentId, controller.signal)
       if (id !== generation) return
       tags.value = data.caches
       if (!tags.value.includes(tag.value)) tag.value = tags.value[0] || ''
     }
     if (!tag.value) return
-    const { data } = await oxidnsCacheApi.entries(props.agentId, tag.value, filter.value, next.value || undefined)
+    const { data } = await oxidnsCacheApi.entries(props.agentId, tag.value, filter.value, next.value || undefined, controller.signal)
     if (id !== generation) return
     // Last-access ordering can change between pages. Keep IDs unique.
     const merged = new Map(rows.value.map(row => [row.id, row]))
@@ -186,7 +206,7 @@ async function load(more = false, discover = false) {
   } catch (err: any) {
     if (id === generation) error.value = err?.response?.data?.message || '无法读取缓存条目，请检查设备和核心版本。'
   } finally {
-    if (id === generation) loading.value = false
+    if (id === generation) { loading.value = false; request = undefined }
   }
 }
 
@@ -229,6 +249,8 @@ async function remove(row?: CacheEntry) {
 
 watch([() => props.agentId, () => props.disabled, () => props.refreshKey], ([agent, disabled], old) => {
   ++generation
+  request?.abort()
+  cancelled.value = false
   confirming.value = deleting.value = loading.value = false
   if (agent !== old?.[0] || disabled) {
     tags.value = []
@@ -238,7 +260,7 @@ watch([() => props.agentId, () => props.disabled, () => props.refreshKey], ([age
   }
   if (agent && !disabled) reload()
 }, { immediate: true })
-onBeforeUnmount(() => { ++generation })
+onBeforeUnmount(() => { ++generation; request?.abort() })
 </script>
 
 <style scoped>

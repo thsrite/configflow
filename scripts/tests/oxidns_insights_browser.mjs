@@ -25,7 +25,7 @@ document.documentElement.dataset.theme = location.search.slice(1)
 createApp({ render: () => h('main', { class: 'p-3 sm:p-6' }, [
   h('p', { class: 'mt-0 mb-3 text-sm text-muted-foreground' }, 'OxiDNS 面板 · 查询分析 · 示例数据'),
   h(Insights, { agentId: 'dns', instanceId: 'one', recorder: 'log', recorders: ['log'], collectedAt: '2026-12-10T04:00:00Z',
-    autoRefresh: true, onDrill: value => { window.drill = value } })
+    autoRefresh: true, notes: { '192.0.2.1': '书房电脑', '192.0.2.2': '平板电脑' }, onDrill: value => { window.drill = value } })
 ]) }).mount('#app')
 `)
 await writeFile(join(directory, 'api.js'), `
@@ -34,10 +34,28 @@ export default { async get(url, { params }) {
   const points = Array.from({length:60}, (_, i) => ({
     total: Math.round(90 + Math.sin(i/3)*18 + Math.cos(i*4)*12 + (i % 17 === 6 ? 60 : 0)),
     bucket_ms: Math.floor(params.since_ms / 60000) * 60000 + i * 60000, partial: i === 0,
-    avg_ms: 12 + 4*Math.sin(i/4) + Math.sin(i) + (i === 23 || i === 40 ? 21 : 0), p95_ms: 32,
+    avg_ms: 12 + 4*Math.sin(i/4) + Math.sin(i) + (i === 23 || i === 40 ? 21 : 0), p95_ms: Math.round(28 + 8*Math.sin(i/4) + (i === 23 || i === 40 ? 56 : 0)),
     error_count: i === 23 ? 6 : 0, servfail_count: i === 40 ? 4 : 0, no_response_count: i === 23 ? 1 : 0
   }))
-  return { data: { recorder: 'log', sample_size: points.reduce((s, p) => s+p.total,0), sample_truncated: false,
+  const total = points.reduce((s, p) => s + p.total, 0)
+  const counts = [1666, 1052, 842, 601, 357, 314, 263, 224, 119, 102, 87]
+  const grouped = {
+    top_clients: [...counts, total - counts.reduce((a,b) => a+b)].map((n, i) => ['192.0.2.' + (i+1), n]),
+    top_qnames: counts.map((n,i) => [(['cdn','api','static','images','news','mail','docs','files','sync','music','media'][i]) + '.example.test.', n]),
+    qtype: [['A',total-2340],['AAAA',2015],['HTTPS',266],['TXT',59]],
+    rcode: [['No Error',total-481],['Non-Existent Domain',470],['_ERROR',6],['Server Failure',4],['_NO_RESPONSE',1]]
+  }
+  return { data: { recorder: 'log', sample_size: total, sample_truncated: false,
+    rows: grouped[params.view]?.map(([key,count]) => ({key,count,share:count/total})),
+    avg_ms: points.reduce((s,p) => s + p.avg_ms*p.total,0) / total, p50_ms: 11, p95_ms: 32, p99_ms: 91, max_ms: 1042,
+    histogram: [10,20,50,100,300,1000,null].map((lt_ms,i) => ({lt_ms, count:[total-3191,2364,701,78,43,4,1][i]})),
+    slow_top: [
+      {qname:'updates.example.test.', count:5, avg_ms:268.4, max_ms:1042},
+      {qname:'cloud.example.test.', count:13, avg_ms:86.15, max_ms:306},
+      {qname:'live.example.test.', count:39, avg_ms:56.1, max_ms:258},
+      {qname:'maps.example.test.', count:56, avg_ms:48.5, max_ms:190},
+      {qname:'mail.example.test.', count:314, avg_ms:22.14, max_ms:134}
+    ],
     sample_since_ms: params.since_ms + 500, sample_until_ms: params.until_ms - 1500, sample_limit: 10000,
     points, bucket_ms: 60000,
     stats: [
@@ -64,6 +82,39 @@ try {
     await page.evaluate(() => document.fonts.ready)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     if (width === 1220) await page.locator('main').screenshot({ path: resolve(root, 'doc/img/guide/oxidns-insights.png') })
+    const line = page.locator('[aria-label^="查询趋势，"] path')
+    const original = await line.getAttribute('d')
+    await page.getByRole('radio', { name: 'P95 延迟' }).click()
+    assert.notEqual(await line.getAttribute('d'), original)
+    const checkView = async name => {
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.mouse.move(0, 0)
+      if (width === 1220) await page.locator('main').screenshot({ path: resolve(root, 'doc/img/guide/oxidns-insights-' + name + '.png') })
+    }
+    const checkDrill = async (name, key, value) => {
+      const button = page.getByRole('button', { name: '查看查询记录 ' + name, exact: true })
+      await button.click()
+      assert.ok((await button.boundingBox()).height >= 44)
+      const result = await page.evaluate(() => ({ drill: window.drill, range: window.range }))
+      assert.equal(result.drill[key], value)
+      assert.equal(result.drill.since_ms, result.range.since_ms)
+      assert.equal(result.drill.until_ms, result.range.until_ms)
+    }
+    await page.getByRole('radio', { name: '排行', exact: true }).click()
+    await checkDrill('api.example.test.', 'qname_exact', 'api.example.test.')
+    await checkView('ranking')
+    await page.getByRole('button', {name:'客户端排行查看更多'}).click()
+    await checkDrill('192.0.2.11', 'client_ip', '192.0.2.11')
+    await page.getByRole('radio', { name: '类型与响应' }).click()
+    await checkDrill('AAAA', 'qtype', 'AAAA')
+    await checkDrill('SERVFAIL', 'rcode', 'Server Failure')
+    await checkDrill('未收到应答', 'rcode_bucket', '_NO_RESPONSE')
+    await checkView('codes')
+    await page.getByRole('radio', { name: '延迟与慢查询' }).click()
+    await checkDrill('cloud.example.test.', 'qname_exact', 'cloud.example.test.')
+    await checkView('latency')
+    await page.getByRole('radio', {name:'匹配器'}).click()
+    await matcher.waitFor()
     const chart = page.locator('[aria-label^="查询趋势，"]')
     await chart.getByRole('button').nth(23).click()
     const initial = await page.evaluate(() => ({ drill: window.drill, range: window.range }))
@@ -84,16 +135,16 @@ try {
     assert.equal(await page.evaluate(() => window.drill.matcher_tag), 'match_direct')
     await page.getByText('指定日期').click()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-    await page.getByLabel('开始时间').fill('2026-12-07T09:00')
-    await page.getByLabel('结束时间').fill('2026-12-08T10:00')
+    await page.getByLabel('开始时间').fill('2026-12-07T09:00:12')
+    await page.getByLabel('结束时间').fill('2026-12-08T10:00:12')
     await page.getByText('应用范围').click()
     await page.getByRole('alert').waitFor()
-    await page.getByLabel('结束时间').fill('2026-12-07T10:00')
+    await page.getByLabel('结束时间').fill('2026-12-07T10:00:12')
     await page.getByText('应用范围').click()
     await matcher.waitFor()
     const range = await page.evaluate(() => window.range)
-    assert.equal(range.since_ms, Date.parse('2026-12-07T01:00:00Z'))
-    assert.equal(range.until_ms, Date.parse('2026-12-07T02:00:00Z') - 1)
+    assert.equal(range.since_ms, Date.parse('2026-12-07T01:00:12Z'))
+    assert.equal(range.until_ms, Date.parse('2026-12-07T02:00:12Z') - 1)
     await page.close()
   }
   console.log('OxiDNS insights desktop + mobile checks passed')

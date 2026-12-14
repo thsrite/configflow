@@ -29,9 +29,7 @@
             <SelectSeparator />
             <SelectGroup>
               <SelectLabel>未记录响应码</SelectLabel>
-              <SelectItem value="_ERROR">错误（无响应码）</SelectItem>
-              <SelectItem value="_NO_RESPONSE">未收到应答</SelectItem>
-              <SelectItem value="_UNKNOWN">未知响应</SelectItem>
+              <SelectItem v-for="(label, bucket) in bucketLabels" :key="bucket" :value="bucket">{{ label }}</SelectItem>
             </SelectGroup>
           </SelectContent>
         </Select>
@@ -59,6 +57,9 @@
         <span v-if="filters.range === 'fixed'" class="num break-words">{{ fixedLabel }}</span>
         <span v-if="filters.qname" class="break-all font-mono">{{ filters.qname }}</span>
         <span v-if="filters.client_ip" class="break-all font-mono">{{ filters.client_ip }}</span>
+        <span v-if="filters.qtype" class="break-all">类型 {{ filters.qtype }}</span>
+        <span v-if="isResponseBucket(filters.status)">响应 {{ bucketLabels[filters.status] }}</span>
+        <span v-else-if="filters.rcode" class="break-all">响应码 {{ formatDNSCode(filters.rcode) }}</span>
         <span v-if="filters.matcher_tag" class="break-all">匹配器 {{ filters.matcher_tag }}</span>
       </div>
       <Button type="button" variant="ghost" class="ml-auto min-h-11 text-xs" @click="emit('filter', filters.drill.previous)"><X class="size-4" />恢复原筛选</Button>
@@ -160,7 +161,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectLabel, SelectSeparator, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { AGENT_PROBE_NOTE, isAgentProbe, formatDNSType, queryResultLabel, type OxiDNSMatchMode, formatMonitorNumber, formatQueryTime, queryTimeZone, monitorNumber, type OxiDNSQueries, type OxiDNSQuery, type OxiDNSQueryFilters, emptyQueryFilters } from '@/types/oxidnsMonitor'
+import { bucketLabels, isResponseBucket, formatDNSCode, AGENT_PROBE_NOTE, isAgentProbe, formatDNSType, queryResultLabel, type OxiDNSMatchMode, formatMonitorNumber, formatQueryTime, queryTimeZone, monitorNumber, type OxiDNSQueries, type OxiDNSQuery, type OxiDNSQueryFilters, emptyQueryFilters } from '@/types/oxidnsMonitor'
 const props = defineProps<{
   agentId: string; recorders: string[]; recorder: string; instanceId?: string | null; filters: OxiDNSQueryFilters; data: OxiDNSQueries | null
   loading: boolean; error: string; page: number; hasNext: boolean

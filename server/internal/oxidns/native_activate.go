@@ -254,7 +254,7 @@ func (e *nativeEdit) activate(added, standard map[string]bool) error {
 				if len(matches) > 0 {
 					first = str(matches[0])
 				}
-				if exec != "metrics_collector metrics" && exec != "$query_recorder" && exec != "prefer_ipv4" && !strings.HasPrefix(first, "qtype ") {
+				if exec != "metrics_collector metrics" && exec != "$query_recorder" && exec != "$edns_filter" && exec != "prefer_ipv4" && !strings.HasPrefix(first, "qtype ") {
 					index = i
 					break
 				}

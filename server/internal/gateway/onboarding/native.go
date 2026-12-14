@@ -111,7 +111,12 @@ func PrepareNativeFallback(settings *yamlx.Node) (*yamlx.Node, error) {
 	if nonempty(field(document, "include")) {
 		return nil, nativeError(msgNativeInclude)
 	}
+	// Only the active graph can contain a managed balance group. Inspect
+	// its original forward list without writing the projection back.
 	plugins := pluginIndex(document)
+	if yamlx.Equal(field(plugins["proxy_dns_seq"], "args"), proxySteps()) {
+		plugins = pluginIndex(oxidns.ForwardGroupView(document))
+	}
 	kinds := map[string]string{"forward_fallback": "forward", "fallback_dns": "sequence", "fallback": "fallback"}
 	defaults := map[string]*yamlx.Node{
 		"forward_fallback": yamlx.Map(yamlx.Str("upstreams"), yamlx.Seq(yamlx.Map(yamlx.Str("addr"), yamlx.Str(DNSTarget))), yamlx.Str("concurrent"), yamlx.Int(1)),

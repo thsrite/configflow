@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { insightBuckets, type InsightTimeline } from '@/lib/oxidnsInsights'
 import Insights from '@/components/agents/OxiDNSInsights.vue'
 
@@ -15,7 +15,28 @@ const timeline: InsightTimeline = {
   }))
 }
 
+const props = {
+  agentId: 'one', recorder: 'log', recorders: ['log'], instanceId: 'one', collectedAt: new Date(3600000).toISOString()
+}
+const response = (view: string) => {
+  const keys: Record<string, string[]> = {
+    top_clients: Array.from({ length: 11 }, (_, i) => '192.0.2.' + (i + 1)),
+    top_qnames: ['example.test.'], qtype: ['AAAA'], rcode: ['Server Failure', '_ERROR', '_NO_RESPONSE', '_UNKNOWN']
+  }
+  return { data: {
+    ...timeline, sample_truncated: true, rows: keys[view]?.map(key => ({ key, count: 1, share: 1 / 3 })),
+    stats: [], p50_ms: 4, p95_ms: 12, p99_ms: 30, max_ms: 30, avg_ms: 10,
+    histogram: [{ lt_ms: 10, count: 1 }, { lt_ms: null, count: 2 }],
+    slow_top: [{ qname: 'slow.example.', count: 2, avg_ms: 16, max_ms: 30 }]
+  } }
+}
+
 describe('OxiDNS insights', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    get.mockReset().mockImplementation(async (_path, { params }) => response(params.view))
+  })
+  afterEach(() => vi.unstubAllGlobals())
   it('keeps empty buckets but skips the truncated prefix, clipping inclusive endpoints', () => {
     const data = { ...timeline, sample_truncated: true }
     const cells = insightBuckets(data, { since_ms: 0, until_ms: 3200 })
@@ -30,9 +51,7 @@ describe('OxiDNS insights', () => {
     get.mockImplementation((_path, { params }) => Promise.resolve({ data: params.view === 'timeline' ? fixed : {
       ...timeline, stats: [{ tag: 'ads', checked: 4, matched: 3, query_total: 2 }]
     } }))
-    const wrapper = mount(Insights, {
-      props: { agentId: 'one', recorder: 'log', recorders: ['log'], instanceId: 'one', collectedAt: new Date(3600000).toISOString() }
-    })
+    const wrapper = mount(Insights, { props })
     await flushPromises()
     expect(wrapper.text()).toContain('75%')
     expect(wrapper.text()).toContain('66.67%')
@@ -41,8 +60,70 @@ describe('OxiDNS insights', () => {
     await wrapper.setProps({ collectedAt: new Date(3610000).toISOString() })
     expect(get).toHaveBeenCalledTimes(2)
     await wrapper.setProps({ refreshKey: 1 })
-    expect(get).toHaveBeenCalledTimes(4)
     await flushPromises()
+    expect(get).toHaveBeenCalledTimes(4)
+    wrapper.unmount()
+  })
+
+  it('reads just the selected panels, uses each sample boundary, and preserves raw DNS codes', async () => {
+    const wrapper = mount(Insights, { props })
+    await flushPromises()
+    const choose = async (label: string) => {
+      await wrapper.findAll('[role=radio]').find(el => el.text() === label)!.trigger('click')
+      await flushPromises()
+    }
+    const drill = async (label: string, filter: object) => {
+      await wrapper.get('[aria-label="查看查询记录 ' + label + '"]').trigger('click')
+      expect(wrapper.emitted('drill')?.at(-1)).toEqual([{
+        since_ms: timeline.sample_since_ms, until_ms: get.mock.calls[0][1].params.until_ms, ...filter
+      }])
+    }
+    await choose('P95 延迟')
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('13 ms')
+    await choose('排行')
+    expect(wrapper.find('[aria-label="查看查询记录 192.0.2.11"]').exists()).toBe(false)
+    await wrapper.get('[aria-label="客户端排行查看更多"]').trigger('click')
+    await drill('192.0.2.11', { client_ip: '192.0.2.11' })
+    await drill('example.test.', { qname_exact: 'example.test.' })
+    await choose('类型与响应')
+    await drill('AAAA', { qtype: 'AAAA' })
+    await drill('SERVFAIL', { rcode: 'Server Failure' })
+    await drill('错误（无响应码）', { rcode_bucket: '_ERROR' })
+    await drill('未收到应答', { rcode_bucket: '_NO_RESPONSE' })
+    await drill('未知响应', { rcode_bucket: '_UNKNOWN' })
+    await choose('延迟与慢查询')
+    expect(wrapper.text()).toContain('P99')
+    expect(wrapper.text()).toContain('≥ 10')
+    await drill('slow.example.', { qname_exact: 'slow.example.' })
+    expect(get.mock.calls.map(([, options]) => options.params.view)).toEqual([
+      'timeline', 'matchers', 'top_clients', 'top_qnames', 'qtype', 'rcode', 'latency'
+    ])
+    const { since_ms, until_ms } = get.mock.calls[0][1].params
+    for (const [, options] of get.mock.calls) expect(options.params).toMatchObject({ since_ms, until_ms, recorder: 'log' })
+    wrapper.unmount()
+  })
+
+  it('cancels an obsolete read without scheduling its next view and keeps upgrade guidance visible', async () => {
+    const wrapper = mount(Insights, { props })
+    await flushPromises()
+    let finish!: (value: unknown) => void
+    get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const options = wrapper.findAll('[aria-label="分析项目"] button')
+    await options[1].trigger('click')
+    const pending = get.mock.lastCall![1]
+    expect(pending.params.view).toBe('top_clients')
+    get.mockRejectedValueOnce({ response: { data: { code: 'UPGRADE_REQUIRED', message: '请升级 Agent 至 1.9.10-go' } } })
+    await options[3].trigger('click')
+    expect(pending.signal.aborted).toBe(true)
+    finish(response('top_clients'))
+    await flushPromises()
+    expect(get).toHaveBeenCalledTimes(4)
+    expect(wrapper.get('[role=alert]').text()).toContain('1.9.10-go')
+    await wrapper.findAll('button').find(el => el.text() === '重试分析')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('慢查询排行')
+    expect(wrapper.text()).not.toContain('客户端排行')
     wrapper.unmount()
   })
 })

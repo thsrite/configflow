@@ -3,6 +3,10 @@ package oxidns
 var dnsSourceLabels = map[string]string{"local": "直连", "remote": "代理", "fallback": "备用"}
 
 const (
+	messageHostsInlineFormat = "当前实例还有内联 Hosts 条目，请在完整参数中统一调整格式和条目"
+	messageHostsFormat       = "请选择 OxiDNS 或标准 Hosts 格式"
+	messageEDNSCustom        = "已有自定义 EDNS 过滤器，请在完整参数中调整调用位置和参数"
+	messageEDNSFlag          = "启用 EDNS 过滤必须为布尔值"
 	messageDuplicateExecutor = "负载均衡的目标执行器不能重复"
 	messageECSPreset         = "ecs_handler 预设地址必须为有效的 IPv4 或 IPv6 地址"
 	messageStandardHosts     = "标准 Hosts 格式需要 IP 地址及至少一个主机名"
@@ -100,3 +104,13 @@ const (
 )
 
 const messageTCPPrerequisites = "缺少可复用的 UDP 监听地址和处理入口，请在监听服务中配置 TCP"
+
+const (
+	messageBalanceStrategy   = "上游查询方式必须是并发查询、轮询、随机或加权随机"
+	messageBalanceWeights    = "加权随机需要为每个目标提供一个 1 至 4294967295 的整数权重"
+	messageBalanceGroups     = "负载均衡的每组地址数和并发数必须是正整数，各组地址数之和必须与上游数量一致"
+	messageBalanceWeightMode = "仅加权随机允许设置上游权重"
+	messageBalanceConcurrent = "同一组上游不能同时使用负载均衡和并发查询"
+	messageBalanceUpstreams  = "启用负载均衡前请先填写有效的 DNS 上游地址"
+	messageBalanceCustom     = "上游插件名已被占用或存在自定义引用，请在完整参数中调整"
+)

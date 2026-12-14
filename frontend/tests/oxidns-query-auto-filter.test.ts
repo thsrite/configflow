@@ -141,6 +141,21 @@ describe('OxiDNS record filters', () => {
     await choose('查询结果筛选', '全部结果')
     expect(params()).toMatchObject({ status: 'all', rcode_bucket: undefined })
   })
+  it('restores manual filters after drilling through type, code and missing-code statistics', async () => {
+    await wrapper.get('input[placeholder="例如 NOERROR"]').setValue('NXDOMAIN')
+    await choose('查询结果筛选', '有应答')
+    const range = { since_ms: 100, until_ms: 200 }
+    for (const filter of [{ qtype: 'AAAA' }, { rcode: 'Server Failure' }, { rcode_bucket: '_NO_RESPONSE' }]) {
+      model.drill({ ...range, ...filter })
+      await flushPromises()
+      expect(params()).toMatchObject({ ...range, ...filter, status: 'all', recorder: 'queries', cursor: undefined })
+    }
+    expect(params()).toMatchObject({ rcode: undefined, qtype: undefined })
+    expect(wrapper.text()).toContain('未收到应答')
+    await wrapper.findAll('button').find(el => el.text().includes('恢复原筛选'))!.trigger('click')
+    await flushPromises()
+    expect(params()).toMatchObject({ rcode: 'NXDOMAIN', rcode_bucket: undefined, status: 'has_response' })
+  })
   it('returns to the previous filters after a fixed window drill-down and clears the cursor', async () => {
     await choose('查询结果筛选', '有应答')
     model.nextPage()

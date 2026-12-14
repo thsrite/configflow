@@ -18,9 +18,11 @@ export type CacheSelection = { ids: string[] } | { filter: CacheFilter }
 
 const path = (agentId: string) => `/agents/${encodeURIComponent(agentId)}/oxidns/cache`
 export const oxidnsCacheApi = {
-  list: (agentId: string) => api.get<OxiDNSCacheListResponse>(path(agentId)),
-  entries: (agentId: string, tag: string, filter?: CacheFilter, cursor?: string) =>
-    api.post<CachePage>(path(agentId) + '/entries', { tag, filter, cursor }),
+  list: (agentId: string, signal?: AbortSignal) => signal
+    ? api.get<OxiDNSCacheListResponse>(path(agentId), { signal })
+    : api.get<OxiDNSCacheListResponse>(path(agentId)),
+  entries: (agentId: string, tag: string, filter?: CacheFilter, cursor?: string, signal?: AbortSignal) =>
+    api.post<CachePage>(path(agentId) + '/entries', { tag, filter, cursor }, { signal }),
   remove: (agentId: string, tag: string, selection: CacheSelection) =>
     api.post<{ ok: true; deleted_entries: number }>(path(agentId) + '/entries/delete', { tag, ...selection }),
   flush: (agentId: string, tags: string[]) => api.post<OxiDNSCacheFlushResponse>(path(agentId) + '/flush', { tags }),

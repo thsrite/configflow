@@ -4,10 +4,11 @@
 package agents
 
 // LatestAgentVersion is LATEST_AGENT_VERSION.
-const LatestAgentVersion = "1.9.9-go"
+const LatestAgentVersion = "1.9.10-go"
 
 // versionChangelog is VERSION_CHANGELOG in its declaration order (newest first).
 var versionChangelog = []ChangelogEntry{
+	{Version: "1.9.10-go", Date: "2026-12-14", Features: []string{"OxiDNS 查询分析增加时段排行、查询类型和响应码分布、慢查询排行及延迟分布。"}},
 	{Version: "1.9.9-go", Date: "2026-12-14", Features: []string{"OxiDNS 支持查询趋势、匹配器统计、精确查询和特殊响应分类。可按域名和应答 IP 查找缓存，确认后删除选中条目或所有匹配项。"}},
 	{Version: "1.9.8-go", Date: "2026-12-14", Features: []string{"适配 OxiDNS v1.7 的统计时间范围，修复查询全部时间时客户端列表加载失败的问题。支持区分样本恰好达到上限和仍有记录未计入的情况。"}},
 	{Version: "1.9.7-go", Date: "2026-12-11", Features: []string{"心跳和 Docker DNS 高可用巡检减少重复状态查询，注册失败时提示核对面板地址与安装凭据。", "发布健康检查复用配置解析结果，OxiDNS 即时激活减少重复校验，Mihomo Unix 控制器的 providers 探测支持 8 MiB 响应。", "升级时流式复制二进制，启动文件未变时省去迁移重载。卸载前撤销受管回程规则，失败时保留归属记录；成功后清理升级和发布备份，保留核心、共享 nft 表及转发设置。卸载后重装可以重新接管回程路由和 IPv6 准备。"}},

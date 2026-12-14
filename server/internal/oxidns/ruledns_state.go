@@ -214,6 +214,7 @@ func UpstreamCatalog(settings, document *nativeDoc, bindings []DNSBinding) ([]Up
 				return nil, err
 			}
 		}
+		document = ForwardGroupView(document)
 		for _, source := range UpstreamSources {
 			var found *Node
 			count := 0

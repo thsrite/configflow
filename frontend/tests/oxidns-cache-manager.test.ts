@@ -45,7 +45,7 @@ describe('OxiDNS cache manager', () => {
     await wrapper.get('[aria-label="选择 a.example.org AAAA"]').trigger('click')
     await button('加载更多').trigger('click')
     await flushPromises()
-    expect(api.post).toHaveBeenLastCalledWith(path, { tag: 'probe', cursor: '2' })
+    expect(api.post).toHaveBeenLastCalledWith(path, { tag: 'probe', cursor: '2' }, { signal: expect.any(AbortSignal) })
     expect(wrapper.findAll('tbody tr')).toHaveLength(3)
     expect(wrapper.text()).toContain('已选 1 条')
     await wrapper.get('[aria-label="全选已加载"]').trigger('click')
@@ -61,7 +61,7 @@ describe('OxiDNS cache manager', () => {
     await render()
     await search()
     const filter = { qname: 'example', answer_ip: '2001:db8::1' }
-    expect(api.post).toHaveBeenLastCalledWith(path, { tag: 'probe', filter })
+    expect(api.post).toHaveBeenLastCalledWith(path, { tag: 'probe', filter }, { signal: expect.any(AbortSignal) })
     await button('选择全部筛选结果').trigger('click')
     expect(wrapper.text()).toContain('已选 4 条')
     vi.mocked(confirm).mockResolvedValueOnce(false)
@@ -111,4 +111,28 @@ describe('OxiDNS cache manager', () => {
     expect(wrapper.text()).toContain('a.example.org')
     expect(wrapper.text()).not.toContain('请升级')
   })
+})
+
+it('aborts the read on cancel, ignores late results and permits retry', async () => {
+  let resolve!: (response: any) => void
+  vi.mocked(api.post).mockImplementationOnce(() => new Promise(done => { resolve = done }))
+  await render()
+  const signal = vi.mocked(api.post).mock.calls[0][2]?.signal
+  expect(signal?.aborted).toBe(false)
+  await button('取消查询').trigger('click')
+  expect(signal?.aborted).toBe(true)
+  await button('重新查询').trigger('click')
+  await flushPromises()
+  resolve(page(['stale'], null))
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('stale.example.org')
+  expect(wrapper.text()).toContain('a.example.org')
+})
+
+it('cancels instance discovery when leaving the page', async () => {
+  vi.mocked(api.get).mockImplementationOnce(() => new Promise(() => {}))
+  await render()
+  const signal = vi.mocked(api.get).mock.calls[0][1]?.signal
+  wrapper.unmount()
+  expect(signal?.aborted).toBe(true)
 })

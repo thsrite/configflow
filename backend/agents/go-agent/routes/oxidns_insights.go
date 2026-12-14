@@ -5,45 +5,50 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 )
 
-// Both views require the same explicit, bounded window. Only the Agent
-// chooses paths, plugin kind and the number of automatic time buckets.
-func oxMonitorParseInsights(raw string) (string, url.Values, *oxMonitorError) {
+const oxInsightTopLimit = 100
+
+// Only the Agent chooses paths, ranking limits, plugin kind and bucket count.
+func oxMonitorParseInsights(raw string) (string, string, url.Values, *oxMonitorError) {
 	if len(raw) > 8192 {
-		return "", nil, oxMonitorBadQuery()
+		return "", "", nil, oxMonitorBadQuery()
 	}
 	values, err := url.ParseQuery(raw)
 	if err != nil || len(values) != 4 || len(values["view"]) != 1 || !values.Has("recorder") || !values.Has("since_ms") || !values.Has("until_ms") {
-		return "", nil, oxMonitorBadQuery()
+		return "", "", nil, oxMonitorBadQuery()
 	}
-	view := values.Get("view")
+	path := values.Get("view")
 	values.Del("view")
 	tag, query, parseErr := oxMonitorParseQuery(values.Encode(), false)
 	if parseErr != nil || oxMonitorStatsWindow(query, false) != nil {
-		return "", nil, oxMonitorBadQuery()
+		return "", "", nil, oxMonitorBadQuery()
 	}
 	query.Del("limit")
-	switch view {
+	switch path {
 	case "timeline":
+		path = "timeseries"
 		query.Set("bucket", "auto")
 		query.Set("buckets", "64")
 	case "matchers":
+		path = "plugins"
 		query.Set("kind", "matcher")
+	case "top_clients", "top_qnames":
+		query.Set("limit", strconv.Itoa(oxInsightTopLimit))
+	case "latency":
+		query.Set("slow_limit", strconv.Itoa(oxInsightTopLimit))
+	case "qtype", "rcode":
 	default:
-		return "", nil, oxMonitorBadQuery()
+		return "", "", nil, oxMonitorBadQuery()
 	}
-	return tag, query, nil
+	return tag, path, query, nil
 }
 
-func (config *oxMonitorConfig) writeInsights(ctx context.Context, w http.ResponseWriter, client *http.Client, tag string, query url.Values) {
-	path, rows, size := "timeseries", "points", "sample_size"
-	keys := []string{"bucket_ms", "total", "error_count", "no_response_count", "servfail_count", "partial", "avg_ms", "p95_ms"}
-	if query.Has("kind") {
-		path, rows, size = "plugins", "stats", "query_total"
-		keys = []string{"kind", "tag", "checked", "matched", "query_total"}
-	}
-	raw, err := config.fetch(ctx, client, "/api/plugins/"+tag+"/stats/"+path, query, oxMonitorJSONLimit, true)
+func (config *oxMonitorConfig) writeInsights(ctx context.Context, w http.ResponseWriter, client *http.Client, tag, path string, query url.Values) {
+	// Like dashboard rankings, a bounded top_clients response can omit
+	// clients. The full client selector's sum check does not apply here.
+	raw, err := config.fetch(ctx, client, "/api/plugins/"+tag+"/stats/"+path, query, oxMonitorJSONLimit, false)
 	if err != nil {
 		if err.code == "RECORDER_NOT_CONFIGURED" {
 			err = oxMonitorFail(http.StatusConflict, "INSIGHTS_UNAVAILABLE", "Recorder statistics are unavailable")
@@ -51,30 +56,113 @@ func (config *oxMonitorConfig) writeInsights(ctx context.Context, w http.Respons
 		oxMonitorWriteError(w, err)
 		return
 	}
+	invalid := oxMonitorFail(http.StatusBadGateway, "INVALID_RESPONSE", "Invalid recorder statistics")
 	var doc map[string]json.RawMessage
-	var entries []map[string]json.RawMessage
-	if json.Unmarshal(raw, &doc) != nil || json.Unmarshal(doc[rows], &entries) != nil || entries == nil || len(entries) > oxMonitorClientSampleLimit {
-		oxMonitorWriteError(w, oxMonitorFail(http.StatusBadGateway, "INVALID_RESPONSE", "Invalid recorder statistics"))
+	if json.Unmarshal(raw, &doc) != nil || string(doc["ok"]) != "true" {
+		oxMonitorWriteError(w, invalid)
 		return
 	}
 	if doc["sample_truncated"] == nil || path == "timeseries" && doc["bucket_ms"] == nil {
 		oxMonitorWriteError(w, oxMonitorFail(http.StatusConflict, "INSIGHTS_UNAVAILABLE", "Upgrade the core for recorder statistics"))
 		return
 	}
-	// Never forward unrelated fields, such as error details or SQL diagnostics.
-	for i, row := range entries {
-		selected := make(map[string]json.RawMessage, len(keys))
-		for _, key := range keys {
-			selected[key] = row[key]
+	sizeKey := "sample_size"
+	if path == "plugins" {
+		sizeKey = "query_total"
+	}
+	var size, limit *uint64
+	if json.Unmarshal(doc[sizeKey], &size) != nil || size == nil || *size > oxMonitorClientSampleLimit ||
+		json.Unmarshal(doc["sample_limit"], &limit) != nil || limit == nil || *limit != oxMonitorClientSampleLimit {
+		oxMonitorWriteError(w, invalid)
+		return
+	}
+	truncated, ok := oxMonitorSampleTruncated(doc["sample_truncated"], *size)
+	result := map[string]any{"ok": true, "recorder": tag, "sample_size": *size, "sample_limit": *limit, "sample_truncated": truncated}
+	if !ok || !oxInsightScalars(result, doc, "sample_since_ms", "sample_until_ms") {
+		oxMonitorWriteError(w, invalid)
+		return
+	}
+	switch path {
+	case "timeseries":
+		ok = oxInsightScalars(result, doc, "bucket_ms") &&
+			oxInsightRows(result, doc, "points", 64, "bucket_ms", "total", "error_count", "no_response_count", "servfail_count", "partial", "avg_ms", "p95_ms")
+	case "plugins":
+		ok = oxInsightRows(result, doc, "stats", oxMonitorClientSampleLimit, "kind", "tag", "checked", "matched", "query_total")
+	case "latency":
+		ok = oxInsightScalars(result, doc, "avg_ms", "p50_ms", "p95_ms", "p99_ms", "max_ms") &&
+			oxInsightRows(result, doc, "histogram", 7, "lt_ms", "count") &&
+			oxInsightRows(result, doc, "slow_top", oxInsightTopLimit, "qname", "count", "avg_ms", "max_ms")
+	default:
+		rows := oxMonitorClientSampleLimit
+		if path == "top_clients" || path == "top_qnames" {
+			rows = oxInsightTopLimit
 		}
-		entries[i] = selected
+		group, decodeErr := oxDecodeRanking(raw, path == "top_clients", rows)
+		ok = decodeErr == nil
+		result["rows"] = group.Rows
 	}
-	result := map[string]any{"ok": true, "recorder": tag, rows: entries, "sample_size": doc[size]}
-	for _, key := range []string{"sample_since_ms", "sample_until_ms", "sample_limit", "sample_truncated"} {
-		result[key] = doc[key]
-	}
-	if path == "timeseries" {
-		result["bucket_ms"] = doc["bucket_ms"]
+	if !ok {
+		oxMonitorWriteError(w, invalid)
+		return
 	}
 	JsonResponse(w, http.StatusOK, result)
+}
+
+// Only forward named scalar values. A nested object under an otherwise
+// valid field must never carry diagnostics or extra record fields through.
+func oxInsightScalars(out map[string]any, doc map[string]json.RawMessage, keys ...string) bool {
+	for _, key := range keys {
+		value := doc[key]
+		if value == nil || string(value) == "null" {
+			switch key {
+			case "sample_since_ms", "sample_until_ms", "tag", "lt_ms":
+				out[key] = nil
+				continue
+			}
+			return false
+		}
+		switch key {
+		case "kind", "tag", "qname":
+			var text string
+			if json.Unmarshal(value, &text) != nil || len(text) > 512 || !oxMonitorLiteral(text) {
+				return false
+			}
+			out[key] = text
+		case "partial":
+			var partial bool
+			if json.Unmarshal(value, &partial) != nil {
+				return false
+			}
+			out[key] = partial
+		case "avg_ms":
+			var avg float64
+			if json.Unmarshal(value, &avg) != nil || avg < 0 {
+				return false
+			}
+			out[key] = avg
+		default:
+			var n uint64
+			if json.Unmarshal(value, &n) != nil {
+				return false
+			}
+			out[key] = n
+		}
+	}
+	return true
+}
+
+func oxInsightRows(out map[string]any, doc map[string]json.RawMessage, name string, limit int, keys ...string) bool {
+	var entries []map[string]json.RawMessage
+	if json.Unmarshal(doc[name], &entries) != nil || entries == nil || len(entries) > limit {
+		return false
+	}
+	rows := make([]map[string]any, len(entries))
+	for i, row := range entries {
+		rows[i] = make(map[string]any, len(keys))
+		if row == nil || !oxInsightScalars(rows[i], row, keys...) {
+			return false
+		}
+	}
+	out[name] = rows
+	return true
 }

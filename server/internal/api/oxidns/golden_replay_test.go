@@ -134,6 +134,17 @@ func TestOxiDNSAPIGoldenReplay(t *testing.T) {
 		} else if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 			_ = json.Unmarshal(resp.Body, &parsed)
 		}
+		// The Python reference predates EDNS filtering. Check its additional
+		// capability separately for the empty plugin list used by these cases.
+		if strings.HasSuffix(label, "-common-settings-ok") || strings.HasSuffix(label, "-common-settings/apply-ok") || strings.HasSuffix(label, "-native-settings/apply-ok") {
+			body, _ := parsed.(map[string]any)
+			caps, _ := body["capabilities"].(map[string]any)
+			filter, _ := caps["edns_filter.enabled"].(map[string]any)
+			if filter["editable"] != false || filter["target"] != "edns_filter" || filter["reason"] == nil {
+				t.Fatalf("%s: missing EDNS lock on empty chain: %v", label, filter)
+			}
+			delete(caps, "edns_filter.enabled")
+		}
 		key, _ := json.Marshal(map[string]string{"case": label})
 		actual, _ := json.Marshal(normalizeOxiGolden(map[string]any{
 			"status":  resp.Status,

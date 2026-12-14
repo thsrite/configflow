@@ -134,7 +134,7 @@ func prefixEnd(args []*Node) int {
 		switch {
 		case equal(item, WatchdogRule()):
 			index++
-		case len(items(get(item, "matches"))) == 0 && (isOneOf(action, "prefer_ipv4", "$query_recorder") || strings.HasPrefix(str(action), "metrics_collector ")):
+		case len(items(get(item, "matches"))) == 0 && (isOneOf(action, "prefer_ipv4", "$query_recorder", "$edns_filter") || strings.HasPrefix(str(action), "metrics_collector ")):
 			index++
 		case isOneOf(action, blockQtypesExecs...) && single && qtypeMatch.MatchString(match):
 			index++

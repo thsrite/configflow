@@ -12,15 +12,16 @@
       <div v-for="(row, index) in rows" :key="row.id" class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg border border-border p-2">
         <div class="col-start-1 row-start-1 flex min-w-0 items-center gap-2" :class="kind === 'upstreams' ? 'max-sm:col-span-2' : ''">
           <span class="w-4 shrink-0 text-center font-mono text-xs text-muted-foreground">{{ index + 1 }}</span>
-          <Input :id="index === 0 ? id : undefined" :model-value="kind === 'upstreams' ? upstreamAddress(row.value) : String(row.value)" :aria-label="`${label}第 ${index + 1} 项${kind === 'upstreams' ? '地址' : ''}`" :placeholder="placeholder" :type="kind === 'numbers' ? 'number' : 'text'" :min="kind === 'numbers' ? 1 : undefined" :max="kind === 'numbers' ? 65535 : undefined" class="h-9 min-w-0 flex-1 font-mono text-xs max-sm:min-h-11 pointer-coarse:min-h-11" @update:model-value="editValue(index, String($event))" />
+          <Input :id="index === 0 ? id : undefined" :model-value="kind === 'upstreams' ? upstreamAddress(row.value) : String(row.value)" :aria-label="`${label}第 ${index + 1} 项${kind === 'upstreams' ? '地址' : ''}`" :placeholder="placeholder" :type="['numbers', 'ednsCodes'].includes(kind) ? 'number' : 'text'" :min="kind === 'numbers' ? 1 : kind === 'ednsCodes' ? 0 : undefined" :max="['numbers', 'ednsCodes'].includes(kind) ? 65535 : undefined" class="h-9 min-w-0 flex-1 font-mono text-xs max-sm:min-h-11 pointer-coarse:min-h-11" @update:model-value="editValue(index, String($event))" />
         </div>
         <div class="col-start-2 row-start-1 flex shrink-0 items-center" :class="kind === 'upstreams' ? 'max-sm:row-start-2 max-sm:mt-1' : ''" role="group" :aria-label="`${label}第 ${index + 1} 项操作`">
           <Button type="button" variant="ghost" size="icon" class="size-9 text-muted-foreground max-sm:size-11 pointer-coarse:size-11" :disabled="index === 0" :aria-label="`上移${label}第 ${index + 1} 项`" title="上移" @click="move(index, -1)"><ArrowUp class="size-3.5" /></Button>
           <Button type="button" variant="ghost" size="icon" class="size-9 text-muted-foreground max-sm:size-11 pointer-coarse:size-11" :disabled="index === rows.length - 1" :aria-label="`下移${label}第 ${index + 1} 项`" title="下移" @click="move(index, 1)"><ArrowDown class="size-3.5" /></Button>
           <Button type="button" variant="ghost" size="icon" class="size-9 text-muted-foreground hover:bg-destructive-soft hover:text-destructive-accent max-sm:size-11 pointer-coarse:size-11" :aria-label="`删除${label}第 ${index + 1} 项`" title="删除" @click="remove(index)"><Trash2 class="size-3.5" /></Button>
         </div>
+        <slot name="after-row" :index="index" />
         <Collapsible v-if="kind === 'upstreams'" class="contents">
-          <CollapsibleTrigger type="button" class="group col-span-2 col-start-1 row-start-2 mt-1 flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary-accent max-sm:col-span-1 max-sm:h-11 pointer-coarse:min-h-11" :aria-label="`${label}第 ${index + 1} 项上游参数`">
+          <CollapsibleTrigger type="button" :class="$slots['after-row'] && 'sm:mr-32'" class="group col-span-2 col-start-1 row-start-2 mt-1 flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary-accent max-sm:col-span-1 max-sm:h-11 pointer-coarse:min-h-11" :aria-label="`${label}第 ${index + 1} 项上游参数`">
             <span class="shrink-0">上游参数</span>
             <span class="ml-auto truncate text-xs"><template v-if="parameterCount(row.value)"><span class="max-sm:sr-only">已设置 </span>{{ parameterCount(row.value) }} 项</template><template v-else>默认</template></span>
             <ChevronDown class="size-3.5 shrink-0 group-data-[state=open]:rotate-180" aria-hidden="true" />
@@ -126,7 +127,7 @@ const editValue = (index: number, value: string) => {
   if (props.kind === 'upstreams') {
     const before = rows.value[index].value
     rows.value[index].value = typeof before === 'string' ? value : { ...before as Record<string, any>, addr: value }
-  } else rows.value[index].value = props.kind === 'numbers' && value !== '' ? Number(value) : value
+  } else rows.value[index].value = ['numbers', 'ednsCodes'].includes(props.kind) && value !== '' ? Number(value) : value
   send()
 }
 const editUpstream = (index: number, key: string, value: unknown) => {

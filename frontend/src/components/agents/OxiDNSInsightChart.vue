@@ -12,7 +12,10 @@
     </div>
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
       <span class="flex items-center gap-1.5"><span class="size-2.5 rounded-xs bg-primary" />查询量（左轴）</span>
-      <span class="flex items-center gap-1.5"><span class="h-0.5 w-4 bg-success-accent" />平均延迟（右轴）</span>
+      <div class="flex items-center gap-1.5">
+        <span class="h-0.5 w-4 bg-success-accent" />右轴
+        <Segmented v-model="metric" label="延迟折线" :options="metrics" class="[&_button]:px-2 [&_button]:text-xs" />
+      </div>
       <span class="flex items-center gap-1.5"><span class="size-2 rounded-full bg-destructive-accent" />有异常</span>
       <span class="ml-auto">每格 {{ durationLabel(data.bucket_ms) }}</span>
     </div>
@@ -62,6 +65,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import Segmented from '@/components/common/Segmented.vue'
 import { Button } from '@/components/ui/button'
 import { formatMonitorNumber as format } from '@/types/oxidnsMonitor'
 import { durationLabel, insightBuckets, sampleRange, timeLabel, type InsightRange, type InsightTimeline } from '@/lib/oxidnsInsights'
@@ -92,9 +96,11 @@ const totals = computed(() => props.data.points.reduce((sum, point) => ({
 }), { errors: 0, silent: 0, servfail: 0, elapsed: 0, failures: 0 }))
 const average = computed(() => totals.value.elapsed / props.data.sample_size)
 const peakCount = computed(() => Math.max(1, ...props.data.points.map(p => p.total)))
-const peakDelay = computed(() => Math.max(1, Math.ceil(Math.max(...props.data.points.map(p => p.avg_ms)) * 1.05)))
+const metrics = [{ value: 'avg_ms', label: '平均延迟' }, { value: 'p95_ms', label: 'P95 延迟' }] as const satisfies Array<{ value: string; label: string }>
+const metric = defineModel<'avg_ms' | 'p95_ms'>('metric', { default: 'avg_ms' })
+const peakDelay = computed(() => Math.max(1, Math.ceil(Math.max(...props.data.points.map(p => p[metric.value])) * 1.05)))
 const dots = computed(() => buckets.value.flatMap(({ point }, i) => point ? [{
-  x: 100 * (i + 0.5) / buckets.value.length, y: 100 - 100 * point.avg_ms / peakDelay.value,
+  x: 100 * (i + 0.5) / buckets.value.length, y: 100 - 100 * point[metric.value] / peakDelay.value,
   start: !buckets.value[i - 1]?.point
 }] : []))
 const line = computed(() => dots.value.map(p => (p.start ? 'M' : 'L') + p.x + ',' + p.y).join(' '))
