@@ -8,7 +8,7 @@
       </div>
       <OxidnsEditorModeToggle :model-value="mode" :disabled="disabled || syncing" :options="[{ value: 'common', label: '常用设置', disabled: Boolean(slots.common) && (formDraftError || syncError) }, { value: 'full', label: '完整参数' }, { value: 'yaml', label: 'YAML', disabled: mode !== 'yaml' && (formDraftError || syncError) }]" label="配置编辑方式" @update:model-value="switchMode" />
     </div>
-    <Textarea v-if="mode === 'yaml'" :model-value="draft" :disabled="disabled" :rows="20" aria-label="OxiDNS 完整配置 YAML" :aria-invalid="Boolean(error)" class="min-h-0 min-w-0 flex-1 resize-none font-mono text-xs" @update:model-value="editYaml(String($event))" />
+    <OxidnsYamlEditor v-if="mode === 'yaml'" :model-value="draft" :disabled="disabled" :invalid="Boolean(error)" @update:model-value="editYaml" />
     <div v-show="mode === 'common'" class="flex min-h-0 min-w-0 flex-1 flex-col">
       <slot name="common"><OxidnsCommonEditor v-if="mode === 'common'" v-model:section-id="commonSection" :global-node="globalTree" :plugin-nodes="plugins?.value.items ?? []" :disabled="disabled" :non-list-plugins="nonListPlugins" @change="$event ? commitGlobals() : commit()" @navigate="selectScope" @add-global="addGlobalFeature" @add-plugin="addPlugin" @add-args="addPluginArgs" /></slot>
     </div>
@@ -96,7 +96,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, useSlots, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronRight, ExternalLink, PanelLeft, Plus, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import OxidnsYamlEditor from './OxidnsYamlEditor.vue'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import FieldHelp from '@/components/common/FieldHelp.vue'
 import { optionHelp } from '@/lib/optionCopy'
