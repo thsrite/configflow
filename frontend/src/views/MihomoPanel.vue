@@ -1,9 +1,9 @@
 <template>
   <div class="min-w-0">
-    <PageHeader title="Mihomo 面板" class="mihomo-panel-header">
+    <PageHeader title="Mihomo 面板" phone-title="Mihomo" class="cf-monitor-header mihomo-panel-header">
       <template #title-extra>
         <Select :model-value="agentId" :disabled="!devices?.length" @update:model-value="selectDevice(String($event))">
-          <SelectTrigger class="min-h-11 w-auto min-w-0 max-w-32 sm:max-w-48 [.cf-page-header--untitled_&]:max-w-none [.cf-page-header--untitled_&]:flex-1" aria-label="Mihomo 设备" :title="currentDevice?.name || currentDevice?.id">
+          <SelectTrigger class="min-h-11 w-auto min-w-0 max-w-32 sm:max-w-48 max-sm:max-w-none max-sm:flex-1 max-sm:border-transparent max-sm:bg-transparent max-sm:px-1" aria-label="Mihomo 设备" :title="currentDevice?.name || currentDevice?.id">
             <SelectValue class="min-w-0 flex-1 text-left" :placeholder="devicesLoading ? '读取设备…' : '选择设备'">
               <span class="truncate font-medium">{{ currentDevice?.name || currentDevice?.id || (devicesLoading ? '读取设备…' : '选择设备') }}</span>
             </SelectValue>
@@ -20,9 +20,9 @@
         </Select>
       </template>
       <template v-if="agentId" #actions>
-        <div class="flex w-full flex-wrap items-center justify-between gap-2">
-          <Segmented class="shrink-0 max-sm:[&_[data-segment]]:min-w-11 max-sm:[&_[data-segment]]:px-2" :model-value="mode" :options="MODE_OPTIONS" label="代理模式" :disabled="!coreVersion || modeSaving" @update:model-value="changeMode" />
-          <div class="ml-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
+        <div class="flex w-full flex-wrap items-center justify-between gap-2 max-sm:contents">
+          <Segmented class="shrink-0 max-sm:col-span-full max-sm:justify-self-start max-sm:[&_[data-segment]]:min-w-11 max-sm:[&_[data-segment]]:px-2" :model-value="mode" :options="MODE_OPTIONS" label="代理模式" :disabled="!coreVersion || modeSaving" @update:model-value="changeMode" />
+          <div class="ml-auto flex shrink-0 items-center gap-2 max-sm:col-start-2 max-sm:row-start-1 max-sm:gap-0">
             <MihomoCoreActions :agent-id="agentId" :core-version="liveCoreVersion" :disabled="!coreVersion && !statusError" @changed="reloadAll" @status-change="coreActionStatus = $event" />
             <Button variant="outline" class="cf-choice-height min-h-11 max-sm:w-11 max-sm:min-w-0 max-sm:gap-0" aria-label="刷新面板" title="刷新面板" :aria-busy="statusLoading" :disabled="statusLoading" @click="reloadAll">
               <RefreshCw class="size-4" :class="{ 'animate-spin': statusLoading }" /><span class="max-sm:sr-only">刷新</span>
@@ -32,8 +32,8 @@
             </Button>
           </div>
         </div>
-        <p v-if="coreActionStatus" role="status" class="m-0 w-full break-words text-xs text-primary-accent sm:hidden">{{ coreActionStatus }}</p>
-        <p v-if="openingSettings" role="status" class="m-0 w-full text-xs text-primary-accent sm:hidden">正在打开设置…</p>
+        <p v-if="coreActionStatus" role="status" class="m-0 max-sm:col-span-full w-full break-words text-xs text-primary-accent sm:hidden">{{ coreActionStatus }}</p>
+        <p v-if="openingSettings" role="status" class="m-0 max-sm:col-span-full w-full text-xs text-primary-accent sm:hidden">正在打开设置…</p>
       </template>
     </PageHeader>
     <p v-if="settingsError" role="alert" class="mb-4 break-words text-sm text-destructive-accent">{{ settingsError }}</p>
@@ -67,7 +67,7 @@
       </SectionCard>
       <!-- 子标签首次打开后保持挂载，切回保留测速结果和连接记录；换设备时重建，只挂载当前标签 -->
       <Tabs v-else :key="agentId" keep-visited :model-value="tab" class="min-w-0" @update:model-value="changeTab(String($event))">
-        <TabsList class="mb-4 h-auto min-h-11 max-w-full overflow-x-auto max-sm:mb-0">
+        <TabsList variant="page" class="mb-4 h-auto min-h-11 max-w-full overflow-x-auto max-sm:mb-0">
           <TabsTrigger value="overview" class="min-h-11 px-4">概览</TabsTrigger>
           <TabsTrigger value="proxies" class="min-h-11 px-4">策略</TabsTrigger>
           <TabsTrigger value="connections" class="min-h-11 px-4">连接</TabsTrigger>
@@ -278,19 +278,3 @@ onMounted(() => {
 })
 onUnmounted(() => { disposed = true })
 </script>
-
-<style scoped>
-@media (width < 640px) {
-  .mihomo-panel-header :deep(.cf-page-heading) {
-    flex-basis: 100%;
-    flex-wrap: nowrap;
-    justify-content: space-between;
-    gap: var(--cf-sp-2);
-  }
-
-  .mihomo-panel-header :deep(.cf-page-actions) {
-    width: 100%;
-    margin-left: 0;
-  }
-}
-</style>

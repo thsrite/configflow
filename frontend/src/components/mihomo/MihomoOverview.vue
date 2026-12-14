@@ -1,13 +1,13 @@
 <template>
   <div class="flex min-w-0 flex-col gap-4 max-sm:gap-3">
     <p v-if="error" role="alert" class="m-0 break-words text-sm text-warning-accent">{{ error }}{{ snapshot ? '，以下是上次读取的数据。' : '' }}</p>
-    <div class="grid grid-cols-3 gap-3 max-md:gap-2">
+    <div class="cf-monitor-metrics grid grid-cols-3 gap-3 max-md:gap-2">
       <div v-for="item in summary" :key="item.label" class="flex min-w-0 flex-col rounded-xl border border-border bg-card px-4 py-3 max-md:px-3">
         <div class="truncate text-[12px] text-muted-foreground">{{ item.label }}</div>
         <div class="num mt-1 truncate text-[18px] text-foreground max-md:text-[15px]">{{ item.value }}</div>
         <template v-if="item.trend">
           <Sparkline class="mt-2 h-9 w-full" :data="item.trend" :color="item.color" />
-          <div class="num mt-1 truncate text-[11px] text-muted-foreground" :title="`近 2 分钟峰值 ${item.peak}`">近 2 分钟峰值 {{ item.peak }}</div>
+          <div class="num mt-1 truncate max-sm:whitespace-normal max-sm:break-words text-[11px] text-muted-foreground" :title="`近 2 分钟峰值 ${item.peak}`">近 2 分钟峰值 {{ item.peak }}</div>
         </template>
       </div>
     </div>

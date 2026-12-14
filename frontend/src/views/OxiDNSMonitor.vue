@@ -1,9 +1,9 @@
 <template>
   <div class="min-w-0">
-    <PageHeader title="OxiDNS 面板" class="oxidns-monitor-header">
+    <PageHeader title="OxiDNS 面板" phone-title="OxiDNS" class="cf-monitor-header oxidns-monitor-header">
       <template #title-extra>
         <Select :model-value="agentId" :disabled="!devices?.length || switchingDevice" @update:model-value="switchDevice(String($event))">
-          <SelectTrigger class="min-h-11 w-auto min-w-0 max-w-32 sm:max-w-48 [.cf-page-header--untitled_&]:max-w-none [.cf-page-header--untitled_&]:flex-1" aria-label="监控设备" :title="currentDevice?.name || currentDevice?.id">
+          <SelectTrigger class="min-h-11 w-auto min-w-0 max-w-32 sm:max-w-48 max-sm:max-w-none max-sm:flex-1 max-sm:border-transparent max-sm:bg-transparent max-sm:px-1" aria-label="监控设备" :title="currentDevice?.name || currentDevice?.id">
             <SelectValue class="min-w-0 flex-1 text-left" :placeholder="devicesLoading ? '读取设备…' : '选择设备'">
               <span class="truncate font-medium">{{ currentDevice?.name || currentDevice?.id || (devicesLoading ? '读取设备…' : '选择设备') }}</span>
             </SelectValue>
@@ -20,11 +20,11 @@
         </Select>
       </template>
       <template #actions>
-        <div class="flex w-full flex-wrap items-center justify-between gap-2">
-          <label class="flex min-h-11 items-center gap-2 text-[13px] text-muted-foreground">
+        <div class="flex w-full flex-wrap items-center justify-between gap-2 max-sm:contents">
+          <label class="flex min-h-11 items-center gap-2 max-sm:col-span-full text-[13px] text-muted-foreground">
             <Switch v-model="autoRefresh" aria-label="每 10 秒自动刷新监控" />自动刷新 · 10 秒
           </label>
-          <div class="ml-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
+          <div class="ml-auto flex shrink-0 items-center gap-2 max-sm:col-start-2 max-sm:row-start-1 max-sm:gap-0">
             <Button variant="outline" class="min-h-11 max-sm:size-11 max-sm:gap-0" aria-label="刷新监控" title="刷新监控" :aria-busy="overviewLoading || queriesLoading || devicesLoading" :disabled="overviewLoading || queriesLoading || devicesLoading" @click="refreshAll">
               <RefreshCw class="size-4" :class="{ 'animate-spin': overviewLoading || queriesLoading || devicesLoading }" /><span class="max-sm:sr-only">刷新</span>
             </Button>
@@ -33,7 +33,7 @@
             </Button>
           </div>
         </div>
-        <p v-if="openingSettings" role="status" class="m-0 w-full text-xs text-primary-accent sm:hidden">正在打开设置…</p>
+        <p v-if="openingSettings" role="status" class="m-0 max-sm:col-span-full w-full text-xs text-primary-accent sm:hidden">正在打开设置…</p>
       </template>
     </PageHeader>
     <p v-if="settingsError" role="alert" class="mb-4 break-words text-sm text-destructive-accent">{{ settingsError }}</p>
@@ -47,7 +47,7 @@
       </EmptyState>
     </SectionCard>
     <template v-else>
-      <div v-if="currentDevice || overview" class="cf-monitor-status oxidns-monitor-status mb-5 short:mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-muted-foreground">
+      <div v-if="currentDevice || overview" class="cf-monitor-status oxidns-monitor-status max-sm:mb-2 mb-5 short:mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-muted-foreground">
         <StatusDot v-if="currentDevice?.status === 'offline'" tone="muted" label="Agent 离线" />
         <StatusDot v-if="overview" :tone="coreRunning ? 'success' : 'warning'" :label="coreRunning ? '核心运行中' : '核心状态：' + overview.core.status" />
         <span v-if="currentDevice?.host" class="min-w-0 break-all font-mono" aria-label="当前设备 IP">{{ currentDevice.host }}</span>
@@ -60,7 +60,7 @@
       </p>
       <Tabs :model-value="tab" class="min-w-0" @update:model-value="changeTab(String($event))">
         <div class="mb-4 flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:mb-2 max-sm:gap-y-1">
-          <TabsList class="min-h-11 shrink-0 max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-4 max-sm:px-0.5">
+          <TabsList variant="page" class="min-h-11 shrink-0 max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-4 max-sm:px-0.5">
             <TabsTrigger value="overview" class="min-h-11 px-4 max-sm:px-1 max-sm:text-xs">运行概览</TabsTrigger>
             <TabsTrigger value="queries" class="min-h-11 px-4 max-sm:px-1 max-sm:text-xs">查询记录</TabsTrigger>
             <TabsTrigger value="insights" class="min-h-11 px-4 max-sm:px-1 max-sm:text-xs">查询分析</TabsTrigger>
@@ -265,24 +265,3 @@ const uptime = computed(() => {
   return Math.floor(seconds / 86400) + ' 天 ' + Math.floor(seconds % 86400 / 3600) + ' 小时'
 })
 </script>
-
-<style scoped>
-@media (width < 640px) {
-  .oxidns-monitor-header :deep(.cf-page-heading) {
-    flex-basis: 100%;
-    flex-wrap: nowrap;
-    justify-content: space-between;
-    gap: var(--cf-sp-2);
-  }
-
-  .oxidns-monitor-header :deep(.cf-page-actions) {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .oxidns-monitor-status {
-    margin-bottom: var(--cf-sp-2);
-    gap: var(--cf-sp-1) var(--cf-sp-3);
-  }
-}
-</style>

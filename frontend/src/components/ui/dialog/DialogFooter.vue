@@ -15,7 +15,7 @@ const props = withDefaults(defineProps<{
 <template>
   <div
     data-slot="dialog-footer"
-    :class="cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', props.class)"
+    :class="cn('flex flex-wrap justify-end gap-2 max-sm:gap-1', props.class)"
   >
     <slot />
     <DialogClose v-if="showCloseButton" as-child>

@@ -21,10 +21,21 @@ function render(path: string | null, phone: boolean, props: Record<string, unkno
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('page title on a phone', () => {
-  it('keeps nav page titles for screen readers only, because the group button and tab bar already name the page', () => {
-    const h1 = render('/rules', true).get('h1')
+  it('places the current group next to actions and keeps a single accessible heading', () => {
+    const page = render('/rules', true)
+    const h1 = page.get('h1')
+    expect(page.get('.cf-page-actions [data-group-nav-trigger]').text()).toBe('策略规则')
+    expect(page.get('.cf-page-actions').text()).toContain('添加规则')
     expect(h1.text()).toBe('策略规则')
     expect(h1.classes()).toContain('sr-only')
+  })
+
+  it.each(['/oxidns', '/mihomo', '/agents'])('keeps a short visible title without a switch on %s', path => {
+    const page = render(path, true, { title: '面板标题', phoneTitle: '面板' })
+    expect(page.get('h1').classes()).not.toContain('sr-only')
+    expect(page.get('h1').text()).toBe('面板')
+    expect(page.find('[data-group-nav-trigger]').exists()).toBe(false)
+    expect(render(path, false, { title: '面板标题', phoneTitle: '面板' }).get('h1').text()).toBe('面板标题')
   })
 
   it('shows the title on pages outside the navigation, on wider screens and outside the app shell', () => {

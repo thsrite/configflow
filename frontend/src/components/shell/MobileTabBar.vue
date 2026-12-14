@@ -30,14 +30,14 @@
     </component>
   </nav>
 
-  <!-- 更多：底栏之外的页面按分组排成三列图标方块 -->
+  <!-- 更多：手机使用双列短行，平板保留三列图标 -->
   <Sheet v-model:open="moreOpen">
     <SheetContent
       side="bottom"
       :show-close-button="false"
       class="max-h-[85dvh] gap-0 rounded-t-2xl border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-overlay data-[state=open]:duration-200 data-[state=closed]:duration-150"
     >
-      <SheetHeader class="shrink-0 flex-row items-center justify-between gap-3 border-b border-border px-4 py-3">
+      <SheetHeader class="shrink-0 flex-row items-center justify-between gap-3 border-b border-border px-4 py-3 max-sm:py-1">
         <SheetTitle class="text-base">更多页面</SheetTitle>
         <SheetDescription class="sr-only">选择要打开的页面</SheetDescription>
         <SheetClose as-child>
@@ -46,25 +46,25 @@
           </Button>
         </SheetClose>
       </SheetHeader>
-      <div class="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-5">
-        <section v-for="group in moreGroups" :key="group.scope" class="mb-4 last:mb-0" :aria-label="group.title">
+      <div class="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-5 max-sm:py-2">
+        <section v-for="group in moreGroups" :key="group.scope" class="mb-4 last:mb-0 max-sm:mb-3" :aria-label="group.title">
           <h3 class="m-0 mb-2 px-1 text-[12px] font-medium text-muted-foreground">{{ group.title }}</h3>
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-3 gap-2 max-sm:grid-cols-2 max-sm:gap-0 max-sm:overflow-hidden max-sm:rounded-lg max-sm:border max-sm:border-border max-sm:bg-card">
             <router-link
               v-for="item in group.items"
               :key="item.path"
               :to="item.path"
               data-more-item
               :class="cn(
-                'flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-1.5 py-2.5 text-center text-[12.5px] font-medium no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                'flex min-h-[76px] min-w-0 max-sm:min-h-[46px] max-sm:flex-row max-sm:justify-start max-sm:rounded-none max-sm:border-0 max-sm:odd:border-r max-sm:[&:nth-child(n+3)]:border-t max-sm:border-border max-sm:px-2 max-sm:py-1 max-sm:text-left max-sm:text-[13px] flex-col items-center justify-center gap-1.5 rounded-xl border px-1.5 py-2.5 text-center text-[12.5px] font-medium no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                 activePath === item.path
                   ? 'border-primary-accent/30 bg-primary-soft text-primary-accent'
-                  : 'border-border bg-secondary/40 text-foreground hover:bg-accent active:bg-accent'
+                  : 'border-border bg-secondary/40 text-foreground max-sm:bg-card hover:bg-accent active:bg-accent'
               )"
               :aria-current="activePath === item.path ? 'page' : undefined"
               @click="closeIfCurrent(item.path)"
             >
-              <component :is="iconOf(item.icon)" class="size-5 shrink-0" :stroke-width="2" aria-hidden="true" />
+              <component :is="iconOf(item.icon)" class="size-5 shrink-0 max-sm:size-4 max-sm:text-primary-accent" :stroke-width="2" aria-hidden="true" />
               <span class="max-w-full [overflow-wrap:anywhere]">{{ item.label }}</span>
             </router-link>
           </div>

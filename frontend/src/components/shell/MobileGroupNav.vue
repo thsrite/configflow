@@ -3,10 +3,11 @@
   <nav
     v-if="group && activeItem && items.length > 1"
     ref="navContainer"
-    class="mb-5 hidden min-w-0 max-[900px]:block max-sm:mb-2"
+    :class="inline ? 'mr-auto min-w-0' : 'mb-5 hidden min-w-0 max-[900px]:block max-sm:mb-2'"
     aria-label="分组内页面"
   >
     <div
+      v-if="!inline"
       v-show="showTabs"
       ref="tabsContainer"
       class="grid gap-2"
@@ -31,8 +32,18 @@
 
     <Sheet v-model:open="open">
       <SheetTrigger as-child>
-        <!-- 卡片样式的按钮：左侧主色图标方块，右侧圆形箭头，一眼能看出可以点 -->
         <button
+          v-if="inline"
+          type="button"
+          data-group-nav-trigger
+          class="flex min-h-11 min-w-11 cursor-pointer items-center gap-1 rounded-md text-left text-base font-semibold text-foreground hover:text-primary-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          :aria-label="`切换${group.tabLabel}页面，当前${activeItem.label}`"
+        >
+          <span class="truncate">{{ activeItem.label }}</span>
+          <ChevronDown class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
+        <button
+          v-else
           v-show="!showTabs"
           type="button"
           data-group-nav-trigger
@@ -57,10 +68,10 @@
         class="max-h-[85dvh] gap-0 rounded-t-2xl border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-overlay data-[state=open]:duration-200 data-[state=closed]:duration-150"
         @close-auto-focus="restoreFocus"
       >
-        <SheetHeader class="shrink-0 flex-row items-center justify-between gap-3 p-4 pb-2">
+        <SheetHeader class="shrink-0 flex-row items-center justify-between gap-3 p-4 pb-2 max-sm:px-3 max-sm:py-1">
           <div class="min-w-0">
             <SheetTitle class="text-base [overflow-wrap:anywhere]">切换{{ group.tabLabel }}页面</SheetTitle>
-            <SheetDescription class="mt-1 text-xs">选择要查看的页面</SheetDescription>
+            <SheetDescription class="mt-1 text-xs max-sm:sr-only">选择要查看的页面</SheetDescription>
           </div>
           <SheetClose as-child>
             <Button variant="ghost" size="icon" class="size-11 shrink-0" aria-label="关闭页面切换">
@@ -75,7 +86,7 @@
             :key="item.path"
             :to="item.path"
             :class="cn(
-              'mb-1 flex min-h-12 items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium no-underline last:mb-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+              'mb-1 flex min-h-12 items-center gap-3 max-sm:mb-0 max-sm:min-h-11 max-sm:py-2 rounded-lg px-3 py-3 text-sm font-medium no-underline last:mb-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
               activePath === item.path
                 ? 'bg-primary-soft text-primary-accent'
                 : 'text-foreground hover:bg-muted'
@@ -104,6 +115,7 @@ import { iconOf } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 
 const props = defineProps<{
+  inline?: boolean
   activePath: string
   subscriptionAggregationEnabled: boolean
 }>()
@@ -132,7 +144,7 @@ const items = computed<NavItem[]>(() =>
 const activeItem = computed(() => group.value?.items.find(item => item.path === props.activePath))
 
 // 平铺时为每项的图标、完整名称和内边距预留空间；入口增多自动回到菜单。
-const showTabs = computed(() => isTablet.value && width.value >= items.value.length * 112 + (items.value.length - 1) * 8)
+const showTabs = computed(() => !props.inline && isTablet.value && width.value >= items.value.length * 112 + (items.value.length - 1) * 8)
 
 watch([() => props.activePath, items, showTabs, isMobileLayout], () => {
   open.value = false

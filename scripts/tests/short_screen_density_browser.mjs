@@ -91,7 +91,7 @@ try {
       assert.equal(metrics.short, viewport.short, `${viewport.name}: short media match`)
       assert.equal(metrics.horizontalOverflow, false, `${viewport.name}/${target.name}: no horizontal overflow`)
       if (metrics.h1Visible) {
-        const expected = viewport.short ? 28 : viewport.width < 768 ? 26 : 34
+        const expected = viewport.short ? 28 : viewport.width < 640 ? 16 : viewport.width < 768 ? 26 : 34
         assert.equal(metrics.h1, expected, `${viewport.name}/${target.name}: h1 ${metrics.h1}px, want ${expected}px`)
       }
       if (viewport.short) assert.equal(metrics.mainPaddingTop, 16, `${viewport.name}: main padding`)

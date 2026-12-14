@@ -5,7 +5,7 @@ import { reactiveOmit } from "@vueuse/core"
 import { TabsList } from "reka-ui"
 import { cn } from "@/lib/utils"
 
-const props = defineProps<TabsListProps & { class?: HTMLAttributes["class"]; variant?: "default" | "strip" }>()
+const props = defineProps<TabsListProps & { class?: HTMLAttributes["class"]; variant?: "default" | "strip" | "page" }>()
 
 const delegatedProps = reactiveOmit(props, "class", "variant")
 </script>
@@ -47,6 +47,32 @@ const delegatedProps = reactiveOmit(props, "class", "variant")
     border-radius: inherit;
     background: var(--muted);
     pointer-events: none;
+  }
+
+  /* 页面分区用下划线，页内筛选仍用分段控件。 */
+  .cf-tabs-list[data-variant='page'] {
+    width: 100%;
+    padding: 0;
+    justify-content: flex-start;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .cf-tabs-list[data-variant='page'] :deep(.cf-tabs-trigger) {
+    flex: 0 0 auto;
+    border-radius: 0;
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+
+  .cf-tabs-list[data-variant='page'] :deep(.cf-tabs-trigger::before) {
+    display: none;
+  }
+
+  .cf-tabs-list[data-variant='page'] :deep(.cf-tabs-trigger[data-state='active']) {
+    box-shadow: inset 0 -2px var(--primary-accent);
+    color: var(--primary-accent);
   }
 
   .cf-tabs-list[data-variant='strip'] :deep([data-slot='tabs-trigger']) {
