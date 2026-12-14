@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-4">
-    <!-- 数据来源、时间范围、结果三个选择与下方四个输入框各定义一次：桌面平铺，手机收进底部「筛选」面板，绑定同一份草稿 -->
+    <DefineMode v-slot="{ field }">
+      <Select :model-value="draft[field]" @update:model-value="selectFilter(field, $event as OxiDNSMatchMode)">
+        <SelectTrigger :aria-label="field === 'qnameMode' ? '域名匹配方式' : '客户端 IP 匹配方式'" class="min-h-11 shrink-0 bg-card px-2.5" :class="{ 'max-sm:w-full': field === 'qnameMode' }"><SelectValue /></SelectTrigger>
+        <SelectContent><SelectItem value="contains">包含</SelectItem><SelectItem value="exact">精确</SelectItem></SelectContent>
+      </Select>
+    </DefineMode>
     <DefineSelects v-slot="{ inSheet }">
       <div :class="inSheet ? 'min-w-0 col-span-2 text-xs text-muted-foreground' : 'contents'">
         <span v-if="inSheet" class="mb-1.5 block">数据来源</span>
@@ -13,25 +18,54 @@
         <span v-if="inSheet" class="mb-1.5 block">时间范围</span>
         <Select :model-value="draft.range" @update:model-value="selectFilter('range', $event as OxiDNSQueryFilters['range'])">
           <SelectTrigger :class="inSheet ? 'min-h-11 w-full bg-card' : 'min-h-11 w-[140px]'" aria-label="查询时间范围"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="1h">最近 1 小时</SelectItem><SelectItem value="24h">最近 24 小时</SelectItem><SelectItem value="all">全部时间</SelectItem></SelectContent>
+          <SelectContent><SelectItem v-if="draft.drill && (draft.drill.since_ms != null || draft.drill.until_ms != null)" value="fixed">所选时段</SelectItem><SelectItem value="1h">最近 1 小时</SelectItem><SelectItem value="24h">最近 24 小时</SelectItem><SelectItem value="all">全部时间</SelectItem></SelectContent>
         </Select>
       </div>
       <div :class="inSheet ? 'min-w-0 text-xs text-muted-foreground' : 'contents'">
         <span v-if="inSheet" class="mb-1.5 block">查询结果</span>
         <Select :model-value="draft.status" @update:model-value="selectFilter('status', $event as OxiDNSQueryFilters['status'])">
           <SelectTrigger :class="inSheet ? 'min-h-11 w-full bg-card' : 'min-h-11 w-[140px]'" aria-label="查询结果筛选"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">全部结果</SelectItem><SelectItem value="error">处理错误</SelectItem><SelectItem value="has_response">有应答</SelectItem><SelectItem value="no_response">无应答</SelectItem></SelectContent>
+          <SelectContent><SelectItem value="all">全部结果</SelectItem><SelectItem value="error">处理错误</SelectItem><SelectItem value="has_response">有应答</SelectItem><SelectItem value="no_response">无应答</SelectItem>
+            <SelectSeparator />
+            <SelectGroup>
+              <SelectLabel>未记录响应码</SelectLabel>
+              <SelectItem value="_ERROR">错误（无响应码）</SelectItem>
+              <SelectItem value="_NO_RESPONSE">未收到应答</SelectItem>
+              <SelectItem value="_UNKNOWN">未知响应</SelectItem>
+            </SelectGroup>
+          </SelectContent>
         </Select>
       </div>
     </DefineSelects>
     <DefineFields>
-      <div class="min-w-0 text-xs text-muted-foreground"><span>客户端 IP</span><OxiDNSClientSelect class="mt-1.5" :model-value="draft.client_ip" :agent-id="agentId" :recorder="recorder" :range="draft.range" :collected-at="collectedAt" :notes="notes" @update:model-value="selectClient" /></div>
+      <div v-if="isPhone" class="min-w-0 text-xs text-muted-foreground">
+        <span class="mb-1.5 block">域名匹配方式</span><ReuseMode field="qnameMode" />
+      </div>
+      <div class="min-w-0 text-xs text-muted-foreground max-sm:col-span-2 max-sm:row-start-4">
+        <span>客户端 IP</span>
+        <div class="mt-1.5 flex min-w-0 gap-1.5">
+          <OxiDNSClientSelect v-if="draft.clientMode === 'exact'" class="flex-1" :model-value="draft.client_ip" :agent-id="agentId" :recorder="recorder" :range="draft.range" :fixed="draft.drill" :collected-at="collectedAt" :notes="notes" @update:model-value="selectClient" />
+          <Input v-else v-model="draft.client_ip" aria-label="客户端 IP 片段" placeholder="例如 192.0." maxlength="45" class="min-h-11 flex-1 bg-card font-mono" />
+          <ReuseMode field="clientMode" />
+        </div>
+      </div>
       <label class="text-xs text-muted-foreground">查询类型<Input v-model="draft.qtype" class="mt-1.5 min-h-11 bg-card font-mono" placeholder="例如 A、AAAA" /></label>
-      <label class="text-xs text-muted-foreground">响应码<Input v-model="draft.rcode" class="mt-1.5 min-h-11 bg-card font-mono" placeholder="例如 NOERROR" /></label>
-      <label class="text-xs text-muted-foreground">匹配器标签<Input v-model="draft.matcher_tag" class="mt-1.5 min-h-11 bg-card font-mono" placeholder="按实际执行标签查询" /></label>
+      <label class="text-xs text-muted-foreground">响应码<Input v-if="draft.status.startsWith('_')" :model-value="draft.status" disabled class="mt-1.5 min-h-11 bg-card font-mono" /><Input v-else v-model="draft.rcode" class="mt-1.5 min-h-11 bg-card font-mono" placeholder="例如 NOERROR" /></label>
+      <label class="text-xs text-muted-foreground">匹配器标签<Input v-model="draft.matcher_tag" class="mt-1.5 min-h-11 bg-card font-mono max-sm:placeholder:text-xs" placeholder="按实际执行标签查询" /></label>
     </DefineFields>
+    <div v-if="filters.drill" class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 rounded-xl border border-border bg-card px-3 py-1 text-xs">
+      <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1">
+        <span class="font-medium text-primary-accent">关联记录</span>
+        <span v-if="filters.range === 'fixed'" class="num break-words">{{ fixedLabel }}</span>
+        <span v-if="filters.qname" class="break-all font-mono">{{ filters.qname }}</span>
+        <span v-if="filters.client_ip" class="break-all font-mono">{{ filters.client_ip }}</span>
+        <span v-if="filters.matcher_tag" class="break-all">匹配器 {{ filters.matcher_tag }}</span>
+      </div>
+      <Button type="button" variant="ghost" class="ml-auto min-h-11 text-xs" @click="emit('filter', filters.drill.previous)"><X class="size-4" />恢复原筛选</Button>
+    </div>
     <form @submit.prevent="emit('filter', { ...draft })">
       <Toolbar v-model:search="draft.qname" placeholder="查询域名" class="[&_input]:min-h-11">
+        <template v-if="!isPhone" #search-actions><ReuseMode field="qnameMode" /></template>
         <template v-if="!isPhone" #filters><ReuseSelects /></template>
         <template #actions>
           <Button v-if="isPhone" type="button" variant="outline" class="relative size-11 p-0" :aria-label="activeFilterCount ? `筛选，已启用 ${activeFilterCount} 项` : '筛选'" title="筛选" aria-haspopup="dialog" :aria-expanded="filtersOpen" @click="filtersOpen = true">
@@ -48,7 +82,7 @@
         <SheetHeader class="shrink-0 flex-row items-center justify-between gap-3 p-4 pb-2">
           <div class="min-w-0">
             <SheetTitle class="text-base">筛选查询记录</SheetTitle>
-            <SheetDescription class="mt-1 text-xs">选择项立即生效；输入框填好后点「应用」。</SheetDescription>
+            <SheetDescription class="mt-1 text-xs">选择项立即生效，输入框填好后点「应用」。</SheetDescription>
           </div>
           <SheetClose as-child>
             <Button variant="ghost" size="icon" class="size-11 shrink-0" aria-label="关闭筛选"><X class="size-5" aria-hidden="true" /></Button>
@@ -86,8 +120,8 @@
             <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span v-if="note(record.client_ip)" class="break-all">{{ note(record.client_ip) }}</span><span :class="['break-all font-mono', { 'text-muted-foreground': note(record.client_ip) }]">{{ record.client_ip || '—' }}</span><span v-if="isAgentProbe(record)" class="chip shrink-0 font-sans" :title="AGENT_PROBE_NOTE">Agent 检查<span class="sr-only">：{{ AGENT_PROBE_NOTE }}</span></span></span>
           </TableCell>
           <TableCell>
-            <span :class="['chip', record.error ? 'chip-bad' : record.has_response ? 'chip-ok' : 'chip-warn']">
-              {{ record.error ? '处理错误' : record.has_response ? formatDNSCode(record.rcode) : '无应答' }}
+            <span :class="['chip', record.error != null ? 'chip-bad' : record.rcode != null ? 'chip-ok' : 'chip-warn']">
+              {{ queryResultLabel(record) }}
             </span>
           </TableCell>
           <TableCell class="text-xs" title="根据执行轨迹显示转发组、缓存或本地策略">
@@ -123,10 +157,10 @@ import { deviceNote } from '@/lib/device-notes'
 import { useOxiDNSQuerySources } from '@/composables/useOxiDNSQuerySources'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectLabel, SelectSeparator, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { AGENT_PROBE_NOTE, isAgentProbe, formatDNSType, formatDNSCode, formatMonitorNumber, formatQueryTime, queryTimeZone, monitorNumber, type OxiDNSQueries, type OxiDNSQuery, type OxiDNSQueryFilters, emptyQueryFilters } from '@/types/oxidnsMonitor'
+import { AGENT_PROBE_NOTE, isAgentProbe, formatDNSType, queryResultLabel, type OxiDNSMatchMode, formatMonitorNumber, formatQueryTime, queryTimeZone, monitorNumber, type OxiDNSQueries, type OxiDNSQuery, type OxiDNSQueryFilters, emptyQueryFilters } from '@/types/oxidnsMonitor'
 const props = defineProps<{
   agentId: string; recorders: string[]; recorder: string; instanceId?: string | null; filters: OxiDNSQueryFilters; data: OxiDNSQueries | null
   loading: boolean; error: string; page: number; hasNext: boolean
@@ -141,8 +175,14 @@ const ROW_ACTION = "relative h-7 min-h-0 px-2.5 max-md:min-h-0 after:absolute af
 const note = (ip: unknown) => typeof ip === 'string' ? deviceNote(props.notes || {}, ip) : ''
 const draft = reactive({ ...props.filters })
 const { sourceOf, retry: retrySource } = useOxiDNSQuerySources(props)
-function selectFilter<K extends 'range' | 'status'>(key: K, value: OxiDNSQueryFilters[K]) {
+const fixedLabel = computed(() => {
+  const { since_ms, until_ms } = props.filters.drill || {}
+  return (since_ms == null ? '最早' : formatQueryTime(since_ms)) + ' 至 ' + (until_ms == null ? '最新' : formatQueryTime(until_ms))
+})
+function selectFilter<K extends 'range' | 'status' | 'qnameMode' | 'clientMode'>(key: K, value: OxiDNSQueryFilters[K]) {
   if (draft[key] === value) return
+  if (key === 'clientMode' && value === 'exact') draft.client_ip = ''
+  if (key === 'status' && value.startsWith('_')) draft.rcode = ''
   draft[key] = value
   emit('filter', { ...draft })
 }
@@ -154,12 +194,12 @@ watch(() => props.filters, value => Object.assign(draft, value))
 
 // 手机（< 640px）：搜索框与「查询」常驻，其余条件收进底部面板；面板与桌面共用同一份草稿和事件
 const isPhone = useMediaQuery('(max-width: 639px)')
+const [DefineMode, ReuseMode] = createReusableTemplate<{ field: 'qnameMode' | 'clientMode' }>()
 const [DefineSelects, ReuseSelects] = createReusableTemplate<{ inSheet?: boolean }>()
 const [DefineFields, ReuseFields] = createReusableTemplate()
 const filtersOpen = ref(false)
 watch(isPhone, phone => { if (!phone) filtersOpen.value = false })
-type SheetKey = Exclude<keyof OxiDNSQueryFilters, 'qname'>
-const SHEET_KEYS: SheetKey[] = ['range', 'status', 'client_ip', 'qtype', 'rcode', 'matcher_tag']
+const SHEET_KEYS = ['range', 'status', 'client_ip', 'qtype', 'rcode', 'matcher_tag', 'qnameMode', 'clientMode'] as const
 const DEFAULTS = emptyQueryFilters()
 const countActive = (value: OxiDNSQueryFilters) => SHEET_KEYS.filter(key => String(value[key] ?? '').trim() !== DEFAULTS[key]).length
 // 角标只数已经生效的条件；面板里还没应用的输入不计入
@@ -170,7 +210,7 @@ function applySheet() {
   filtersOpen.value = false
 }
 function clearSheet() {
-  for (const key of SHEET_KEYS) (draft as Record<SheetKey, string>)[key] = DEFAULTS[key]
+  Object.assign(draft, emptyQueryFilters(), { qname: draft.qname })
   emit('filter', { ...draft })
 }
 // 手机行内只显示时间；不是今天的记录前面加月日。完整时间放在悬停提示里

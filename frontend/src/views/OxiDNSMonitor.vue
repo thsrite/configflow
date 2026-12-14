@@ -60,15 +60,17 @@
       </p>
       <Tabs :model-value="tab" class="min-w-0" @update:model-value="changeTab(String($event))">
         <div class="mb-4 flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:mb-2 max-sm:gap-y-1">
-          <TabsList class="min-h-11 shrink-0 max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-2">
-            <TabsTrigger value="overview" class="min-h-11 px-4 max-sm:px-2">运行概览</TabsTrigger>
-            <TabsTrigger value="queries" class="min-h-11 px-4 max-sm:px-2">查询记录</TabsTrigger>
+          <TabsList class="min-h-11 shrink-0 max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-4 max-sm:px-0.5">
+            <TabsTrigger value="overview" class="min-h-11 px-4 max-sm:px-1 max-sm:text-xs">运行概览</TabsTrigger>
+            <TabsTrigger value="queries" class="min-h-11 px-4 max-sm:px-1 max-sm:text-xs">查询记录</TabsTrigger>
+            <TabsTrigger value="insights" class="min-h-11 px-4 max-sm:px-1 max-sm:text-xs">查询分析</TabsTrigger>
+            <TabsTrigger value="cache" class="min-h-11 px-4 max-sm:px-1 max-sm:text-xs">缓存管理</TabsTrigger>
           </TabsList>
           <div class="oxidns-panel-actions ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full sm:min-w-[28rem] sm:justify-end">
             <OxiDNSStatisticsControls v-if="tab === 'overview' && overview" :statistics="overview.statistics" :resetting="resettingStatistics" @reset="confirmResetStatistics" />
             <OxiDNSRuleUpdate :agent-id="agentId" :disabled="switchingDevice || currentDevice?.status !== 'online'" @updated="refreshAll" />
             <OxiDNSCacheFlush :agent-id="agentId" :device-name="currentDevice?.name || agentId" :disabled="switchingDevice || currentDevice?.status !== 'online'"
-              @flushed="id => { if (id === agentId) refresh(true) }" />
+              @flushed="onCacheFlush" />
           </div>
         </div>
         <template v-if="!overview">
@@ -86,13 +88,20 @@
           设备备注暂未读取：{{ clientNotesError }}<span v-if="Object.keys(clientNotes).length"> 保留上次成功读取的备注。</span>
         </p>
         <TabsContent value="overview"><OxiDNSOverviewPanel v-if="overview" :overview="overview" :qps="qps" :recorder="recorder" :ranking-range="rankingRange" :resetting="resettingStatistics" :notes="clientNotes"
-          @recorder="selectRecorder" @range="selectRankingRange" /></TabsContent>
-        <TabsContent value="queries">
+          @recorder="selectRecorder" @range="selectRankingRange" @drill="drill" /></TabsContent>
+        <TabsContent value="cache">
+          <OxiDNSCacheManager v-if="overview" :key="agentId" :agent-id="agentId" :device-name="currentDevice?.name || agentId"
+            :refresh-key="refreshKey" :disabled="switchingDevice || currentDevice?.status !== 'online'" @changed="id => { if (id === agentId) refresh(true) }" />
+        </TabsContent>
+        <TabsContent v-if="tab === 'queries' || tab === 'insights'" :value="tab">
           <SectionCard v-if="overview && !overview.recorders.length">
             <EmptyState :icon="Search" title="尚未启用查询记录" description="打开此 Agent 所属配置空间的查询记录设置，启用并保存草稿后，发布到此 Agent 生效。">
               <Button class="min-h-11" :disabled="openingSettings" @click="openSettings('query_recorder')"><Settings class="size-4" />{{ openingSettings ? '正在打开…' : '前往设置' }}</Button>
             </EmptyState>
           </SectionCard>
+          <OxiDNSInsights v-else-if="overview && tab === 'insights'" :key="agentId" :agent-id="agentId" :instance-id="overview.core.instance_id"
+            :collected-at="overview.collected_at" :recorder="recorder" :recorders="overview.recorders" :refresh-key="refreshKey" :auto-refresh="autoRefresh"
+            @recorder="selectRecorder" @drill="drill" />
           <OxiDNSQueryTable v-else-if="overview" :agent-id="agentId" :instance-id="overview.core.instance_id" :recorders="overview.recorders" :recorder="recorder" :filters="filters" :data="queries"
             :collected-at="overview.collected_at" :clock-skew-ms="clockSkewMs" :notes="clientNotes"
             :loading="queriesLoading" :error="queriesError" :page="page" :has-next="hasNext"
@@ -124,6 +133,8 @@ import OxiDNSStatisticsControls from '@/components/agents/OxiDNSStatisticsContro
 import OxiDNSQueryTable from '@/components/agents/OxiDNSQueryTable.vue'
 import OxiDNSQueryDetail from '@/components/agents/OxiDNSQueryDetail.vue'
 import OxiDNSRuleUpdate from '@/components/agents/OxiDNSRuleUpdate.vue'
+import OxiDNSCacheManager from '@/components/agents/OxiDNSCacheManager.vue'
+import OxiDNSInsights from '@/components/agents/OxiDNSInsights.vue'
 import OxiDNSCacheFlush from '@/components/agents/OxiDNSCacheFlush.vue'
 import { useOxiDNSMonitor } from '@/composables/useOxiDNSMonitor'
 import { forgetOxiDNSDevice, oxidnsMonitorPath, rememberOxiDNSDevice, useOxiDNSDevices } from '@/composables/useOxiDNSDevices'
@@ -164,13 +175,20 @@ async function openSettings(initialFeature?: string) {
     if (current === settingsRequest) openingSettings.value = false
   }
 }
-const tab = ref(route.query.tab === 'queries' ? 'queries' : 'overview')
+const initialTab = route.query.tab
+const tab = ref<string>(typeof initialTab === 'string' && ['queries', 'insights', 'cache'].includes(initialTab) ? initialTab : 'overview')
+const refreshKey = ref(0)
+function onCacheFlush(id: string) {
+  if (id !== agentId.value) return
+  if (tab.value === 'cache') refreshKey.value++
+  void refresh(true)
+}
 function changeTab(value: string) {
   tab.value = value
 }
 const selectedRecord = ref<OxiDNSQuery | null>(null)
 const { overview, overviewLoading, overviewError, overviewErrorCode, resettingStatistics, resetError, resetStatistics, clockSkewMs, qps, queries, queriesLoading, queriesError, recorder, rankingRange, selectRankingRange, filters,
-  page, hasNext, autoRefresh, refresh, loadQueries, selectRecorder, applyFilters, nextPage, previousPage } = useOxiDNSMonitor(agentId, tab)
+  page, hasNext, autoRefresh, refresh, drill, loadQueries, selectRecorder, applyFilters, nextPage, previousPage } = useOxiDNSMonitor(agentId, tab)
 const { devices, loading: devicesLoading, error: devicesError, load: loadDevices } = useOxiDNSDevices()
 const currentDevice = computed(() => devices.value?.find(device => device.id === agentId.value) || overview.value?.agent)
 const switchingDevice = ref(false)
@@ -203,6 +221,7 @@ async function switchDevice(id: string) {
   }
 }
 async function refreshAll() {
+  refreshKey.value++
   await Promise.allSettled([loadDevices(), refresh(true), loadClientNotes()])
 }
 let disposed = false

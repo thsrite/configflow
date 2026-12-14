@@ -238,6 +238,7 @@ type Dashboard struct {
 	Caches      []CacheSummary      `json:"caches"`
 	Servers     []ServerSummary     `json:"servers"`
 	Upstreams   []PublicUpstream    `json:"upstreams"`
+	Balance     []BalanceBranch     `json:"balance,omitempty"`
 	Statistics  *StatisticsBoundary `json:"statistics"`
 	Rankings    *Rankings           `json:"rankings"`
 }
@@ -247,7 +248,7 @@ func dashboardResult(a *model.Agent, snapshot *Snapshot, summary *MetricSummary,
 	if err != nil {
 		return nil, err
 	}
-	return &Dashboard{Success: true, Agent: publicAgent(a), CollectedAt: collected, Core: snapshot.Core, Recorders: snapshot.Recorders, Metrics: summary.Metrics, Caches: summary.Caches, Servers: summary.Servers, Upstreams: upstreams}, nil
+	return &Dashboard{Success: true, Agent: publicAgent(a), CollectedAt: collected, Core: snapshot.Core, Recorders: snapshot.Recorders, Metrics: summary.Metrics, Caches: summary.Caches, Servers: summary.Servers, Upstreams: upstreams, Balance: summary.Balance}, nil
 }
 
 // ReadOverview reads one dashboard and atomically advances its statistics period.

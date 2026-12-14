@@ -23,6 +23,7 @@ type oxidnsHandler struct {
 func (h *oxidnsHandler) register(r *httpx.Router) {
 	r.GET("/api/agents/<agent_id>/oxidns/overview", "agents.get_oxidns_overview", auth.Require(h.getOxidnsOverview))
 	r.POST("/api/agents/<agent_id>/oxidns/dashboard/reset", "agents.reset_oxidns_dashboard", auth.Require(h.resetOxidnsDashboard))
+	r.GET("/api/agents/<agent_id>/oxidns/insights", "agents.get_oxidns_insights", auth.Require(h.getOxidnsInsights))
 	r.GET("/api/agents/<agent_id>/oxidns/clients", "agents.get_oxidns_clients", auth.Require(h.getOxidnsClients))
 	r.GET("/api/agents/<agent_id>/oxidns/queries", "agents.get_oxidns_queries", auth.Require(h.getOxidnsQueries))
 	r.GET("/api/agents/<agent_id>/oxidns/queries/<record_id>", "agents.get_oxidns_query", auth.Require(h.getOxidnsQuery))
@@ -106,5 +107,11 @@ func (h *oxidnsHandler) getOxidnsQueries(c *httpx.Ctx) (*httpx.Response, error) 
 func (h *oxidnsHandler) getOxidnsQuery(c *httpx.Ctx) (*httpx.Response, error) {
 	return h.monitorResponse(c, func(m monitor.Registry) (any, error) {
 		return monitor.ReadQuery(c.Context(), m, c.Param("agent_id"), c.Param("record_id"), c.Args())
+	})
+}
+
+func (h *oxidnsHandler) getOxidnsInsights(c *httpx.Ctx) (*httpx.Response, error) {
+	return h.monitorResponse(c, func(m monitor.Registry) (any, error) {
+		return monitor.ReadInsights(c.Context(), m, c.Param("agent_id"), c.Args())
 	})
 }

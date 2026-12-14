@@ -30,6 +30,8 @@ func (h *panelHandler) register(r *httpx.Router) {
 		auth.Require(h.updateOxidnsRules))
 	r.GET("/api/agents/<agent_id>/oxidns/cache", "agents.oxidns_cache", auth.Require(h.oxidnsCache))
 	r.POST("/api/agents/<agent_id>/oxidns/cache/flush", "agents.oxidns_cache", auth.Require(h.oxidnsCache))
+	r.POST("/api/agents/<agent_id>/oxidns/cache/entries", "agents.oxidns_cache_entries", auth.Require(h.oxidnsCacheEntries(false)))
+	r.POST("/api/agents/<agent_id>/oxidns/cache/entries/delete", "agents.oxidns_cache_delete", auth.Require(h.oxidnsCacheEntries(true)))
 }
 
 // mihomoPanel is mihomo_panel: the resource/method whitelist lives in
@@ -170,4 +172,23 @@ func (h *panelHandler) oxidnsCache(c *httpx.Ctx) (*httpx.Response, error) {
 		data, status = answer, errStatus
 	}
 	return httpx.JSONStatus(status, data).NoStore(), nil
+}
+
+func (h *panelHandler) oxidnsCacheEntries(deleting bool) func(*httpx.Ctx) (*httpx.Response, error) {
+	return func(c *httpx.Ctx) (*httpx.Response, error) {
+		limit := int64(2048)
+		if deleting {
+			limit = monitor.CacheEntryRequestLimit
+		}
+		if length, _ := c.ContentLength(); c.Request.URL.RawQuery != "" || !c.IsJSON() || length > limit {
+			return MonitorErrorResponse(monitor.CacheFail("CACHE_SELECTION_INVALID", 400)), nil
+		}
+		body, err := readBounded(c, limit+1)
+		if err != nil {
+			return MonitorErrorResponse(monitor.CacheFail("CACHE_SELECTION_INVALID", 400)), nil
+		}
+		return h.oxidns.monitorResponse(c, func(m monitor.Registry) (any, error) {
+			return monitor.CallCacheEntries(c.Context(), m, c.Param("agent_id"), deleting, body)
+		})
+	}
 }

@@ -22,7 +22,7 @@
             <div><dt class="text-muted-foreground" :title="'浏览器时区：' + queryTimeZone()">时间</dt><dd class="num m-0 mt-1">{{ formatQueryTime(record.created_at_ms) }}</dd></div>
             <div><dt class="text-muted-foreground">客户端</dt><dd class="m-0 mt-1 break-all font-mono">{{ record.client_ip || '—' }}</dd></div>
             <div><dt class="text-muted-foreground">耗时</dt><dd class="num m-0 mt-1">{{ formatMonitorNumber(record.elapsed_ms, 2) }}<span v-if="monitorNumber(record.elapsed_ms)"> ms</span></dd></div>
-            <div><dt class="text-muted-foreground">结果</dt><dd class="m-0 mt-1">{{ record.error ? '处理错误' : record.has_response ? formatDNSCode(record.rcode) : '无应答' }}</dd></div>
+            <div><dt class="text-muted-foreground">结果</dt><dd class="m-0 mt-1">{{ queryResultLabel(record) }}</dd></div>
             <div><dt class="text-muted-foreground">记录器</dt><dd class="m-0 mt-1 break-all font-mono">{{ recorder }}</dd></div>
             <div><dt class="text-muted-foreground">记录编号</dt><dd class="m-0 mt-1 break-all font-mono">{{ record.id }}</dd></div>
           </dl>
@@ -46,6 +46,19 @@
             <p v-if="sourceKind !== 'ipv4_preferred'" class="mb-0 mt-3 text-xs leading-relaxed text-muted-foreground">本地探测后转远程时显示远程 DNS；缓存未命中后继续转发时显示对应转发组。</p>
           </template>
           <p v-else class="mb-0 mt-3 text-xs text-muted-foreground">这条记录没有记录插件进入路径，可查看下方执行轨迹。</p>
+        </SectionCard>
+        <SectionCard v-if="record.req_edns_json || record.resp_edns_json" title="EDNS 选项" class="min-w-0">
+          <dl class="m-0 space-y-2 text-xs">
+            <template v-for="(edns, side) in { 请求: record.req_edns_json, 应答: record.resp_edns_json }" :key="side">
+              <div v-if="edns" class="flex min-w-0 items-baseline gap-3">
+                <dt class="shrink-0 text-muted-foreground">{{ side }}</dt>
+                <dd class="m-0 flex min-w-0 flex-wrap gap-2">
+                  <span v-for="(option, index) in edns.options" :key="index" class="break-all rounded-md bg-muted px-2 py-1 font-mono">{{ option.name || '未知选项' }} · {{ option.code }}</span>
+                  <span v-if="!edns.options.length" class="text-muted-foreground">无选项</span>
+                </dd>
+              </div>
+            </template>
+          </dl>
         </SectionCard>
         <SectionCard title="应答记录" :padded="false" class="min-w-0">
           <p v-if="!record.answers_json?.length" class="m-0 px-5 py-4 text-sm text-muted-foreground">这次查询没有应答记录。</p>
@@ -90,7 +103,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import SectionCard from '@/components/common/SectionCard.vue'
 import LoadingRows from '@/components/common/LoadingRows.vue'
-import { AGENT_PROBE_NOTE, isAgentProbe, formatDNSCode, formatDNSType, formatMonitorNumber, formatQueryTime, queryTimeZone, monitorNumber, querySourceLabel, type OxiDNSQuery } from '@/types/oxidnsMonitor'
+import { AGENT_PROBE_NOTE, isAgentProbe, queryResultLabel, formatDNSType, formatMonitorNumber, formatQueryTime, queryTimeZone, monitorNumber, querySourceLabel, type OxiDNSQuery } from '@/types/oxidnsMonitor'
 const props = defineProps<{ agentId: string; recordId: string | number; recorder: string }>()
 const emit = defineEmits<{ close: [] }>()
 const record = ref<OxiDNSQuery | null>(null)

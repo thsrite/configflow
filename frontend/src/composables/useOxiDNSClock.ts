@@ -18,7 +18,7 @@ export function useOxiDNSClock(collectedAt: Ref<string | undefined>) {
 }
 
 export function oxiDNSQueryTimeRange(range: OxiDNSQueryFilters['range'], now: number) {
-  if (range === 'all') return { since_ms: undefined, until_ms: undefined }
+  if (range === 'all' || range === 'fixed') return { since_ms: undefined, until_ms: undefined }
   const until_ms = Math.floor(now)
   return { since_ms: Math.max(0, until_ms - (range === '1h' ? 3600000 : 86400000)), until_ms }
 }

@@ -44,6 +44,11 @@ var cacheFields = []fieldMap{
 	{"cache_entry_count", "entries"},
 }
 
+var balanceFields = []fieldMap{
+	{"load_balance_selected_total", "selected"},
+	{"load_balance_error_total", "errors"},
+}
+
 var upstreamFields = []fieldMap{
 	{"forward_upstream_query_total", "requests"},
 	{"forward_upstream_error_total", "failed"},
@@ -148,6 +153,7 @@ type Observations struct {
 	Servers   []ServerObservation   `json:"servers"`
 	Caches    []CacheObservation    `json:"caches"`
 	Upstreams []UpstreamObservation `json:"upstreams"`
+	Balance   []BalanceBranch       `json:"balance,omitempty"`
 }
 
 // ServerObservation holds one labeled servers metric series.
@@ -184,6 +190,15 @@ type UpstreamObservation struct {
 	LatencySumMS *MetricNumber `json:"latency_sum_ms"`
 	LatencyCount *MetricNumber `json:"latency_count"`
 }
+
+// BalanceBranch counts selections (including cancellations) and execution errors.
+type BalanceBranch struct {
+	Tag      string        `json:"tag"`
+	Executor string        `json:"executor"`
+	Selected *MetricNumber `json:"selected"`
+	Errors   *MetricNumber `json:"errors"`
+}
+
 type groupKey struct{ a, b string }
 type metricSeries struct {
 	key     groupKey
@@ -191,7 +206,9 @@ type metricSeries struct {
 	present [6]bool
 }
 
-var counterIndices = [3][]int{{0, 1, 3, 4}, {0, 1, 2, 3, 4}, {0, 1, 2, 3}}
+var counterIndices = [...][]int{{0, 1, 3, 4}, {0, 1, 2, 3, 4}, {0, 1, 2, 3}, {0, 1}}
+
+type metricFamilies [len(counterIndices)][]metricSeries
 
 func seriesOf(o *Observations, kind int) []metricSeries {
 	if o == nil {
@@ -211,10 +228,14 @@ func seriesOf(o *Observations, kind int) []metricSeries {
 		for _, row := range o.Upstreams {
 			out = append(out, metricSeries{key: groupKey{row.Tag, row.Upstream}, values: [6]*MetricNumber{row.Requests, row.Failed, row.LatencySumMS, row.LatencyCount}, present: row.present})
 		}
+	case 3:
+		for _, row := range o.Balance {
+			out = append(out, metricSeries{key: groupKey{row.Tag, row.Executor}, values: [6]*MetricNumber{row.Selected, row.Errors}, present: [6]bool{true, true}})
+		}
 	}
 	return out
 }
-func observationsOf(kinds [3][]metricSeries) *Observations {
+func observationsOf(kinds metricFamilies) *Observations {
 	out := &Observations{Servers: []ServerObservation{}, Caches: []CacheObservation{}, Upstreams: []UpstreamObservation{}}
 	for _, row := range kinds[0] {
 		out.Servers = append(out.Servers, ServerObservation{present: row.present, Tag: row.key.a, Protocol: row.key.b, Requests: row.values[0], Failed: row.values[1], Inflight: row.values[2], LatencySumMS: row.values[3], LatencyCount: row.values[4]})
@@ -224,6 +245,9 @@ func observationsOf(kinds [3][]metricSeries) *Observations {
 	}
 	for _, row := range kinds[2] {
 		out.Upstreams = append(out.Upstreams, UpstreamObservation{present: row.present, Tag: row.key.a, Upstream: row.key.b, Requests: row.values[0], Failed: row.values[1], LatencySumMS: row.values[2], LatencyCount: row.values[3]})
+	}
+	for _, row := range kinds[3] {
+		out.Balance = append(out.Balance, BalanceBranch{Tag: row.key.a, Executor: row.key.b, Selected: row.values[0], Errors: row.values[1]})
 	}
 	return out
 }
@@ -239,9 +263,9 @@ func ReadMetrics(text string) (*Observations, error) {
 	if len(text) > MaxInputBytes {
 		return nil, &MetricsError{"OxiDNS metrics exceed size limit"}
 	}
-	groups := [3]map[groupKey]*metricSeries{{}, {}, {}}
+	groups := [len(counterIndices)]map[groupKey]*metricSeries{{}, {}, {}, {}}
 	observeMetric := func(kind int, key groupKey, field string, value *MetricNumber) {
-		names := [][]fieldMap{serverFields, cacheFields, upstreamFields}
+		names := [][]fieldMap{serverFields, cacheFields, upstreamFields, balanceFields}
 		index := -1
 		if kind == 1 {
 			for i, name := range cacheRowFields {
@@ -292,7 +316,8 @@ func ReadMetrics(text string) (*Observations, error) {
 		serverField, isServer := lookupField(serverFields, family)
 		upstreamField, isUpstream := lookupField(upstreamFields, family)
 		cacheField, isCache := lookupField(cacheFields, family)
-		if !isServer && !isUpstream && !isCache && family != "cache_hit_total" {
+		balanceField, isBalance := lookupField(balanceFields, family)
+		if !isBalance && !isServer && !isUpstream && !isCache && family != "cache_hit_total" {
 			continue
 		}
 		_, labelText, hasLabels, valueText, ok := parseSample(line)
@@ -306,6 +331,10 @@ func ReadMetrics(text string) (*Observations, error) {
 		tag := l["plugin_tag"]
 		value := metricNumberNative(valueText)
 		switch {
+		case isBalance:
+			if validRecorderTag(tag) && validRecorderTag(l["executor"]) {
+				observeMetric(3, groupKey{tag, l["executor"]}, balanceField, value)
+			}
 		case isServer:
 			protocol := l["protocol"]
 			if protocol == "" {
@@ -328,7 +357,7 @@ func ReadMetrics(text string) (*Observations, error) {
 			observeMetric(1, groupKey{a: tag}, cacheField, value)
 		}
 	}
-	var rows [3][]metricSeries
+	var rows metricFamilies
 	for kind, groups := range groups {
 		for _, row := range groups {
 			for i := range row.present {
@@ -384,7 +413,7 @@ func CountersRestarted(current, baseline *Observations) bool {
 
 // ApplyBaseline subtracts one statistics boundary without mutating its inputs.
 func ApplyBaseline(current, baseline *Observations) (*Observations, bool, error) {
-	var rows [3][]metricSeries
+	var rows metricFamilies
 	partial := false
 	for kind, fields := range counterIndices {
 		previous := map[groupKey]metricSeries{}
@@ -434,7 +463,7 @@ func ApplyBaseline(current, baseline *Observations) (*Observations, bool, error)
 
 // ZeroObservations retains labels and gauges while setting each counter to zero.
 func ZeroObservations(current *Observations) *Observations {
-	var rows [3][]metricSeries
+	var rows metricFamilies
 	for kind, fields := range counterIndices {
 		rows[kind] = seriesOf(current, kind)
 		for i := range rows[kind] {
@@ -449,7 +478,7 @@ func ZeroObservations(current *Observations) *Observations {
 
 // CarryObservations adds counters carried across a publication boundary.
 func CarryObservations(current, carried *Observations) *Observations {
-	var rows [3][]metricSeries
+	var rows metricFamilies
 	for kind, fields := range counterIndices {
 		live := map[groupKey]metricSeries{}
 		old := map[groupKey]metricSeries{}
@@ -531,6 +560,7 @@ type MetricSummary struct {
 	Servers   []ServerSummary   `json:"servers"`
 	Caches    []CacheSummary    `json:"caches"`
 	Upstreams []UpstreamSummary `json:"upstreams"`
+	Balance   []BalanceBranch   `json:"balance,omitempty"`
 }
 
 // Summarize computes weighted dashboard ratios and stable forwarder order.
@@ -563,6 +593,7 @@ func Summarize(current *Observations) *MetricSummary {
 		rate = nil
 	}
 	out.Metrics = MetricTotals{metricSum(requests...), metricSum(failed...), metricRatio(metricSum(sums...), metricSum(counts...), false), metricSum(inflight...), rate}
+	out.Balance = current.Balance
 	for _, row := range current.Upstreams {
 		out.Upstreams = append(out.Upstreams, UpstreamSummary{row.Tag, row.Upstream, row.Requests, row.Failed, metricRatio(row.LatencySumMS, row.LatencyCount, false)})
 	}
@@ -591,7 +622,7 @@ func (o *Observations) UnmarshalJSON(raw []byte) error {
 	for _, family := range []struct {
 		name   string
 		target any
-	}{{"servers", &o.Servers}, {"caches", &o.Caches}, {"upstreams", &o.Upstreams}} {
+	}{{"servers", &o.Servers}, {"caches", &o.Caches}, {"upstreams", &o.Upstreams}, {"balance", &o.Balance}} {
 		if value, present := fields.Get(family.name); present {
 			if err := jsondecode.Unmarshal(value, family.target); err != nil {
 				return err

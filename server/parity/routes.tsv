@@ -52,10 +52,13 @@ PUT	/api/agents/<agent_id>/oxidns-ha	routes.agents.agent_oxidns_ha	internal/api/
 GET	/api/agents/<agent_id>/oxidns-ha-environment	routes.agents.agent_oxidns_ha_environment	internal/api/agents	done
 GET	/api/agents/<agent_id>/oxidns/cache	routes.agents.oxidns_cache	api/agents	done
 POST	/api/agents/<agent_id>/oxidns/cache/flush	routes.agents.oxidns_cache	api/agents	done
+POST	/api/agents/<agent_id>/oxidns/cache/entries	-	internal/api/agents	done
+POST	/api/agents/<agent_id>/oxidns/cache/entries/delete	-	internal/api/agents	done
 GET	/api/agents/<agent_id>/oxidns/clients	routes.agents.get_oxidns_clients	api/agents	done
 POST	/api/agents/<agent_id>/oxidns/dashboard/reset	routes.agents.reset_oxidns_dashboard	api/agents	done
 GET	/api/agents/<agent_id>/oxidns/device-policies	routes.agents.oxidns_device_policies	internal/api/agents	done
 PUT	/api/agents/<agent_id>/oxidns/device-policies	routes.agents.oxidns_device_policies	internal/api/agents	done
+GET	/api/agents/<agent_id>/oxidns/insights	-	internal/api/agents	done
 GET	/api/agents/<agent_id>/oxidns/overview	routes.agents.get_oxidns_overview	api/agents	done
 GET	/api/agents/<agent_id>/oxidns/queries	routes.agents.get_oxidns_queries	api/agents	done
 GET	/api/agents/<agent_id>/oxidns/queries/<record_id>	routes.agents.get_oxidns_query	api/agents	done

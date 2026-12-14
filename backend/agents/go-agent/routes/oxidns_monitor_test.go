@@ -520,6 +520,10 @@ func TestOxiDNSMonitorExactIPAcrossPages(t *testing.T) {
 	ips := []string{"192.168.0.20", "192.168.0.2", "192.168.0.200", "192.168.0.2", "192.168.0.20", "192.168.0.2"}
 	var limits []int
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/health" {
+			fmt.Fprint(w, oxMonitorTestHealth)
+			return
+		}
 		if r.URL.Query().Get("client_ip") != "192.168.0.2" || r.URL.Query().Get("qname") != "example" || r.URL.Query().Get("since_ms") != "100" {
 			t.Error("exact-IP scan lost other filters")
 		}
@@ -579,6 +583,10 @@ func TestOxiDNSMonitorExactIPAcrossPages(t *testing.T) {
 func TestOxiDNSMonitorExactIPSparseScanKeepsCursor(t *testing.T) {
 	var calls atomic.Int32
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/health" {
+			fmt.Fprint(w, oxMonitorTestHealth)
+			return
+		}
 		calls.Add(1)
 		offset := 0
 		if cursor := r.URL.Query().Get("cursor"); cursor != "" {
@@ -610,6 +618,10 @@ func TestOxiDNSMonitorExactIPSparseScanKeepsCursor(t *testing.T) {
 
 func TestOxiDNSMonitorExactIPv6Normalization(t *testing.T) {
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/health" {
+			fmt.Fprint(w, oxMonitorTestHealth)
+			return
+		}
 		if r.URL.Query().Get("client_ip") != ":" {
 			t.Error("IPv6 prefilter may lose alternate address spellings")
 		}
@@ -624,5 +636,72 @@ func TestOxiDNSMonitorExactIPv6Normalization(t *testing.T) {
 	_ = json.Unmarshal(response.Body.Bytes(), &result)
 	if response.Code != 200 || len(result.Records) != 1 || !strings.Contains(string(result.Records[0]), `"id":2`) {
 		t.Fatalf("IPv6 comparison failed: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestOxiDNSMonitorNativeFilters(t *testing.T) {
+	for _, tc := range []struct{ name, query, want string }{
+		{"combined", "qname_exact=Demo.test&client_ip=2001:0DB8::2&rcode_bucket=_UNKNOWN&since_ms=1&until_ms=864000001&matcher_tag=deny", "client_ip_exact=2001%3Adb8%3A%3A2&limit=100&matcher_tag=deny&qname_exact=Demo.test.&rcode_bucket=_UNKNOWN&since_ms=1&until_ms=864000001"},
+		{"contains", "client_ip_contains=192.0.&qname=demo", "client_ip=192.0.&limit=100&qname=demo"},
+		{"error", "rcode_bucket=_ERROR", "limit=100&rcode_bucket=_ERROR"},
+		{"noResponse", "rcode_bucket=_NO_RESPONSE", "limit=100&rcode_bucket=_NO_RESPONSE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var health atomic.Int32
+			core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/health" {
+					health.Add(1)
+					fmt.Fprint(w, strings.Replace(oxMonitorTestHealth, "1.6.1", "1.7.1", 1))
+					return
+				}
+				if r.URL.Path != "/api/plugins/dns/records" || r.URL.RawQuery != tc.want {
+					t.Errorf("unexpected request %s", r.URL)
+				}
+				fmt.Fprint(w, oxMonitorTestRecords)
+			}))
+			defer core.Close()
+			cfg := oxMonitorTestConfig(t, core.URL, "- {tag: dns, type: query_recorder}\n")
+			res := oxMonitorTestRequest(cfg, "GET", "/api/oxidns/queries?"+tc.query)
+			if res.Code != 200 || res.Body.String() != oxMonitorTestRecords || health.Load() > 1 {
+				t.Fatalf("wrong result: %s", res.Body.String())
+			}
+		})
+	}
+	for _, query := range []string{"qname=a&qname_exact=a", "client_ip=::1&client_ip_contains=::", "client_ip_contains=foo", "rcode_bucket=UNKNOWN", "rcode_bucket=_ERROR&rcode=abc"} {
+		if _, _, err := oxMonitorParseQuery(query, false); err == nil {
+			t.Errorf("accepted %q", query)
+		}
+	}
+}
+
+func TestOxiDNSMonitorLegacyRecordBuckets(t *testing.T) {
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/health" {
+			fmt.Fprint(w, oxMonitorTestHealth)
+			return
+		}
+		if r.URL.RawQuery != "client_ip=192.0.&limit=100&qname=a.test." {
+			t.Errorf("wrong fallback: %s", r.URL)
+		}
+		fmt.Fprint(w, `{"ok":true,"records":[
+			{"id":1,"questions_json":[{"name":"A.TEST."}],"error":"failed"},
+			{"id":2,"questions_json":[{"name":"a.test."}],"has_response":false},
+			{"id":3,"questions_json":[{"name":"a.test."}],"has_response":true},
+			{"id":4,"questions_json":[{"name":"a.test."}],"rcode":"No Error","error":"failed"},
+			{"id":5,"questions_json":[{"name":"www.a.test."}],"error":"failed"}
+		],"next_cursor":null}`)
+	}))
+	defer core.Close()
+	cfg := oxMonitorTestConfig(t, core.URL, "- {tag: dns, type: query_recorder}\n")
+	for i, bucket := range []string{"_ERROR", "_NO_RESPONSE", "_UNKNOWN"} {
+		res := oxMonitorTestRequest(cfg, "GET", "/api/oxidns/queries?qname_exact=a.test.&client_ip_contains=192.0.&rcode_bucket="+bucket)
+		var page struct {
+			Records []struct {
+				ID int `json:"id"`
+			} `json:"records"`
+		}
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &page) != nil || len(page.Records) != 1 || page.Records[0].ID != i+1 {
+			t.Errorf("%s: %s", bucket, res.Body.String())
+		}
 	}
 }

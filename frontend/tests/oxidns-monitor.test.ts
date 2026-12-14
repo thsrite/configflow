@@ -686,3 +686,31 @@ describe('OxiDNS response code display', () => {
     expect(formatDNSCode('constructor')).toBe('constructor')
   })
 })
+
+describe('OxiDNS record drill-down', () => {
+  it('loads a single first page when switching tabs and drops the context on device changes', async () => {
+    const { model, tab, id } = harness()
+    await flushPromises()
+    model.drill({ client_ip: '2001:db8::20', since_ms: 200, until_ms: 400 })
+    await flushPromises()
+    expect(tab.value).toBe('queries')
+    expect(oxidnsMonitorApi.queries).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(oxidnsMonitorApi.queries).mock.lastCall![1]).toMatchObject({
+      client_ip: '2001:db8::20', since_ms: 200, until_ms: 400, cursor: undefined
+    })
+    id.value = 'two'
+    await flushPromises()
+    expect(model.filters.value).toEqual(emptyQueryFilters())
+  })
+  it('shows request and response EDNS names without rendering payloads', async () => {
+    vi.mocked(oxidnsMonitorApi.query).mockResolvedValue(response({ success: true, recorder: 'queries', record: {
+      ...queryRecord, steps: [], req_edns_json: { options: [{ code: 8, name: 'Subnet', payload: 'private' }] },
+      resp_edns_json: { options: [{ code: 15, name: 'ExtendedDnsError' }] }
+    } }))
+    wrappers.push(mount(OxiDNSQueryDetail, { attachTo: document.body, props: { agentId: 'one', recorder: 'queries', recordId: 12 } }))
+    await flushPromises()
+    expect(document.body.textContent).toContain('Subnet · 8')
+    expect(document.body.textContent).toContain('ExtendedDnsError · 15')
+    expect(document.body.textContent).not.toContain('private')
+  })
+})

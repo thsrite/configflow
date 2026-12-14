@@ -122,7 +122,7 @@ func monitorRequest(ctx context.Context, m Registry, a *model.Agent, endpoint st
 		status = 404
 	case "INVALID_QUERY":
 		status = 400
-	case "UPGRADE_REQUIRED", "API_NOT_CONFIGURED", "RECORDER_NOT_CONFIGURED", "TLS_UNSUPPORTED", "CONFIG_UNSUPPORTED", "SNAPSHOT_CHANGED":
+	case "INSIGHTS_UNAVAILABLE", "UPGRADE_REQUIRED", "API_NOT_CONFIGURED", "RECORDER_NOT_CONFIGURED", "TLS_UNSUPPORTED", "CONFIG_UNSUPPORTED", "SNAPSHOT_CHANGED":
 		status = 409
 	}
 	if code == "UPGRADE_REQUIRED" {
@@ -162,6 +162,27 @@ var recordFields = []string{"id", "created_at_ms", "elapsed_ms", "client_ip", "q
 	"rcode", "answer_count", "authority_count", "additional_count", "answers_json", "authorities_json", "additionals_json",
 	"signature_json", "request_id", "req_rd", "req_cd", "req_ad", "req_opcode", "resp_aa", "resp_tc", "resp_ra", "resp_ad", "resp_cd"}
 
+// Only expose option identities in a detail response. EDNS payloads can
+// contain subnets, cookies and device identifiers.
+func queryEDNS(raw json.RawMessage) json.RawMessage {
+	var edns struct {
+		Options []struct {
+			Code *uint16 `json:"code"`
+			Name string  `json:"name"`
+		} `json:"options"`
+	}
+	if jsondecode.Unmarshal(raw, &edns) != nil || edns.Options == nil {
+		return nil
+	}
+	for _, option := range edns.Options {
+		if option.Code == nil || len(option.Name) > 128 || hasControl(option.Name) {
+			return nil
+		}
+	}
+	result, _ := json.Marshal(edns)
+	return result
+}
+
 func queryRecord(raw json.RawMessage, detail bool) (json.RawMessage, error) {
 	invalid := NewError("INVALID_RESPONSE", 0, "")
 	var fields model.Fields
@@ -197,6 +218,13 @@ func queryRecord(raw json.RawMessage, detail bool) (json.RawMessage, error) {
 			return nil, invalid
 		}
 		_ = output.Set("steps", raw)
+		for _, key := range []string{"req_edns_json", "resp_edns_json"} {
+			if value, present := fields.Get(key); present {
+				if edns := queryEDNS(value); edns != nil {
+					_ = output.Set(key, edns)
+				}
+			}
+		}
 	}
 	if source := fieldText(fields, "resolution_source"); resolutionSources[source] {
 		raw, _ := fields.Get("resolution_source")
@@ -244,6 +272,12 @@ func ReadQueries(ctx context.Context, m Registry, id string, args [][2]string) (
 	minimum := MinAgentVersion
 	if ip, _ := params.get("client_ip"); ip != "" {
 		minimum = MinClientsAgentVersion
+	}
+	for _, key := range []string{"qname_exact", "client_ip_contains", "rcode_bucket"} {
+		if _, ok := params.get(key); ok {
+			minimum = InsightsAgentVersion
+			break
+		}
 	}
 	a, err := readDNSAgent(ctx, m, id, minimum, false)
 	if err != nil {

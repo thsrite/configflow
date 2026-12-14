@@ -97,6 +97,18 @@ describe('existing OxiDNS clients', () => {
     expect(oxidnsMonitorApi.clients).toHaveBeenLastCalledWith('one', expect.objectContaining({ since_ms: agentNow - 86400000, until_ms: agentNow }), expect.anything())
     expect(document.body.textContent).toContain('候选列表只显示最近 24 小时的客户端。选中后仍查询全部时间的记录。')
   })
+  it('keeps fixed candidate ranges aligned with the selected period, capped at its last day', async () => {
+    const until_ms = 1793535000000
+    for (const duration of [600000, 604800000]) {
+      const wrapper = mountPicker({ range: 'fixed', fixed: { since_ms: until_ms - duration, until_ms } })
+      await open(wrapper)
+      expect(vi.mocked(oxidnsMonitorApi.clients).mock.lastCall![1]).toMatchObject({
+        since_ms: until_ms - Math.min(duration, 86400000), until_ms
+      })
+      await wrapper.get('[role="combobox"]').trigger('click')
+      await flushPromises()
+    }
+  })
   it('loads a standalone time-scoped list only when opened and selects the full IP', async () => {
     const wrapper = mountPicker()
     expect(oxidnsMonitorApi.clients).not.toHaveBeenCalled()
