@@ -1,5 +1,5 @@
 <template>
-  <section class="mb-3 min-w-0" aria-label="规则同步">
+  <section class="mb-3 min-w-0" aria-label="规则同步" :data-rule-attention="needsAttention">
     <div class="flex min-h-8 min-w-0 items-center justify-between gap-2">
       <span class="text-[13px] font-semibold">规则同步</span>
       <slot name="actions" />
@@ -59,6 +59,8 @@ const stateLabels: Record<AgentRuleSyncState['status'], string> = {
   disabled: '自动同步未启用', idle: '等待规则变更', pending: '等待同步', running: '正在同步规则',
   succeeded: '规则同步完成', failed: '规则同步失败', blocked: '自动同步等待处理',
 }
+const needsAttention = computed(() => !!error.value || saving.value
+  || ['pending', 'running', 'failed', 'blocked'].includes(state.value.status))
 const stateLabel = computed(() => stateLabels[state.value.status])
 const stateTone = computed(() => ({ succeeded: 'text-success-accent', failed: 'text-destructive-accent',
   blocked: 'text-warning-accent', pending: 'text-warning-accent', running: 'text-primary-accent',

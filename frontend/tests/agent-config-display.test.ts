@@ -24,6 +24,7 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scr
 const canvasDescriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext')
 
 beforeAll(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: (query: string) => ({
     matches: query.includes('prefers-reduced-motion') || (narrowViewport && query === '(max-width: 639px)'), media: query,
     addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn()
@@ -34,6 +35,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
+  vi.unstubAllGlobals()
   if (mediaDescriptor) Object.defineProperty(window, 'matchMedia', mediaDescriptor)
   else Reflect.deleteProperty(window, 'matchMedia')
   if (scrollDescriptor) Object.defineProperty(Element.prototype, 'scrollIntoView', scrollDescriptor)
@@ -86,6 +88,25 @@ async function render(item = agent(), profiles: Record<string, unknown>[] = [{ i
 }
 
 describe('Agent page layout', () => {
+  it('filters mobile cards without discarding expanded details or hiding pending changes', async () => {
+    narrowViewport = true
+    const { wrapper } = await render([
+      agent({ content_sync: { status: 'changed' } }),
+      agent({ id: 'offline', name: 'Offline test', status: 'offline' })
+    ] as any)
+    const first = wrapper.get('[data-notification-agent="config-display-agent"]')
+    expect(first.attributes('data-collapsed')).toBe('true')
+    expect(first.get('[data-sync-diff]').text()).toContain('查看差异')
+    await first.get('[aria-label="展开 Config display test 的详情"]').trigger('click')
+    expect(first.attributes('data-collapsed')).toBe('false')
+    const filters = wrapper.findAll('[aria-label="设备状态"] button')
+    await filters[2].trigger('click')
+    expect(first.isVisible()).toBe(false)
+    expect(wrapper.get('[data-notification-agent="offline"]').isVisible()).toBe(true)
+    await filters[0].trigger('click')
+    expect(first.attributes('data-collapsed')).toBe('false')
+  })
+
   it('shows the device cards directly, without a delivery topology', async () => {
     const { wrapper } = await render([
       agent(),

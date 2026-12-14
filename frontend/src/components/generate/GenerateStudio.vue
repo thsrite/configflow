@@ -1,6 +1,14 @@
 <template>
+  <PageHeader title="配置生成">
+    <template v-if="isPhone" #actions>
+      <Button size="sm" class="ml-auto min-h-11" :disabled="running || pushing || !!generationBlock" @click="generate">
+        <Loader2 v-if="running" class="size-3.5 animate-spin" />
+        生成
+      </Button>
+    </template>
+  </PageHeader>
   <SectionCard :padded="false" class="mb-5 grid min-w-0 max-md:mb-3 md:grid-cols-[152px_minmax(0,1fr)]" aria-label="配置生成工作台">
-    <aside class="min-w-0 border-b border-border bg-background/30 md:border-r md:border-b-0">
+    <aside class="min-w-0 border-b border-border bg-background/30 max-sm:bg-transparent md:border-r md:border-b-0">
       <div class="hidden p-2 md:block">
         <h2 class="m-0 px-3 pt-2 pb-3 text-xs font-medium text-muted-foreground">生成软件</h2>
         <nav class="flex flex-col gap-1" aria-label="生成软件">
@@ -19,10 +27,10 @@
           </Button>
         </nav>
       </div>
-      <div class="flex items-center gap-2 p-3 md:hidden">
-        <label for="generate-software" class="shrink-0 text-xs font-medium text-muted-foreground">生成软件</label>
+      <div class="flex items-center gap-2 p-3 max-sm:py-0 md:hidden">
+        <label for="generate-software" class="shrink-0 text-xs font-medium text-muted-foreground max-sm:text-[13px] max-sm:text-foreground">生成软件</label>
         <Select v-model="active" :disabled="running || pushing">
-          <SelectTrigger id="generate-software" class="min-h-11 min-w-0 flex-1 bg-card" aria-label="生成软件">
+          <SelectTrigger id="generate-software" class="studio-select min-h-11 min-w-0 flex-1 bg-card" aria-label="生成软件">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -37,51 +45,52 @@
       </div>
     </aside>
 
-    <div class="@container/studio min-w-0">
-      <section v-if="current" class="border-b border-border" :aria-label="`${current.title} 配置编辑`">
-        <div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-5 py-4 max-md:gap-2 max-md:p-3">
+    <div class="@container/studio min-w-0 max-sm:flex max-sm:flex-col">
+      <section v-if="current" class="border-b border-border max-sm:order-1" :aria-label="`${current.title} 配置编辑`">
+        <div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-5 py-4 max-md:gap-2 max-md:p-3 max-sm:gap-0 max-sm:py-0">
           <div class="min-w-0">
-            <h2 class="m-0 flex items-center gap-2 text-sm font-semibold">
-              <component :is="current.icon" class="size-4 text-primary-accent" aria-hidden="true" />
-              {{ current.title }} 配置
+            <h2 class="m-0 flex items-center gap-2 text-sm font-semibold max-sm:gap-0 max-sm:text-[13px] max-sm:font-medium">
+              <component v-if="!isPhone" :is="current.icon" class="size-4 text-primary-accent" aria-hidden="true" />
+              {{ isPhone ? '配置参数' : current.title + ' 配置' }}
               <span v-if="isPhone" class="cf-compact-help"><FieldHelp :label="`${current.title} 配置`" :text="current.desc" /></span>
             </h2>
             <p v-if="!isPhone" class="mt-1 mb-0 text-xs text-muted-foreground">{{ current.desc }}</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="`${current.title} 配置操作`">
+          <div class="flex flex-wrap items-center gap-2 max-sm:ml-auto max-sm:gap-1 max-sm:[&>button]:px-1" role="group" :aria-label="`${current.title} 配置操作`">
             <Button
               v-for="action in settingsActions"
               :key="action.label"
-              variant="outline"
-              class="min-h-11 border-border-strong bg-primary-soft text-primary-accent hover:bg-accent hover:text-foreground"
+              :variant="isPhone ? 'ghost' : 'outline'"
+              class="min-h-11 border-border-strong bg-primary-soft text-primary-accent hover:bg-accent hover:text-foreground max-sm:gap-1 max-sm:bg-transparent max-sm:px-1 max-sm:text-[13px]"
               :disabled="action.loading || running || pushing"
               @click="action.run"
             >
               <Loader2 v-if="action.loading" class="size-4 animate-spin" />
-              <component :is="action.icon" v-else class="size-4" />
+              <component :is="action.icon" v-else-if="!isPhone" class="size-4" />
               {{ action.label }}
+              <ChevronRight v-if="isPhone" class="size-3.5" />
             </Button>
           </div>
         </div>
       </section>
 
-      <div class="space-y-2 border-b border-border px-5 py-3 max-md:px-3">
+      <div class="space-y-2 border-b border-border px-5 py-3 max-md:px-3 max-sm:space-y-0 max-sm:py-0">
         <div class="flex flex-wrap items-center gap-2">
-          <label for="generate-destination" class="text-xs font-medium">配置用途</label>
+          <label for="generate-destination" class="shrink-0 text-xs font-medium max-sm:text-[13px]">配置用途</label>
           <Select :model-value="destination || undefined" :disabled="running || pushing" @update:model-value="value => chooseDestination(String(value))">
-            <SelectTrigger id="generate-destination" class="min-h-11 min-w-0 w-full sm:w-80" aria-label="配置用途"><SelectValue :placeholder="live.loaded.value || active === 'loon' ? '请选择目标设备或手动导出' : '正在读取设备…'" /></SelectTrigger>
+            <SelectTrigger id="generate-destination" class="studio-select min-h-11 min-w-0 w-full max-sm:flex-1 sm:w-80" aria-label="配置用途"><SelectValue :placeholder="live.loaded.value || active === 'loon' ? '请选择目标设备或手动导出' : '正在读取设备…'" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="manual" class="min-h-11">手动导出</SelectItem>
               <SelectItem v-for="agent in availableAgents" :key="agent.id" :value="agent.id" class="min-h-11" :disabled="!live.isOnline(agent)">{{ agent.name }}{{ live.isOnline(agent) ? '' : '（离线）' }}</SelectItem>
             </SelectContent>
           </Select>
         </div>
-        <p class="m-0 text-xs text-muted-foreground" aria-live="polite">{{ generationBlock || (destination === 'manual' ? '预览和下载使用同一次生成结果。向 Agent 发布时，请先选择目标设备。' : '先生成并检查最终配置，再原样推送。设备适配和配套文件都在生成时完成。') }}</p>
-        <p v-if="generation?.target_ids.length && generation.target_ids.length > 1" class="m-0 text-xs text-warning-accent">主备发布将同步更新：{{ generation.target_ids.map(id => live.boundAgents.value.find(a => a.id === id)?.name || id).join('、') }}</p>
-        <p v-if="staleMessage" role="alert" class="m-0 text-xs text-warning-accent">{{ staleMessage }}</p>
+        <p class="m-0 text-xs text-muted-foreground max-sm:pb-2" :class="!generationBlock && 'max-sm:sr-only'" aria-live="polite">{{ generationBlock || (destination === 'manual' ? '预览和下载使用同一次生成结果。向 Agent 发布时，请先选择目标设备。' : '先生成并检查最终配置，再原样推送。设备适配和配套文件都在生成时完成。') }}</p>
+        <p v-if="generation?.target_ids.length && generation.target_ids.length > 1" class="m-0 text-xs text-warning-accent max-sm:pb-2">主备发布将同步更新：{{ generation.target_ids.map(id => live.boundAgents.value.find(a => a.id === id)?.name || id).join('、') }}</p>
+        <p v-if="staleMessage" role="alert" class="m-0 text-xs text-warning-accent max-sm:pb-2">{{ staleMessage }}</p>
       </div>
 
-      <div class="grid grid-cols-[minmax(0,1fr)] @min-[720px]/studio:grid-cols-[260px_minmax(0,1fr)]">
+      <div class="grid grid-cols-[minmax(0,1fr)] max-sm:order-2 @min-[720px]/studio:grid-cols-[260px_minmax(0,1fr)]">
         <section class="order-2 min-w-0 border-t border-border p-5 max-md:p-3 @min-[720px]/studio:order-none @min-[720px]/studio:border-t-0 @min-[720px]/studio:border-r" role="list" aria-label="生成步骤">
           <p v-if="running && phase === 'write'" role="presentation" class="mt-0 mb-3 text-[11px] text-muted-foreground">已生成 · 步骤回放</p>
           <div
@@ -104,26 +113,22 @@
           </div>
         </section>
 
-        <section class="min-w-0 overflow-hidden" aria-label="生成结果">
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-5 py-3 max-md:gap-2 max-md:px-3 max-md:py-2" role="group" aria-label="生成和导出操作">
-            <div class="flex min-w-max flex-1 items-center gap-2.5 max-sm:min-w-0">
-              <span class="flex shrink-0 gap-1.5 max-sm:hidden" aria-hidden="true">
+        <section class="min-w-0 overflow-hidden max-sm:flex max-sm:flex-col" aria-label="生成结果">
+          <div v-if="!isPhone || generation || exportActions.length"
+            class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-5 py-3 max-md:gap-2 max-md:px-3 max-md:py-2 max-sm:order-last max-sm:border-t max-sm:border-b-0 max-sm:py-0" role="group" aria-label="生成和导出操作">
+            <div class="flex min-w-max flex-1 items-center gap-2.5 max-sm:hidden">
+              <span class="flex shrink-0 gap-1.5" aria-hidden="true">
                 <i class="size-2.5 rounded-full bg-accent" /><i class="size-2.5 rounded-full bg-accent" /><i class="size-2.5 rounded-full bg-accent" />
               </span>
               <span class="truncate font-mono text-[12px] text-muted-foreground" :title="fileName">{{ fileName }}</span>
               <span v-if="lines.length && !running" class="whitespace-nowrap font-mono text-[11px] text-muted-foreground">· {{ lines.length }} 行</span>
             </div>
-            <Button v-if="isPhone" size="sm" class="min-h-11 shadow-glow" :disabled="running || pushing || !!generationBlock" @click="generate">
-              <Loader2 v-if="running" class="size-3.5 animate-spin" />
-              <Play v-else class="size-3.5" />
-              生成
-            </Button>
             <div class="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:gap-1 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1 max-sm:[&>button]:text-[13px]">
-              <Button variant="ghost" size="sm" class="min-h-11" :disabled="!output || running" @click="copyOutput">
+              <Button v-if="!isPhone || generation" variant="ghost" size="sm" class="min-h-11 max-sm:text-primary-accent" :disabled="!output || running" @click="copyOutput">
                 <Copy v-if="!isPhone" class="size-3.5" />
                 复制
               </Button>
-              <Button v-if="generation" variant="outline" size="sm" class="min-h-11" :disabled="running || downloading || fileLoading" @click="downloadGenerated">
+              <Button v-if="generation" :variant="isPhone ? 'ghost' : 'outline'" size="sm" class="min-h-11 max-sm:text-primary-accent" :disabled="running || downloading || fileLoading" @click="downloadGenerated">
                 <Loader2 v-if="downloading" class="size-3.5 animate-spin" />
                 <Download v-else-if="!isPhone" class="size-3.5" />下载
               </Button>
@@ -141,18 +146,23 @@
                 <component :is="action.icon" v-else-if="!isPhone" class="size-3.5" />
                 {{ action.label }}
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                class="min-h-11"
-                :disabled="!generation || !!staleMessage || running || pushing || deploying || !pushTargets.length"
-                :title="pushTitle"
-                @click="pushToAgents"
-              >
-                <Loader2 v-if="pushing || deploying" class="size-3.5 animate-spin" />
-                <Send v-else-if="!isPhone" class="size-3.5" />
-                推送
-              </Button>
+              <div v-if="!isPhone || destination !== 'manual'" class="flex w-full items-center justify-between gap-2 border-t border-border py-1 text-[13px] sm:contents">
+                <span v-if="isPhone" class="min-w-0 break-all" :class="staleMessage || !pushTargets.length ? 'text-warning-accent' : 'text-muted-foreground'">
+                  {{ staleMessage ? '结果已失效' : pushTitle }}
+                </span>
+                <Button
+                  :variant="isPhone ? 'default' : 'outline'"
+                  size="sm"
+                  class="min-h-11"
+                  :disabled="!generation || !!staleMessage || running || pushing || deploying || !pushTargets.length"
+                  :title="pushTitle"
+                  @click="pushToAgents"
+                >
+                  <Loader2 v-if="pushing || deploying" class="size-3.5 animate-spin" />
+                  <Send v-else-if="!isPhone" class="size-3.5" />
+                  推送
+                </Button>
+              </div>
               <Button v-if="!isPhone" size="sm" class="min-h-11 shadow-glow" :disabled="running || pushing || !!generationBlock" @click="generate">
                 <Loader2 v-if="running" class="size-3.5 animate-spin" />
                 <Play v-else class="size-3.5" />
@@ -161,10 +171,10 @@
             </div>
           </div>
 
-          <div v-if="generation" class="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2 max-md:px-3">
-            <label for="generated-file" class="text-xs text-muted-foreground">文件（{{ generation.files.length }}）</label>
+          <div v-if="generation" class="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2 max-md:px-3 max-sm:bg-secondary/40 max-sm:py-0">
+            <label for="generated-file" class="text-xs text-muted-foreground max-sm:sr-only">文件（{{ generation.files.length }}）</label>
             <Select :model-value="selectedFile" :disabled="running || fileLoading" @update:model-value="value => showFile(String(value))">
-              <SelectTrigger id="generated-file" class="min-h-11 min-w-0 flex-1 font-mono text-xs" aria-label="预览文件"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="generated-file" class="studio-select min-h-11 min-w-0 flex-1 font-mono text-xs max-sm:justify-start max-sm:font-semibold" aria-label="预览文件"><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem v-for="file in generation.files" :key="file.path" :value="file.path" class="min-h-11 font-mono text-xs">{{ file.path }} · {{ file.size }} B</SelectItem></SelectContent>
             </Select>
             <span class="text-xs text-muted-foreground">{{ destination === 'manual' ? '本次导出' : '最终下发文件' }}</span>
@@ -211,7 +221,7 @@
             <pre
               ref="codeEl"
               class="gen-code m-0 h-[520px] overflow-auto bg-background/70 py-4 font-mono text-[12.5px] leading-[1.7] max-md:py-3"
-              :class="lines.length ? 'max-md:h-[60dvh]' : running ? 'max-md:h-40' : 'max-md:hidden'"
+              :class="lines.length ? 'max-md:h-[60dvh] max-sm:h-[clamp(250px,42dvh,480px)]' : running ? 'max-md:h-40' : 'max-md:hidden'"
               :aria-busy="running"
             ><span
               v-for="(line, i) in lines"
@@ -223,17 +233,17 @@
 
             <div
               v-if="!lines.length && !running"
-              class="absolute inset-0 grid place-content-center gap-2.5 bg-background/70 px-4 text-center text-muted-foreground max-md:relative max-md:min-h-40 max-md:py-4"
+              class="absolute inset-0 grid place-content-center gap-2.5 bg-background/70 px-4 text-center text-muted-foreground max-md:relative max-md:min-h-40 max-md:py-4 max-sm:min-h-28 max-sm:gap-1"
             >
-              <BrandMark class="mx-auto size-11 text-primary" />
-              <b class="font-display text-[24px] font-medium text-foreground/80">{{ error ? '生成失败' : generationBlock ? (selectedAgent ? '等待设备就绪' : '选择配置用途') : '准备就绪' }}</b>
-              <span class="text-[12.5px] [overflow-wrap:anywhere]">{{ error || generationBlock || `按「生成」开始编译，或 ${metaKey} + Enter` }}</span>
+              <BrandMark class="mx-auto size-11 text-primary max-sm:hidden" />
+              <b class="font-display text-[24px] font-medium text-foreground/80 max-sm:font-sans max-sm:text-base">{{ error ? '生成失败' : generationBlock ? (selectedAgent ? '等待设备就绪' : '选择配置用途') : '准备就绪' }}</b>
+              <span class="text-[12.5px] [overflow-wrap:anywhere]">{{ error || generationBlock || (isPhone ? '点「生成」预览最终配置。' : `按「生成」开始编译，或 ${metaKey} + Enter`) }}</span>
             </div>
           </div>
         </section>
       </div>
 
-      <footer v-if="current" class="grid min-w-0 items-center gap-3 border-t border-border px-5 py-4 max-md:gap-2 max-md:p-3 @min-[720px]/studio:grid-cols-[220px_minmax(0,1fr)] @min-[720px]/studio:gap-5" aria-label="订阅地址">
+      <footer v-if="current" class="max-sm:order-3 grid min-w-0 items-center gap-3 border-t border-border px-5 py-4 max-md:gap-2 max-md:p-3 @min-[720px]/studio:grid-cols-[220px_minmax(0,1fr)] @min-[720px]/studio:gap-5" aria-label="订阅地址">
         <slot name="link-token" />
         <div class="min-w-0">
           <h3 class="m-0 flex items-center gap-2 text-[13px] font-semibold">
@@ -274,6 +284,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import BrandMark from '@/components/common/BrandMark.vue'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import FieldHelp from '@/components/common/FieldHelp.vue'
 import { agentApi, generateApi, ruleSetApi, statsApi, type GeneratedConfig } from '@/api'
@@ -785,6 +796,34 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+@media (width < 640px) {
+  .studio-select {
+    justify-content: flex-end;
+    gap: var(--cf-sp-1);
+    border-color: transparent;
+    padding-inline: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 13px;
+  }
+
+  .studio-select:focus-visible {
+    outline: 2px solid var(--ring);
+  }
+
+  .studio-select :deep([data-slot='select-value']) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+  }
+
+  #generated-file {
+    justify-content: flex-start;
+  }
+}
+
+
 .gen-step::before {
   content: '';
   position: absolute;

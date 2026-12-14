@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { RouterLink } from 'vue-router'
 import { LoaderCircle, RefreshCw, Save, Upload } from '@lucide/vue'
 import { agentApi, profileApi, type PublishGuard } from '@/api'
@@ -38,6 +39,7 @@ const props = defineProps<{
   onSaveDraft?: () => unknown
 }>()
 const emit = defineEmits<{ published: [target: MihomoPublishedTarget] }>()
+const phone = useMediaQuery('(max-width: 639px)')
 const agents = ref<Agent[]>([])
 const profiles = ref<Profile[]>([])
 const selectedId = ref('')
@@ -362,18 +364,23 @@ onUnmounted(() => { disposed = true; session++ })
 </script>
 
 <template>
-  <div v-if="open" class="min-w-0 space-y-3" data-settings-publish-bar>
-    <div class="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div class="min-w-0 flex-1 space-y-1.5 text-xs text-muted-foreground">
-        <p class="m-0 break-words">配置空间：<span class="font-medium text-foreground">{{ profileName }}</span></p>
+  <div v-if="open" class="min-w-0 space-y-3 max-sm:max-h-[40dvh] max-sm:space-y-1 max-sm:overflow-y-auto max-sm:overscroll-contain" data-settings-publish-bar>
+    <div class="flex min-w-0 items-center justify-between gap-3 max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:gap-1.5 max-sm:bg-card">
+      <div class="min-w-0 flex-1 space-y-1.5 text-xs text-muted-foreground max-sm:space-y-0">
+        <p class="m-0 break-words" :class="candidates.length && !loading && 'max-sm:hidden'">配置空间：<span class="font-medium text-foreground">{{ profileName }}</span></p>
         <p v-if="loading" class="m-0" role="status">正在读取目标设备…</p>
-        <div v-else-if="candidates.length > 1 || (candidates.length && !selected)" class="flex min-w-0 items-center gap-2">
-          <span class="shrink-0">发布到</span>
+        <div v-else-if="candidates.length && (phone || candidates.length > 1 || !selected)" class="flex min-w-0 items-center gap-2">
+          <span class="shrink-0 max-sm:hidden">发布到</span>
           <Select :model-value="selectedId" :disabled="working || disabled" @update:model-value="selectTarget">
-            <SelectTrigger class="min-h-11 w-full min-w-0 max-w-sm [&_[data-slot=select-value]]:min-w-0" aria-label="发布目标设备">
-              <SelectValue placeholder="选择一台设备" />
+            <SelectTrigger class="min-h-11 w-full min-w-0 max-w-sm [&_[data-slot=select-value]]:min-w-0 max-sm:gap-1 max-sm:border-transparent max-sm:bg-transparent max-sm:px-0 max-sm:py-0 max-sm:text-left max-sm:shadow-none" aria-label="发布目标设备">
+              <span v-if="phone" class="grid min-w-0 text-xs leading-4">
+                <span class="truncate text-muted-foreground">目标 · {{ profileName }}</span>
+                <span class="truncate"><span class="sr-only">发布到：</span>{{ selected?.name || '选择设备' }}</span>
+              </span>
+              <SelectValue v-else placeholder="选择一台设备" />
             </SelectTrigger>
             <SelectContent class="max-w-[calc(100vw-2rem)]">
+              <p v-if="phone" class="m-0 break-all px-2 py-1 text-xs text-muted-foreground">配置空间：{{ profileName }}</p>
               <SelectItem v-for="agent in candidates" :key="agent.id" :value="agent.id" :disabled="!online(agent)" class="min-h-11 break-all whitespace-normal">
                 {{ agent.name }}{{ agent.enabled === false ? '（已禁用）' : agent.status !== 'online' ? '（离线）' : '' }}
               </SelectItem>
@@ -381,20 +388,23 @@ onUnmounted(() => { disposed = true; session++ })
           </Select>
         </div>
         <p v-else-if="selected" class="m-0 break-words">发布到：<span class="font-medium text-foreground">{{ selected.name }}</span>{{ selected.enabled === false ? '（已禁用）' : selected.status !== 'online' ? '（离线）' : '' }}</p>
-        <p v-else-if="!loadError && !targetUnavailable" class="m-0 break-words">此配置空间尚未绑定 {{ serviceLabel }} 设备，可先保存草稿。</p>
-        <p v-if="selected?.oxidns_ha?.enabled" class="m-0 break-words text-foreground" data-ha-publish-target>同时更新高可用对端 {{ haPeer?.name || selected.oxidns_ha.peer_id }}，先备机、检查成功后再主机。</p>
-        <p v-if="!loading && !loadError && targetUnavailable" class="m-0 break-words text-warning-accent" role="status">原目标设备不可用于此配置空间的 {{ serviceLabel }} 配置，请重新选择设备；仍可保存草稿。</p>
       </div>
-      <div class="grid min-w-0 shrink-0 grid-cols-2 gap-2 sm:flex">
+      <div class="flex shrink-0 gap-2 max-sm:gap-1.5 max-sm:[&>button]:px-2 max-sm:[&>button]:text-[13px]">
         <Button type="button" variant="outline" class="min-h-11 min-w-0 px-3" :disabled="disabled || phase !== 'idle'" @click="saveDraft">
-          <Save class="size-4 shrink-0" aria-hidden="true" />保存草稿
+          <Save class="size-4 shrink-0 max-sm:hidden" aria-hidden="true" />保存草稿
         </Button>
         <Button type="button" class="min-h-11 min-w-0 px-3" :disabled="!canPublish" @click="saveAndPublish">
           <LoaderCircle v-if="phase !== 'idle' || unresolved" class="size-4 shrink-0 animate-spin" aria-hidden="true" />
-          <Upload v-else class="size-4 shrink-0" aria-hidden="true" />
+          <Upload v-else class="size-4 shrink-0 max-sm:hidden" aria-hidden="true" />
           {{ phase === 'saving' ? '保存中…' : phase !== 'idle' || unresolved ? '发布中…' : '保存并发布' }}
         </Button>
       </div>
+    </div>
+    <div class="space-y-1 text-xs text-muted-foreground empty:hidden [overflow-wrap:anywhere]">
+      <p v-if="phone && selected && !online(selected)" class="m-0 text-warning-accent" role="status">{{ selected.name }}{{ selected.enabled === false ? '已禁用' : '离线' }}，仍可保存草稿。</p>
+      <p v-if="!loading && !candidates.length && !loadError && !targetUnavailable" class="m-0">此配置空间尚未绑定 {{ serviceLabel }} 设备，可先保存草稿。</p>
+      <p v-if="selected?.oxidns_ha?.enabled" class="m-0 break-words text-foreground" data-ha-publish-target>同时更新高可用对端 {{ haPeer?.name || selected.oxidns_ha.peer_id }}，先备机、检查成功后再主机。</p>
+      <p v-if="!loading && !loadError && targetUnavailable" class="m-0 break-words text-warning-accent" role="status">原目标设备不可用于此配置空间的 {{ serviceLabel }} 配置，请重新选择设备；仍可保存草稿。</p>
     </div>
     <div v-if="loadError" class="flex min-w-0 flex-wrap items-center gap-2 text-xs text-warning-accent" role="alert">
       <span class="min-w-0 flex-1 break-words">{{ loadError }}</span>

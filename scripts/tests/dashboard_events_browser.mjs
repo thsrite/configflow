@@ -100,11 +100,25 @@ try {
       const box = await stream.boundingBox()
       const cdp = await page.context().newCDPSession(page)
       const x = box.x + box.width / 2, start = box.y + box.height - 20
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: start }] })
-      for (let distance = 30; distance <= 300; distance += 30) {
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: start - distance }] })
+      // The compact phone stream shows four of twelve rows. Swipe within its bounds
+      // as many times as needed, without depending on Chromium's fling velocity.
+      const distance = Math.floor(box.height - 40)
+      for (let swipe = 0; swipe < 5; swipe++) {
+        if (await stream.evaluate(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)) break
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: start }] })
+        for (let step = 1; step <= 6; step++) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: start - step * distance / 6 }] })
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       }
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      const refresh = await page.getByRole('button', { name: '刷新', exact: true }).boundingBox()
+      const flow = await page.getByRole('region', { name: '配置流向', exact: true }).first().boundingBox()
+      assert.ok(refresh.height >= 44 && refresh.width >= 44 && refresh.y + refresh.height <= flow.y, 'Keep refresh above the flow preview')
+      assert.equal(await card.getByRole('link', { name: '查看日志' }).getAttribute('href'), '/logs')
+      const metrics = await page.getByRole('region', { name: '关键指标' }).locator('button').evaluateAll(items =>
+        items.map(item => ({ height: item.offsetHeight, width: item.offsetWidth })))
+      assert.equal(metrics.length, 4)
+      assert.ok(metrics.every(metric => metric.width >= 44 && metric.height >= 44 && metric.height < 60))
       await cdp.detach()
     }
     await page.waitForFunction(() => {
