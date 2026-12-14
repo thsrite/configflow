@@ -1,9 +1,6 @@
 services:
   agent:
     container_name: configflow-agent
-    build:
-      context: .
-      dockerfile: Dockerfile.agent
     image: thsrite/config-flow-agent:3
     restart: always
 
@@ -34,7 +31,7 @@ services:
     environment:
       # --- 通用配置 ---
       - TZ=Asia/Shanghai
-      - SERVER_URL=http://192.168.50.100:5801
+      - SERVER_URL=http://192.168.50.100:5010
       - HEARTBEAT_INTERVAL=15
       - AGENT_IP=192.168.50.100
 

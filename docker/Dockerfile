@@ -110,31 +110,34 @@ ADD --chmod=644 https://github.com/sub-store-org/Sub-Store/releases/download/${S
 # ADD --chmod 也作用于它创建的上级目录（会变成 0644），这里恢复目录的 0755。
 RUN chmod 755 /rootfs/opt /rootfs/opt/sub-store && echo "${SUB_STORE_VERSION}" > /rootfs/opt/sub-store/VERSION
 
-# 汇总内置程序与许可证为一层：主服务或前端更新时复用，任一内置组件更新时替换。
+# Sub-Store 与测速组件更新频率较低，共用一层。
 FROM scratch AS runtime-assets
 COPY --from=sub-store /rootfs/ /rootfs/
-COPY --from=go-builder /dist/ /rootfs/opt/configflow/static/agents/
 COPY --from=node-probe-builder /dist/ /rootfs/opt/configflow/node-probe/
 COPY backend/node-probe/LICENSE backend/node-probe/NOTICE /rootfs/opt/configflow/node-probe/
 
+# 保留服务文件及其父目录的构建元数据，Agent 更新时可复用整个服务层。
+FROM scratch AS server-files
+COPY --chmod=755 --from=server-builder /dist/configflow /usr/local/bin/configflow
+
 # ==============================================================================
-# Stage 6: 组装应用文件（Go server、前端静态资源、配置与脚本），在最终镜像中占一层
+# Stage 6: 预压缩前端静态资源并记录组件源码指纹
 # ==============================================================================
 FROM --platform=$BUILDPLATFORM alpine:3.24 AS app
 
-COPY --chmod=755 --from=server-builder /dist/configflow /dist/configflow-autoupdate /rootfs/usr/local/bin/
 COPY --from=frontend-builder /app/frontend/dist /rootfs/usr/share/configflow/html
-COPY --chmod=755 docker/configflow-start.sh docker/configflow-healthcheck.sh /rootfs/usr/local/bin/
 
 # 预压缩前端资源供 Go Edge gzip_static 直接发送；记录镜像自带各组件的源码指纹，
 # 使 autoupdate 只重建有变动的组件，且缺工具链时不混用不同版本。
+RUN --mount=type=bind,from=server-builder,source=/native,target=/tmp/native \
+    /tmp/native/configflow-autoupdate --precompress /rootfs/usr/share/configflow/html
+
 RUN --mount=type=bind,from=server-builder,source=/native,target=/tmp/native \
     --mount=type=bind,source=server,target=/tmp/image-src/server \
     --mount=type=bind,source=frontend,target=/tmp/image-src/frontend \
     --mount=type=bind,source=backend/agents/go-agent,target=/tmp/image-src/go-agent \
     --mount=type=bind,source=backend/node-probe,target=/tmp/image-src/node-probe \
     mkdir -p /rootfs/app && \
-    /tmp/native/configflow-autoupdate --precompress /rootfs/usr/share/configflow/html && \
     /tmp/native/configflow-autoupdate --record-image /tmp/image-src /rootfs/app/.image-trees.json
 
 # ==============================================================================
@@ -149,7 +152,12 @@ RUN apk add --no-cache ca-certificates tzdata tini nodejs && \
     mkdir -p /app /data
 
 COPY --link --from=runtime-assets /rootfs/ /
-COPY --link --from=app /rootfs/ /
+COPY --link --chmod=755 docker/configflow-start.sh docker/configflow-healthcheck.sh /usr/local/bin/
+COPY --link --chmod=755 --from=server-builder /dist/configflow-autoupdate /usr/local/bin/
+COPY --link --from=go-builder /dist/ /opt/configflow/static/agents/
+COPY --link --from=app /rootfs/usr/share/configflow/html/ /usr/share/configflow/html/
+COPY --link --from=server-files / /
+COPY --link --from=app /rootfs/app/.image-trees.json /app/
 
 WORKDIR /app
 

@@ -1,9 +1,6 @@
 services:
   mosdns-agent:
     container_name: configflow-agent-mosdns
-    build:
-      context: .
-      dockerfile: Dockerfile.agent
     image: thsrite/config-flow-agent:3
     restart: always
 
@@ -24,7 +21,7 @@ services:
 
     environment:
       # --- 必填配置 ---
-      - SERVER_URL=http://192.168.50.100:5801  # ConfigFlow 服务器地址
+      - SERVER_URL=http://192.168.50.100:5010  # ConfigFlow 服务器地址
       - AGENT_NAME=mosdns-agent                # Agent 唯一标识
       - SERVICE_TYPE=mosdns                    # 单服务模式: mosdns
 

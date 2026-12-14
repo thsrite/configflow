@@ -13,7 +13,7 @@ services:
       - ./agent:/opt/configflow-agent
       - ./oxidns:/etc/oxidns
     environment:
-      SERVER_URL: http://YOUR_CONFIGFLOW_SERVER:8000
+      SERVER_URL: http://YOUR_CONFIGFLOW_SERVER:5010
       SERVICE_TYPE: oxidns
       AGENT_NAME: oxidns-agent
       AGENT_PORT: "8082"

@@ -1,9 +1,6 @@
 services:
   mihomo-agent:
     container_name: configflow-agent-mihomo
-    build:
-      context: .
-      dockerfile: Dockerfile.agent
     image: thsrite/config-flow-agent:3
     restart: always
 
@@ -26,7 +23,7 @@ services:
 
     environment:
       # --- 必填配置 ---
-      - SERVER_URL=http://192.168.50.100:5801  # ConfigFlow 服务器地址
+      - SERVER_URL=http://192.168.50.100:5010  # ConfigFlow 服务器地址
       - AGENT_NAME=mihomo-agent                # Agent 唯一标识
       - SERVICE_TYPE=mihomo                    # 单服务模式: mihomo
 

@@ -62,3 +62,7 @@ server/parity/
 server/design/
 server/tools/
 server/scripts/
+
+# 测试夹具和文档截图不参与镜像构建
+**/testdata
+doc/img/
