@@ -89,11 +89,10 @@ func TestAIOThatPersistsForwardingTellsTheEnvironmentCheck(t *testing.T) {
 	notContains(t, selective, "{ipv4_forwarding_environment")
 }
 
-func TestCoreOnlyInstallerIsInstallCoresShUnchanged(t *testing.T) {
-	expected := WithInstallOutput(script("install-cores.sh"))
-	if ok(GenerateCoreInstallScript(false)) != expected {
-		t.Fatal("core installer differs from install-cores.sh")
-	}
+func TestCoreOnlyInstallerUsesOrdinaryReleaseBuilds(t *testing.T) {
+	expected := ok(GenerateCoreInstallScript(false))
+	contains(t, expected, "MIHOMO_ASSET=mihomo-linux-amd64-v1-v1.19.32.gz")
+	contains(t, expected, "MIHOMO_ASSET=mihomo-linux-armv7-v1.19.32.gz")
 	contains(t, expected, "旁路网关修复：")
 }
 
@@ -102,7 +101,7 @@ func TestCorePhaseOfAForwardingInstallerDefersToTheAgentStep(t *testing.T) {
 		"single": ok(standaloneGenerated("mihomo", func(o *AgentInstallOptions) { o.ManageIPv4Forwarding = ForwardingAuto; o.InstallCore = true })),
 		"aio":    ok(aioGenerated(t, func(o *AIOInstallOptions) { o.InstallCore = true })),
 	} {
-		contains(t, source, pyRstrip(ok(GenerateCoreInstallScript(true))))
+		contains(t, source, pyRstrip(ok(PanelCoreInstallScript(true, "https://config.test"))))
 		notContains(t, source, "旁路网关修复：")
 		notContains(t, source, "99-configflow-forward.conf")
 		notContains(t, source, "cf_note forwarding 'IPv4 转发：当前已开启")

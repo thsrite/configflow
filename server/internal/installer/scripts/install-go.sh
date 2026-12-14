@@ -47,6 +47,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+{agent_registration}
 {agent_install_dependencies}
 {dns_ha_functions}{ipv4_forwarding_notice}{installation_choice}
 case "$choice" in
@@ -295,7 +296,7 @@ else
     echo "安装阶段需要 wget 或 curl 下载二进制"; exit 1
 fi
 chmod 755 "$BINARY_TMP"
-"$BINARY_TMP" -version >/dev/null
+{agent_checksum}"$BINARY_TMP" -version >/dev/null
 cf_step_done "Agent 下载与校验通过"
 
 
@@ -334,7 +335,7 @@ cf_step "检查核心接管与运行环境"
     :
 else
     environment_status=$?
-    echo "若提示未知 -check-environment 参数，请更新 ConfigFlow 并重新构建/提供 1.8.19-go 或更高的 Agent 下载文件；否则按上方环境问题修复后重跑。" >&2
+    echo "若提示未知 -check-environment 参数，请更新 ConfigFlow 并重新构建/提供支持环境检查的 Agent 下载文件；否则按上方环境问题修复后重跑。" >&2
     exit "$environment_status"
 fi
 {ipv4_forwarding_environment_end}cf_step_done "核心接管与运行环境检查通过"
@@ -342,59 +343,9 @@ fi
 agent_rollback_begin "$AGENT_DIR"
 agent_rollback_service configflow-agent
 AGENT_ROLLBACK_ARMED=1
-# Stop the previous Go or legacy Shell Agent before replacing its binary/config.
-if [ "$INIT_SYSTEM" = "systemd" ]; then
-    if systemctl is-active --quiet configflow-agent 2>/dev/null; then RESTART_PREVIOUS_AGENT=1; fi
-    if ! systemctl stop configflow-agent 2>/dev/null; then
-        if systemctl is-active --quiet configflow-agent; then
-            echo "无法停止原 Agent；未替换程序和配置。" >&2
-            exit 1
-        fi
-    fi
-else
-    if rc-service configflow-agent status >/dev/null 2>&1; then RESTART_PREVIOUS_AGENT=1; fi
-    if ! rc-service configflow-agent stop 2>/dev/null; then
-        if rc-service configflow-agent status >/dev/null 2>&1; then
-            echo "无法停止原 Agent；未替换程序和配置。" >&2
-            exit 1
-        fi
-    fi
-fi
-# Capture identity only after the old process has stopped writing its config.
-agent_rollback_save /usr/local/bin/configflow-agent
-agent_rollback_save "$CONFIG_FILE"
-agent_rollback_save /etc/logrotate.d/configflow-agent
-# Existing journals belong to the old config root, which may differ from the
-# newly requested config_path. Report pending work before losing its reference.
-if [ -f "$CONFIG_FILE" ]; then
-    cf_deployment_check "$BINARY_TMP" -config "$CONFIG_FILE" -check-deployments
-fi
-# Report interrupted deployments without changing core files or services.
-cf_deployment_check "$BINARY_TMP" -config "$CONFIG_FILE.new" -check-deployments
-AGENT_ROLLBACK_MUTATED=1
-remove_recovery_gate
-mv "$BINARY_TMP" /usr/local/bin/configflow-agent
-mv "$CONFIG_FILE.new" "$CONFIG_FILE"
-chmod 600 "$CONFIG_FILE"
-
-{ipv4_forwarding_hook}# Reuse an existing logrotate installation; publishing requires no new package.
-if command -v logrotate >/dev/null 2>&1; then
-    mkdir -p /etc/logrotate.d
-    cat > /etc/logrotate.d/configflow-agent <<'LOGEOF'
-/var/log/configflow-agent.log {
-    rotate 3
-    compress
-    delaycompress
-    missingok
-    notifempty
-    size 10M
-    copytruncate
-}
-LOGEOF
-fi
-
-if [ "$INIT_SYSTEM" = "systemd" ]; then
-    cat > /etc/systemd/system/configflow-agent.service <<'SERVICEEOF'
+if [ "$INIT_SYSTEM" = systemd ]; then
+    unit_path=/etc/systemd/system/configflow-agent.service
+    cat > "$AGENT_ROLLBACK_DIR/unit" <<'SERVICEEOF'
 [Unit]
 Description=ConfigFlow Agent (Go)
 After=network.target
@@ -410,17 +361,9 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 SERVICEEOF
-    systemctl daemon-reload
-    systemctl enable configflow-agent
-    systemctl start configflow-agent
-    # An Agent that exits right after starting must not count as started.
-    sleep 2
-    if ! systemctl is-active --quiet configflow-agent; then
-        echo "Agent 启动后未保持运行，请查看 journalctl -u configflow-agent -n 50。" >&2
-        exit 1
-    fi
 else
-    cat > /etc/init.d/configflow-agent <<'SERVICEEOF'
+    unit_path=/etc/init.d/configflow-agent
+    cat > "$AGENT_ROLLBACK_DIR/unit" <<'SERVICEEOF'
 #!/sbin/openrc-run
 name="ConfigFlow Agent (Go)"
 command="/usr/local/bin/configflow-agent"
@@ -450,13 +393,122 @@ start_pre() {
     fi
 }
 SERVICEEOF
+fi
+# Registration saves the same scalar settings in key order and consumes the
+# one-time credentials. Compare those records independently of their order.
+same_agent_config() {
+    cmp -s "$CONFIG_FILE" "$CONFIG_FILE.new" && return 0
+    [ -n "$EXISTING_ID" ] && [ -n "$EXISTING_TOKEN" ] || return 1
+    awk '
+        /^  "[a-z_]+": / {
+            sub(/,$/, "")
+            if (FNR == NR) {
+                if ($0 ~ /^  "upgrade_schema": /) schema=$0
+                records[$0]++
+                next
+            }
+            if ($0 ~ /^  "upgrade_schema": /) compare_schema=1
+            if ($0 ~ /^  "registration_(token|key)": / && !($0 in records)) next
+            records[$0]--
+            next
+        }
+        /^[{}]$/ { next }
+        { invalid=1 }
+        END {
+            # The running Agent owns its migration schema.
+            if (schema && !compare_schema) delete records[schema]
+            for (line in records) if (records[line]) invalid=1
+            exit invalid
+        }
+    ' "$CONFIG_FILE" "$CONFIG_FILE.new"
+}
+keep_running=false
+if [ -f "$CONFIG_FILE" ] && cmp -s "$BINARY_TMP" /usr/local/bin/configflow-agent &&
+    cmp -s "$AGENT_ROLLBACK_DIR/unit" "$unit_path" && same_agent_config; then
+    if [ "$INIT_SYSTEM" = systemd ]; then
+        systemctl is-active --quiet configflow-agent && keep_running=true
+    elif rc-service configflow-agent status >/dev/null 2>&1; then
+        supervisor=$(cat /run/configflow-agent.pid 2>/dev/null || true)
+        grep -qs "^PPid:[[:space:]]*${supervisor:-missing}\$" /proc/[0-9]*/status && keep_running=true
+    fi
+fi
+# Stop the previous Go or legacy Shell Agent before replacing its binary/config.
+if [ "$keep_running" = true ]; then
+    cf_ui "Agent 程序、配置及服务定义均未变化，保留运行中的服务。"
+elif [ "$INIT_SYSTEM" = "systemd" ]; then
+    if systemctl is-active --quiet configflow-agent 2>/dev/null; then RESTART_PREVIOUS_AGENT=1; fi
+    if ! systemctl stop configflow-agent 2>/dev/null; then
+        if systemctl is-active --quiet configflow-agent; then
+            echo "无法停止原 Agent；未替换程序和配置。" >&2
+            exit 1
+        fi
+    fi
+else
+    if rc-service configflow-agent status >/dev/null 2>&1; then RESTART_PREVIOUS_AGENT=1; fi
+    if ! rc-service configflow-agent stop 2>/dev/null; then
+        if rc-service configflow-agent status >/dev/null 2>&1; then
+            echo "无法停止原 Agent；未替换程序和配置。" >&2
+            exit 1
+        fi
+    fi
+fi
+# Capture identity only after the old process has stopped writing its config.
+agent_rollback_save /usr/local/bin/configflow-agent
+agent_rollback_save "$CONFIG_FILE"
+agent_rollback_save /etc/logrotate.d/configflow-agent
+# Existing journals belong to the old config root, which may differ from the
+# newly requested config_path. Report pending work before losing its reference.
+if [ -f "$CONFIG_FILE" ]; then
+    cf_deployment_check "$BINARY_TMP" -config "$CONFIG_FILE" -check-deployments
+fi
+# Report interrupted deployments without changing core files or services.
+cf_deployment_check "$BINARY_TMP" -config "$CONFIG_FILE.new" -check-deployments
+AGENT_ROLLBACK_MUTATED=1
+remove_recovery_gate
+if [ "$keep_running" = false ]; then
+    mv "$BINARY_TMP" /usr/local/bin/configflow-agent
+    mv "$CONFIG_FILE.new" "$CONFIG_FILE"
+fi
+chmod 600 "$CONFIG_FILE"
+
+{ipv4_forwarding_hook}# Reuse an existing logrotate installation; publishing requires no new package.
+if command -v logrotate >/dev/null 2>&1; then
+    mkdir -p /etc/logrotate.d
+    cat > /etc/logrotate.d/configflow-agent <<'LOGEOF'
+/var/log/configflow-agent.log {
+    rotate 3
+    compress
+    delaycompress
+    missingok
+    notifempty
+    size 10M
+    copytruncate
+}
+LOGEOF
+fi
+
+if [ "$INIT_SYSTEM" = "systemd" ]; then
+    cp "$AGENT_ROLLBACK_DIR/unit" "$unit_path"
+    systemctl daemon-reload
+    systemctl enable configflow-agent
+    mark_agent_registration "" > "$AGENT_ROLLBACK_DIR/registration"
+    if [ "$keep_running" = false ]; then systemctl start configflow-agent; fi
+    # An Agent that exits right after starting must not count as started.
+    wait_agent_registration "$CONFIG_FILE" configflow-agent "" "$AGENT_ROLLBACK_DIR/registration"
+    if ! systemctl is-active --quiet configflow-agent; then
+        echo "Agent 启动后未保持运行，请查看 journalctl -u configflow-agent -n 50。" >&2
+        exit 1
+    fi
+else
+    cp "$AGENT_ROLLBACK_DIR/unit" "$unit_path"
     chmod 755 /etc/init.d/configflow-agent
     rc-update add configflow-agent default
     rc-update -u
     # supervise-daemon keeps inherited descriptors: close the report fds, or a
     # piped or non-interactive SSH run would never return.
-    rc-service configflow-agent start 3>&- 4>&-
-    sleep 2
+    mark_agent_registration /var/log/configflow-agent.log > "$AGENT_ROLLBACK_DIR/registration"
+    if [ "$keep_running" = false ]; then rc-service configflow-agent start 3>&- 4>&-; fi
+    wait_agent_registration "$CONFIG_FILE" configflow-agent /var/log/configflow-agent.log "$AGENT_ROLLBACK_DIR/registration"
     # supervise-daemon stays "started" while it waits to respawn an Agent that
     # exited, so also require the child of the supervisor named in its pidfile.
     agent_supervisor=$(cat /run/configflow-agent.pid 2>/dev/null || true)

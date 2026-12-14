@@ -39,7 +39,7 @@ func isolateDependencies(t *testing.T, tmp string, e env, missing []string, pack
 	if err := os.Mkdir(unavailable, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, tool := range append(append([]string{}, dependencyTools...), "sh") {
+	for _, tool := range append(append([]string{}, dependencyTools...), "sh", "date", "stat") {
 		if !exists(filepath.Join(commands, tool)) {
 			real, err := exec.LookPath(tool)
 			if err != nil {

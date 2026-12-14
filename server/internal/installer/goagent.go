@@ -34,6 +34,7 @@ type AgentInstallOptions struct {
 	AgentIP                 string
 	ConfigPath              string
 	RestartCommand          string
+	AgentChecksums          map[string]string
 	BinaryDownloadURL       string
 	ServiceManager          string
 	ServiceUnit             string
@@ -52,6 +53,19 @@ type AgentInstallOptions struct {
 	RegistrationToken       string
 	RegistrationKey         string
 }
+
+const installArguments = `choice=1
+for cf_argument do
+    case "$cf_argument" in
+        --verbose|-v) ;;
+        --uninstall) choice=2 ;;
+        --cancel) choice=3 ;;
+        *) cf_error "未知参数：$cf_argument"; exit 2 ;;
+    esac
+done`
+
+// installOnly keeps the install notices out of an --uninstall or --cancel run.
+const installOnly = `[ "$choice" != 1 ] || `
 
 // standaloneForwardingFunctions is _standalone_forwarding_functions().
 func standaloneForwardingFunctions() (string, error) {
@@ -180,7 +194,12 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 	if serviceType == "oxidns" {
 		coreDependencies = " zoneinfo"
 	}
+	if o.AgentChecksums != nil {
+		coreDependencies += " sha256sum"
+	}
 	replacements := map[string]string{
+		"agent_registration":         agentRegistration,
+		"agent_checksum":             shellAgentVerification(o.AgentChecksums),
 		"agent_install_rollback":     agentInstallRollback,
 		"service_type":               serviceType,
 		"service_unit":               unit,
@@ -194,8 +213,8 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 		"core_dependencies":          coreDependencies,
 		"installation_action":        "安装或升级 Go Agent（包含事务发布与失败回滚）",
 		"core_install_phase":         "",
-		"install_arguments":          "for cf_argument do\n    case \"$cf_argument\" in --verbose|-v) ;; *) cf_error \"未知参数：$cf_argument\"; exit 2 ;; esac\ndone",
-		"installation_choice":        "cf_ui \"1) {installation_action}\"\ncf_ui \"2) 卸载 Agent\"\ncf_ui \"3) 取消\"\ncf_prompt '请输入选项 [1-3]: '\nread -r choice < /dev/tty",
+		"install_arguments":          installArguments,
+		"installation_choice":        installOnly + `cf_ui "{installation_action}"`,
 		"dns_ha_functions":           "",
 		"dns_ha_prepare":             "",
 		"dns_ha_existing_config":     "",
@@ -212,7 +231,7 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 		forwardingFunctions = "fail() { echo \"$*\" >&2; exit 1; }\nSERVICE=mihomo\nSTAGE_DIR=\"\"\n" + helpers + "IPV4_FORWARDING_READY=1\n"
 	}
 	forwarding := map[string]string{
-		"ipv4_forwarding_notice": "cf_ui \"Mihomo 单独安装将开启并持久化本机 IPv4 转发（作为主路由的代理网关时需要）；" +
+		"ipv4_forwarding_notice": installOnly + "cf_ui \"Mihomo 单独安装将开启并持久化本机 IPv4 转发（作为主路由的代理网关时需要）；" +
 			"不需要时请在面板勾选「不开启 IPv4 转发」后重新生成命令。\"\n",
 		"ipv4_forwarding_dependencies":    " sysctl cmp ln",
 		"ipv4_forwarding_environment":     standaloneGatewayRecordRefusal + InstallerForwardingEnvironment,
@@ -241,7 +260,7 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 			coreName = "Mihomo"
 		}
 		replacements["installation_action"] = "安装 " + coreName + " 核心及 Agent"
-		core, err := GenerateCoreInstallScript(manageForwarding)
+		core, err := PanelCoreInstallScript(manageForwarding, o.ServerURL)
 		if err != nil {
 			return "", err
 		}
@@ -276,16 +295,8 @@ func RenderAgentInstall(o AgentInstallOptions) (string, error) {
 	replacements["installation_choice"] = strings.ReplaceAll(replacements["installation_choice"], "{installation_action}", replacements["installation_action"])
 	if o.PrepareDNSHA {
 		replacements["init_detection"] = coreInitDetection
-		replacements["install_arguments"] = `choice=1
-for cf_argument do
-    case "$cf_argument" in
-        --verbose|-v) ;;
-        --uninstall) choice=2 ;;
-        --cancel) choice=3 ;;
-        *) cf_error "未知参数：$cf_argument"; exit 2 ;;
-    esac
-done`
-		replacements["installation_choice"] = `cf_ui "OxiDNS 高可用：自动准备环境并安装；VIP 在面板配对时设置。"`
+
+		replacements["installation_choice"] = installOnly + `cf_ui "OxiDNS 高可用：自动准备环境并安装；VIP 在面板配对时设置。"`
 		replacements["dns_ha_functions"] = strings.ReplaceAll(dnsHAPreparation, "{agent_port}", portText) + "\n"
 		replacements["dns_ha_prepare"] = "agent_prepare_dns_ha\n"
 		replacements["dns_ha_existing_config"] = `if [ -n "$DNS_HA_EXISTING_CONFIG" ]; then
@@ -327,4 +338,22 @@ exit 0`
 		rendered = strings.Join(head, "") + DNSHAPreparationInterface + "\n" + strings.Join(lines[len(head):], "")
 	}
 	return rendered, nil
+}
+
+func shellAgentVerification(checksums map[string]string) string {
+	if checksums == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("case \"$AGENT_ARCH\" in\n")
+	for _, arch := range []string{"linux-amd64", "linux-arm64", "linux-armv7"} {
+		b.WriteString("    " + arch + ") agent_sha=" + shlexQuote(checksums[arch]) + " ;;\n")
+	}
+	b.WriteString(`esac
+if ! printf '%s  %s\n' "$agent_sha" "$BINARY_TMP" | sha256sum -c - >/dev/null; then
+    echo "Agent 二进制 SHA256 校验失败，请在面板重新生成安装命令。" >&2
+    exit 1
+fi
+`)
+	return b.String()
 }

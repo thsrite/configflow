@@ -129,8 +129,8 @@ func TestExplicitStandardManagersKeepForwarding(t *testing.T) {
 
 // serviceHeredoc is service_heredoc(script, manager).
 func serviceHeredoc(t *testing.T, script, manager string) string {
-	start := map[string]string{"systemd": "cat > /etc/systemd/system/configflow-agent.service <<'SERVICEEOF'\n",
-		"openrc": "cat > /etc/init.d/configflow-agent <<'SERVICEEOF'\n"}[manager]
+	unit := map[string]string{"systemd": "/etc/systemd/system/configflow-agent.service", "openrc": "/etc/init.d/configflow-agent"}[manager]
+	start := "unit_path=" + unit + "\n    cat > \"$AGENT_ROLLBACK_DIR/unit\" <<'SERVICEEOF'\n"
 	require(t, strings.Count(script, start) == 1, "service heredoc %s", manager)
 	_, rest, _ := strings.Cut(script, start)
 	body, _, _ := strings.Cut(rest, "\nSERVICEEOF\n")
@@ -164,8 +164,8 @@ func TestHookIsRegisteredWhereTheAgentLooksForIt(t *testing.T) {
 		}
 		notContains(t, script, "$AGENT_ROOT")
 		step := strings.Index(script, `cf_step "安装并启动 Agent 服务"`)
-		if strings.Index(script, "prepare_ipv4_forwarding\n") > step+strings.Index(script[step:], "systemctl stop configflow-agent 2>/dev/null || true\n") ||
-			strings.Index(script, "install_ipv4_forwarding_hook\n") > strings.Index(script, "cat > /etc/systemd/system/configflow-agent.service") ||
+		if strings.Index(script, "prepare_ipv4_forwarding\n") > step+strings.Index(script[step:], "if ! systemctl stop configflow-agent") ||
+			strings.Index(script, "install_ipv4_forwarding_hook\n") > strings.Index(script, `cp "$AGENT_ROLLBACK_DIR/unit" "$unit_path"`) ||
 			strings.Index(script, "if ! rc-service configflow-agent status ||\n") > strings.Index(script, "persist_ipv4_forwarding\n") ||
 			strings.Count(script, `cleanup_ipv4_forwarding "$agent_status"`) != 1 {
 			t.Errorf("core=%v: order", core)
@@ -291,6 +291,7 @@ case "$*" in *--property=LoadState*) printf 'loaded\n' ;; esac
 case "${0##*/}:$*" in
     "systemctl:start configflow-agent"|"rc-service:configflow-agent start")
         [ "${FAIL_AGENT_START:-}" != yes ] || exit 49
+        sed -i 's/"agent_id": ""/"agent_id": "registered"/' "${EVENTS%/*}/root/opt/configflow-agent/config-mihomo.json"
         hook=$(sed -n 's#^.*/bin/sh \([^ ]*enable-ipv4-forwarding\.sh\).*$#\1#p' "$AGENT_UNIT")
         if [ -n "$hook" ]; then /bin/sh "$hook"; fi
         ;;

@@ -27,7 +27,7 @@ func newUninstallHarness(t *testing.T, manager, mode string) uninstallHarness {
 }
 
 func (h uninstallHarness) run(t *testing.T) runResult {
-	return runShell(t, "sh", h.script, runOptions{env: h.env, replace: true, input: "2\n", timeout: 30e9})
+	return runShell(t, "sh", h.script, runOptions{env: h.env, replace: true, args: []string{"--uninstall"}, timeout: 30e9})
 }
 
 func modesAndManagers(t *testing.T, f func(t *testing.T, manager, mode string)) {

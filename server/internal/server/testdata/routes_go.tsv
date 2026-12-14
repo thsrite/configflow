@@ -120,6 +120,7 @@ GET	/api/agents/<agent_id>/oxidns/cache	agents.oxidns_cache
 POST	/api/agents/<agent_id>/oxidns/cache/flush	agents.oxidns_cache
 GET,POST	/api/agents/<agent_id>/linux-gateway/<operation>	agents.linux_gateway_operation
 GET,POST	/api/agents/gateway-forwarding	agents.agent_gateway_forwarding
+GET	/api/agents/core-download/<filename>	agents.download_core
 GET	/api/agents/core-install-script	agents.get_core_install_script
 GET	/api/agents/gateway-network-probe.sh	agents.get_gateway_network_probe
 POST	/api/agents/install-command	agents.create_install_command

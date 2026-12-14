@@ -4,8 +4,8 @@
 set -eu
 umask 022
 
-MIHOMO_VERSION=v1.19.32
-OXIDNS_VERSION=v1.6.1
+MIHOMO_VERSION={mihomo_version}
+OXIDNS_VERSION={oxidns_version}
 LOCK=/run/configflow-core-install.lock
 STAGE=""
 LOCKED=false
@@ -86,20 +86,20 @@ cf_step '检查核心安装环境与依赖'
 [ "$(uname -s)" = Linux ] || fail '仅支持 Linux（systemd 或 OpenRC）。'
 case "$(uname -m)" in
     x86_64|amd64)
-        MIHOMO_ASSET=mihomo-linux-amd64-v1-v1.19.32.gz
-        MIHOMO_SHA=306f81e723e60ce6b828899a6fe83e1d00e9ecefb2dc8d4d849312a5bc00efdc
-        OXIDNS_ASSET=oxidns-x86_64-unknown-linux-musl.tar.gz
-        OXIDNS_SHA=2ac8e103e03407a73c29da848f6ce2d524e751ce1da8a744aa9168fc1384e3b0 ;;
+        MIHOMO_ASSET={mihomo_amd64_asset}
+        MIHOMO_SHA={mihomo_amd64_sha}
+        OXIDNS_ASSET={oxidns_amd64_asset}
+        OXIDNS_SHA={oxidns_amd64_sha} ;;
     aarch64|arm64)
-        MIHOMO_ASSET=mihomo-linux-arm64-v1.19.32.gz
-        MIHOMO_SHA=9dd862e28b46ff7d775f169cceebc28deccaa0a9e804237d421cd2571e0caba0
-        OXIDNS_ASSET=oxidns-aarch64-unknown-linux-musl.tar.gz
-        OXIDNS_SHA=d879d4b9199c5c911d296af4df8d9e974523fb98a6ee2418ae7274d152365e42 ;;
+        MIHOMO_ASSET={mihomo_arm64_asset}
+        MIHOMO_SHA={mihomo_arm64_sha}
+        OXIDNS_ASSET={oxidns_arm64_asset}
+        OXIDNS_SHA={oxidns_arm64_sha} ;;
     armv7l|armv7)
-        MIHOMO_ASSET=mihomo-linux-armv7-v1.19.32.gz
-        MIHOMO_SHA=f622cbe903ba1a11d30e9071d1c5373929c675b854856ff3e7f977255a25bb66
-        OXIDNS_ASSET=oxidns-armv7-unknown-linux-musleabihf.tar.gz
-        OXIDNS_SHA=369739e626e2664131d91b7f2b9b4cf396475672ed3086d07358675f390e9786 ;;
+        MIHOMO_ASSET={mihomo_armv7_asset}
+        MIHOMO_SHA={mihomo_armv7_sha}
+        OXIDNS_ASSET={oxidns_armv7_asset}
+        OXIDNS_SHA={oxidns_armv7_sha} ;;
     *) fail "不支持的架构 $(uname -m)，仅支持 amd64、arm64、armv7。" ;;
 esac
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
@@ -374,21 +374,24 @@ esac
 STAGE=$(mktemp -d /usr/local/.configflow-cores.XXXXXX)
 chmod 700 "$STAGE"
 for service in ${NEW_CORES}; do mkdir "$STAGE/$service"; done
-download() {
+download_release() {
     if [ "$DOWNLOAD" = curl ]; then
-        curl --fail --silent --show-error --location --connect-timeout 15 --max-time 300 --retry 2 --output "$2" "$1" || fail "下载失败：$1。请检查到 GitHub 的网络和系统时间；若证书验证失败，请安装或修复 ca-certificates / 自定义 CA 信任后重试，不要关闭证书校验。"
+        curl --fail --silent --show-error --location --connect-timeout 15 --max-time 300 --retry 2 --output "$2" "$1"
     else
-        wget -T 60 -O "$2" "$1" || fail "下载失败：$1。请检查到 GitHub 的网络和系统时间；若证书验证失败，请安装或修复 ca-certificates / 自定义 CA 信任后重试，不要关闭证书校验。"
+        wget -T 60 -O "$2" "$1"
     fi
+}
+download() {
+{panel_core_download}    download_release "$1" "$2" || fail "下载失败：$1。请检查到 GitHub 的网络和系统时间；若证书验证失败，请安装或修复 ca-certificates / 自定义 CA 信任后重试，不要关闭证书校验。"
 }
 printf '%s\n' "本次下载并安装：${NEW_CORES}。使用官方 Mihomo $MIHOMO_VERSION / OxiDNS $OXIDNS_VERSION full 发布文件，并校验固定 SHA256。"
 : > "$STAGE/download.sha256"
 if [ "$NEW_MIHOMO" = true ]; then
-    download "https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VERSION/$MIHOMO_ASSET" "$STAGE/mihomo.gz"
+    download "{mihomo_release_base}/$MIHOMO_VERSION/$MIHOMO_ASSET" "$STAGE/mihomo.gz"
     printf '%s  %s\n' "$MIHOMO_SHA" "$STAGE/mihomo.gz" >> "$STAGE/download.sha256"
 fi
 if [ "$NEW_OXIDNS" = true ]; then
-    download "https://github.com/svenshi/oxidns/releases/download/$OXIDNS_VERSION/$OXIDNS_ASSET" "$STAGE/oxidns.tar.gz"
+    download "{oxidns_release_base}/$OXIDNS_VERSION/$OXIDNS_ASSET" "$STAGE/oxidns.tar.gz"
     printf '%s  %s\n' "$OXIDNS_SHA" "$STAGE/oxidns.tar.gz" >> "$STAGE/download.sha256"
 fi
 sha256sum -c "$STAGE/download.sha256" || fail '下载文件的 SHA256 不匹配，已停止安装；请重新下载，不要跳过校验。'

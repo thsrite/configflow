@@ -1,0 +1,18 @@
+[
+  [
+    "download_release() {\n    if [ \"$DOWNLOAD\" = curl ]; then\n        curl --fail --silent --show-error --location --connect-timeout 15 --max-time 300 --retry 2 --output \"$2\" \"$1\"\n    else\n        wget -T 60 -O \"$2\" \"$1\"\n    fi\n}\ndownload() {\n    download_release \"$1\" \"$2\" || fail \"下载失败：$1。请检查到 GitHub 的网络和系统时间；若证书验证失败，请安装或修复 ca-certificates / 自定义 CA 信任后重试，不要关闭证书校验。\"\n}\n",
+    "download() {\n    if [ \"$DOWNLOAD\" = curl ]; then\n        curl --fail --silent --show-error --location --connect-timeout 15 --max-time 300 --retry 2 --output \"$2\" \"$1\" || fail \"下载失败：$1。请检查到 GitHub 的网络和系统时间；若证书验证失败，请安装或修复 ca-certificates / 自定义 CA 信任后重试，不要关闭证书校验。\"\n    else\n        wget -T 60 -O \"$2\" \"$1\" || fail \"下载失败：$1。请检查到 GitHub 的网络和系统时间；若证书验证失败，请安装或修复 ca-certificates / 自定义 CA 信任后重试，不要关闭证书校验。\"\n    fi\n}\n"
+  ],
+  [
+    "verified_download() {\n    if [ \"$#\" = 4 ] && download \"$CORE_BASE/${1##*/}\" \"$3\"; then :\n    else download \"$1\" \"$3\" || fail \"下载失败；请检查访问 GitHub/ConfigFlow 的网络后重跑。\"\n    fi\n    printf '%s  %s\\n' \"$2\" \"$3\" | sha256sum -c - >/dev/null || fail '下载文件 SHA256 不匹配；本次未执行下载文件，请重新生成安装命令。'\n}\n",
+    "verified_download() {\n    download \"$1\" \"$3\" || fail \"下载失败；请检查访问 GitHub/ConfigFlow 的网络后重跑。\"\n    printf '%s  %s\\n' \"$2\" \"$3\" | sha256sum -c - >/dev/null || fail '下载文件 SHA256 不匹配；本次未执行下载文件，请重新生成安装命令。'\n}\n"
+  ],
+  [
+    "    verified_download \"$MIHOMO_URL\" \"$MIHOMO_SHA\" \"$GATEWAY_STAGE/mihomo.gz\" core",
+    "    verified_download \"$MIHOMO_URL\" \"$MIHOMO_SHA\" \"$GATEWAY_STAGE/mihomo.gz\""
+  ],
+  [
+    "    verified_download \"$OXIDNS_URL\" \"$OXIDNS_SHA\" \"$GATEWAY_STAGE/oxidns.tar.gz\" core",
+    "    verified_download \"$OXIDNS_URL\" \"$OXIDNS_SHA\" \"$GATEWAY_STAGE/oxidns.tar.gz\""
+  ]
+]

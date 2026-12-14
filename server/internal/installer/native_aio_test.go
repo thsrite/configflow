@@ -114,7 +114,7 @@ func (h aioHarness) path(rel string) string { return filepath.Join(h.tmp, rel) }
 
 func (h aioHarness) run(t *testing.T, choice string, extra ...string) runResult {
 	return runShell(t, "sh", h.installer, runOptions{env: append(append([]string{}, h.env...), extra...), replace: true,
-		input: choice + "\n", timeout: 30e9})
+		args: map[string][]string{"2": {"--uninstall"}, "3": {"--cancel"}}[choice], timeout: 30e9})
 }
 
 func (h aioHarness) events(t *testing.T) []string {
@@ -134,7 +134,15 @@ func (h aioHarness) eventsText() string {
 	return string(data)
 }
 
-const aioManagerMock = `printf '%s %s\n' "${0##*/}" "$*" >> "$EVENTS"
+const aioMockRegistration = `case "$*" in
+    "start configflow-agent-"*|configflow-agent-*" start")
+        unit=$1; [ "$1" != start ] || unit=$2
+        cfg="${TEST_AGENT_ROOT:-${EVENTS%/*}/agent}/${unit#configflow-agent-}/config.json"
+        [ ! -f "$cfg" ] || sed -i 's/"agent_id": ""/"agent_id": "registered"/' "$cfg" ;;
+esac
+`
+
+const aioManagerMock = aioMockRegistration + `printf '%s %s\n' "${0##*/}" "$*" >> "$EVENTS"
 case "$*" in
     *--property=LoadState*) printf 'loaded\n' ;;
 esac
@@ -350,7 +358,7 @@ func TestNativeAIOEnvironmentFailurePreservesBothAgentsAndPrintsGuidance(t *test
 		if r.code != 48 {
 			t.Fatalf("exit %d %s", r.code, r.stderr)
 		}
-		for _, needle := range []string{"IPv4 转发", "修复建议", "未知 -check-environment 参数", "1.8.19-go 或更高"} {
+		for _, needle := range []string{"IPv4 转发", "修复建议", "未知 -check-environment 参数", "支持环境检查"} {
 			contains(t, r.stderr, needle)
 		}
 		sameFiles(t, before)
@@ -399,7 +407,7 @@ func TestNativeAIOInstallIsolatedIdentityAndRepeatable(t *testing.T) {
 					directory := h.path("agent/" + service)
 					var cfg map[string]any
 					json.Unmarshal([]byte(readFile(t, filepath.Join(directory, "config.json"))), &cfg)
-					wantID, wantToken := "", ""
+					wantID, wantToken := "registered", ""
 					if existing {
 						wantID, wantToken = "id-"+service, "token-"+service
 					}
@@ -482,7 +490,7 @@ func TestNativeAIOSummaryPreservesExistingCoreDNSGuidanceWithoutVerboseOutput(t 
 	if r.code != 0 {
 		t.Fatal(r.stdout + r.stderr)
 	}
-	for _, needle := range []string{"请输入选项 [1-3]: ", "检查安装环境与依赖", "检查核心接管与下载 Agent", "检查运行环境", "安装并启动 Agent 服务",
+	for _, needle := range []string{"检查安装环境与依赖", "检查核心接管与下载 Agent", "检查运行环境", "安装并启动 Agent 服务",
 		"Mihomo Agent：端口 8080，服务已启动", "OxiDNS Agent：端口 8082，服务已启动", "完整日志："} {
 		contains(t, r.stdout, needle)
 	}

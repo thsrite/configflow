@@ -29,3 +29,5 @@ const msgInstallationJSON = "安装请求需要 JSON 对象。"
 const msgResetRequest = "重置请求格式无效。"
 
 const msgPolicyCorruptPeer = "跳过配置空间绑定损坏的设备："
+
+const msgCoreUnavailable = "核心发布文件暂时不可用。"
