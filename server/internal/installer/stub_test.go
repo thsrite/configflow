@@ -484,7 +484,7 @@ func gatewayCoreStub(c *stubCall) {
 		c.exit(0)
 	}
 	if c.has("--version") {
-		c.println("oxidns 1.6.1")
+		c.println("oxidns 1.7.1")
 		c.exit(0)
 	}
 	c.log("core-check " + c.name + " " + c.joined())
