@@ -47,6 +47,7 @@ var stateFields = []struct {
 }{
 	{"servers", []string{"tag", "protocol"}, map[string]bool{"requests": true, "failed": true, "inflight": true, "latency_sum_ms": true, "latency_count": true}},
 	{"caches", []string{"tag"}, map[string]bool{"lookups": true, "fresh_hits": true, "stale_hits": true, "misses": true, "expired": true, "entries": true}},
+	{"balance", []string{"tag", "executor"}, map[string]bool{"selected": true, "errors": true}},
 	{"upstreams", []string{"tag", "upstream"}, map[string]bool{"requests": true, "failed": true, "latency_sum_ms": true, "latency_count": true}},
 }
 
@@ -222,12 +223,15 @@ func DecodeState(raw []byte) (*DashboardState, error) {
 
 func decodeObservations(raw []byte) (*Observations, error) {
 	var fields model.Fields
-	if jsondecode.Unmarshal(raw, &fields) != nil || !exactFields(fields, "servers", "caches", "upstreams") {
+	if jsondecode.Unmarshal(raw, &fields) != nil || !(exactFields(fields, "servers", "caches", "upstreams") || exactFields(fields, "servers", "caches", "upstreams", "balance")) {
 		return nil, stateInvalid()
 	}
 	total := 0
 	for _, family := range stateFields {
-		raw, _ := fields.Get(family.family)
+		raw, present := fields.Get(family.family)
+		if !present && family.family == "balance" {
+			continue
+		}
 		var rows []json.RawMessage
 		if jsondecode.Unmarshal(raw, &rows) != nil || rows == nil {
 			return nil, stateInvalid()
@@ -250,7 +254,7 @@ func decodeObservations(raw []byte) (*Observations, error) {
 			var identity groupKey
 			for i, key := range family.labels {
 				text := fieldText(row, key)
-				if runeLen(text) == 0 || runeLen(text) > 16384 {
+				if runeLen(text) == 0 || runeLen(text) > 16384 || family.family == "balance" && !validRecorderTag(text) {
 					return nil, stateInvalid()
 				}
 				if i == 0 {

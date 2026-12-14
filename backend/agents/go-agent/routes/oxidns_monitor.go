@@ -12,7 +12,10 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -272,6 +275,8 @@ func oxMonitorBadQuery() *oxMonitorError {
 	return oxMonitorFail(http.StatusBadRequest, "INVALID_QUERY", "Invalid or unsupported monitoring query parameters")
 }
 
+var oxIPFragment = regexp.MustCompile(`^[0-9a-fA-F:.]{1,45}$`)
+
 func oxMonitorParseQuery(raw string, detail bool) (string, url.Values, *oxMonitorError) {
 	if len(raw) > 8192 {
 		return "", nil, oxMonitorBadQuery()
@@ -333,13 +338,21 @@ func oxMonitorParseQuery(raw string, detail bool) (string, url.Values, *oxMonito
 			// OxiDNS records use display text such as "No Error". Keep its
 			// spelling and internal spaces; the server handles UI aliases.
 			values.Set(key, strings.TrimSpace(value))
-		case "qname", "client_ip", "matcher_tag", "qtype":
+		case "client_ip_contains":
+			if !oxIPFragment.MatchString(value) {
+				return "", nil, oxMonitorBadQuery()
+			}
+		case "rcode_bucket":
+			if value != "_ERROR" && value != "_NO_RESPONSE" && value != "_UNKNOWN" {
+				return "", nil, oxMonitorBadQuery()
+			}
+		case "qname", "qname_exact", "client_ip", "matcher_tag", "qtype":
 			if len(value) > 512 {
 				return "", nil, oxMonitorBadQuery()
 			}
 			value = strings.TrimSpace(value)
-			if key == "client_ip" && value != "" && net.ParseIP(value) == nil {
-				return "", nil, oxMonitorBadQuery()
+			if key == "qname_exact" && value != "" && !strings.HasSuffix(value, ".") {
+				value += "."
 			}
 			if key == "qtype" {
 				value = strings.ToUpper(value)
@@ -348,6 +361,25 @@ func oxMonitorParseQuery(raw string, detail bool) (string, url.Values, *oxMonito
 		default:
 			return "", nil, oxMonitorBadQuery()
 		}
+	}
+	if values.Has("client_ip") && values.Has("client_ip_contains") ||
+		values.Has("qname") && values.Has("qname_exact") ||
+		values.Has("rcode") && values.Has("rcode_bucket") {
+		return "", nil, oxMonitorBadQuery()
+	}
+	// ConfigFlow's historical client_ip is exact. Translate only after
+	// validating every input key to avoid collisions with core parameters.
+	if value := values.Get("client_ip"); value != "" {
+		ip, err := netip.ParseAddr(value)
+		if err != nil || ip.Zone() != "" {
+			return "", nil, oxMonitorBadQuery()
+		}
+		values.Set("client_ip_exact", ip.String())
+		values.Del("client_ip")
+	}
+	if fragment := values.Get("client_ip_contains"); fragment != "" {
+		values.Set("client_ip", fragment)
+		values.Del("client_ip_contains")
 	}
 	if values.Has("since_ms") && values.Has("until_ms") {
 		since, _ := strconv.ParseUint(values.Get("since_ms"), 10, 64)
@@ -557,6 +589,9 @@ func oxMonitorValidJSON(path string, data []byte) bool {
 	if json.Unmarshal(object["ok"], &ok) != nil || !ok {
 		return false
 	}
+	if strings.HasSuffix(path, "/stats/timeseries") || strings.HasSuffix(path, "/stats/plugins") {
+		return true // writeInsights narrows these two envelopes before forwarding.
+	}
 	if strings.HasSuffix(path, "/stats/top_clients") {
 		var sample uint64
 		var rows []struct {
@@ -605,22 +640,67 @@ func oxMonitorRequestError(ctx context.Context, err error) *oxMonitorError {
 	return oxMonitorFail(http.StatusBadGateway, "CORE_UNREACHABLE", "Cannot reach the OxiDNS API")
 }
 
-// The core's client_ip filter is a substring search. Apply numeric IP equality
-// over successive core pages, retaining the last scanned cursor even when a
-// sparse match reaches the scan bound. Request only the remaining row count so
-// no unreturned matches can be skipped at the end of a core page.
-func (config *oxMonitorConfig) exactIPRecords(ctx context.Context, client *http.Client, path string, query url.Values) ([]byte, *oxMonitorError) {
-	selected := net.ParseIP(query.Get("client_ip"))
-	if selected == nil {
-		return nil, oxMonitorBadQuery()
+// OxiDNS 1.6 silently ignores unknown query and cache filter keys.
+// Enable native filtering only for known compatible versions.
+func oxSupportsV17(health []byte) bool {
+	var status struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(health, &status) != nil {
+		return false
+	}
+	parts := strings.SplitN(strings.TrimPrefix(status.Version, "v"), ".", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	major, err1 := strconv.ParseUint(parts[0], 10, 32)
+	minor, err2 := strconv.ParseUint(parts[1], 10, 32)
+	return err1 == nil && err2 == nil && (major > 1 || major == 1 && minor >= 7)
+}
+
+type oxLegacyQuestion struct {
+	Name string `json:"name"`
+}
+
+type oxLegacyRecord struct {
+	ClientIP    string             `json:"client_ip"`
+	Questions   []oxLegacyQuestion `json:"questions_json"`
+	Rcode       *string            `json:"rcode"`
+	Error       *string            `json:"error"`
+	HasResponse bool               `json:"has_response"`
+}
+
+func (r oxLegacyRecord) bucket() string {
+	switch {
+	case r.Rcode != nil:
+		return ""
+	case r.Error != nil:
+		return "_ERROR"
+	case !r.HasResponse:
+		return "_NO_RESPONSE"
+	default:
+		return "_UNKNOWN"
+	}
+}
+
+// Ask for only the remaining number of rows. If sparse matches hit the page
+// bound the last scanned cursor still resumes without skipping any matches.
+func (config *oxMonitorConfig) legacyRecords(ctx context.Context, client *http.Client, path string, query url.Values) ([]byte, *oxMonitorError) {
+	selected := net.ParseIP(query.Get("client_ip_exact"))
+	query.Del("client_ip_exact")
+	qname, bucket := query.Get("qname_exact"), query.Get("rcode_bucket")
+	query.Del("qname_exact")
+	query.Del("rcode_bucket")
+	if qname != "" {
+		query.Set("qname", qname)
 	}
 	wanted, _ := strconv.Atoi(query.Get("limit"))
 	if wanted <= 0 || wanted > 100 {
 		return nil, oxMonitorBadQuery()
 	}
-	if selected.To4() != nil {
+	if selected != nil && selected.To4() != nil {
 		query.Set("client_ip", selected.String())
-	} else {
+	} else if selected != nil {
 		// Textual IPv6 compression/casing differs; a broad IPv6 prefilter
 		// avoids dropping numerically equal addresses before comparison.
 		query.Set("client_ip", ":")
@@ -646,15 +726,19 @@ func (config *oxMonitorConfig) exactIPRecords(ctx context.Context, client *http.
 			return nil, oxMonitorFail(http.StatusBadGateway, "INVALID_RESPONSE", "OxiDNS API returned an invalid query page")
 		}
 		for _, row := range result.Records {
-			var record struct {
-				ClientIP string `json:"client_ip"`
-			}
+			var record oxLegacyRecord
 			if json.Unmarshal(row, &record) != nil {
 				return nil, oxMonitorFail(http.StatusBadGateway, "INVALID_RESPONSE", "OxiDNS API returned an invalid query record")
 			}
-			if selected.Equal(net.ParseIP(record.ClientIP)) {
-				records = append(records, row)
+			if selected != nil && !selected.Equal(net.ParseIP(record.ClientIP)) || bucket != "" && record.bucket() != bucket {
+				continue
 			}
+			if qname != "" && !slices.ContainsFunc(record.Questions, func(q oxLegacyQuestion) bool {
+				return strings.EqualFold(q.Name, qname)
+			}) {
+				continue
+			}
+			records = append(records, row)
 		}
 		next = result.NextCursor
 		if next == nil {
@@ -695,6 +779,7 @@ func oxMonitorHandlerWithSources(cfg *Config, sources *oxSourceCache) http.Handl
 		overview := path == "/api/oxidns/overview"
 		rankings := path == "/api/oxidns/rankings"
 		clients := path == "/api/oxidns/clients"
+		insights := path == "/api/oxidns/insights"
 		detail := strings.HasPrefix(path, "/api/oxidns/queries/")
 		id := ""
 		if detail {
@@ -705,7 +790,7 @@ func oxMonitorHandlerWithSources(cfg *Config, sources *oxSourceCache) http.Handl
 				return
 			}
 		}
-		if (!overview && !rankings && !clients && !detail && path != "/api/oxidns/queries") || r.URL.EscapedPath() != path {
+		if (!overview && !rankings && !clients && !insights && !detail && path != "/api/oxidns/queries") || r.URL.EscapedPath() != path {
 			oxMonitorWriteError(w, oxMonitorFail(http.StatusNotFound, "NOT_FOUND", "Unknown monitoring endpoint"))
 			return
 		}
@@ -720,6 +805,8 @@ func oxMonitorHandlerWithSources(cfg *Config, sources *oxSourceCache) http.Handl
 			var queryErr *oxMonitorError
 			if rankings {
 				recorder, query, queryErr = oxMonitorParseRankings(r.URL.RawQuery)
+			} else if insights {
+				recorder, query, queryErr = oxMonitorParseInsights(r.URL.RawQuery)
 			} else if clients {
 				recorder, query, queryErr = oxMonitorParseClients(r.URL.RawQuery)
 			} else {
@@ -731,7 +818,7 @@ func oxMonitorHandlerWithSources(cfg *Config, sources *oxSourceCache) http.Handl
 			}
 		}
 		config, configErr := loadOxiDNSMonitorConfig(cfg)
-		wantSources := !overview && !rankings && !clients && !detail && r.Header.Get(oxSourceHeader) == "1"
+		wantSources := !overview && !rankings && !clients && !insights && !detail && r.Header.Get(oxSourceHeader) == "1"
 		if configErr != nil {
 			if wantSources {
 				sources.reset()
@@ -785,15 +872,24 @@ func oxMonitorHandlerWithSources(cfg *Config, sources *oxSourceCache) http.Handl
 			oxMonitorWriteError(w, err)
 			return
 		}
+		if insights {
+			config.writeInsights(ctx, w, client, tag, query)
+			return
+		}
 		var sourceStream *oxSourceStream
-		if wantSources {
+		extended := query.Has("client_ip_exact") || query.Get("qname_exact") != "" || query.Has("rcode_bucket")
+		var native bool
+		if wantSources || extended {
 			healthCtx, healthCancel := context.WithTimeout(ctx, 500*time.Millisecond)
 			health, healthErr := config.fetch(healthCtx, client, "/api/health", nil, oxMonitorJSONLimit, true)
 			healthCancel()
-			if healthErr == nil && oxSourceInstance(health) != "" {
-				sourceStream = sources.subscribe(config, tag, oxSourceInstance(health))
-			} else {
-				sources.reset()
+			native = extended && healthErr == nil && oxSupportsV17(health)
+			if wantSources {
+				if instance := oxSourceInstance(health); healthErr == nil && instance != "" {
+					sourceStream = sources.subscribe(config, tag, instance)
+				} else {
+					sources.reset()
+				}
 			}
 		}
 		corePath := "/api/plugins/" + tag + "/records"
@@ -803,8 +899,8 @@ func oxMonitorHandlerWithSources(cfg *Config, sources *oxSourceCache) http.Handl
 			corePath = "/api/plugins/" + tag + "/stats/top_clients"
 		}
 		var data []byte
-		if !detail && !clients && query.Get("client_ip") != "" {
-			data, err = config.exactIPRecords(ctx, client, corePath, query)
+		if extended && !native {
+			data, err = config.legacyRecords(ctx, client, corePath, query)
 		} else {
 			data, err = config.fetch(ctx, client, corePath, query, oxMonitorJSONLimit, true)
 		}

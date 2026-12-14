@@ -105,6 +105,7 @@ GET	/api/agents/<agent_id>/traffic/stats	agents.get_agent_traffic_stats
 GET	/api/agents/<agent_id>/traffic/trend	agents.get_agent_traffic_trend
 GET	/api/agents/<agent_id>/oxidns/overview	agents.get_oxidns_overview
 POST	/api/agents/<agent_id>/oxidns/dashboard/reset	agents.reset_oxidns_dashboard
+GET	/api/agents/<agent_id>/oxidns/insights	agents.get_oxidns_insights
 GET	/api/agents/<agent_id>/oxidns/clients	agents.get_oxidns_clients
 GET	/api/agents/<agent_id>/oxidns/queries	agents.get_oxidns_queries
 GET	/api/agents/<agent_id>/oxidns/queries/<record_id>	agents.get_oxidns_query
@@ -118,6 +119,8 @@ GET,PUT,PATCH,DELETE,POST	/api/agents/<agent_id>/mihomo/<path:resource>	agents.m
 GET,POST	/api/agents/<agent_id>/oxidns/rules/update	agents.update_oxidns_rules
 GET	/api/agents/<agent_id>/oxidns/cache	agents.oxidns_cache
 POST	/api/agents/<agent_id>/oxidns/cache/flush	agents.oxidns_cache
+POST	/api/agents/<agent_id>/oxidns/cache/entries	agents.oxidns_cache_entries
+POST	/api/agents/<agent_id>/oxidns/cache/entries/delete	agents.oxidns_cache_delete
 GET,POST	/api/agents/<agent_id>/linux-gateway/<operation>	agents.linux_gateway_operation
 GET,POST	/api/agents/gateway-forwarding	agents.agent_gateway_forwarding
 GET	/api/agents/core-download/<filename>	agents.download_core

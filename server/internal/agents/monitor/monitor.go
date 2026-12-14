@@ -18,8 +18,10 @@ import (
 
 // Versions, limits and timings of oxidns_monitor.py.
 const (
-	MinAgentVersion          = "1.7.0-go"
-	MinClientsAgentVersion   = "1.7.1-go"
+	MinAgentVersion        = "1.7.0-go"
+	MinClientsAgentVersion = "1.7.1-go"
+	// InsightsAgentVersion is the first Agent with extended OxiDNS monitoring.
+	InsightsAgentVersion     = "1.9.9-go"
 	MinDashboardAgentVersion = "1.8.14-go"
 	ClientSampleLimit        = 10000
 	RankingWindowMS          = 24 * 3600 * 1000
@@ -93,6 +95,8 @@ func upgradeRequired(minVersion string) *Error {
 	switch minVersion {
 	case MinClientsAgentVersion:
 		feature = msgClientsFeature
+	case InsightsAgentVersion:
+		feature = msgInsightsFeature
 	case MinDashboardAgentVersion:
 		feature = msgDashboardFeature
 	}
@@ -224,7 +228,7 @@ func QueryParams(args [][2]string, detail bool) (query, error) {
 	allowed := map[string]bool{"recorder": true}
 	if !detail {
 		for _, key := range []string{"limit", "cursor", "qname", "qtype", "client_ip", "rcode", "status", "since_ms",
-			"until_ms", "matcher_tag"} {
+			"until_ms", "matcher_tag", "qname_exact", "client_ip_contains", "rcode_bucket"} {
 			allowed[key] = true
 		}
 	}
@@ -269,6 +273,22 @@ func QueryParams(args [][2]string, detail bool) (query, error) {
 			if runeLen(value) > 256 || strings.ContainsAny(value, "/?#\\") {
 				return nil, invalidQuery()
 			}
+		case "qname_exact":
+			if !strings.HasSuffix(value, ".") {
+				value += "."
+			}
+			if len(value) > 512 || hasControl(value) {
+				return nil, invalidQuery()
+			}
+		case "client_ip_contains":
+			if !ipFragmentRE.MatchString(value) {
+				return nil, invalidQuery()
+			}
+		case "rcode_bucket":
+			value = strings.ToUpper(value)
+			if !slices.Contains([]string{"_ERROR", "_NO_RESPONSE", "_UNKNOWN"}, value) {
+				return nil, invalidQuery()
+			}
 		case "client_ip":
 			if strings.Contains(value, "%") {
 				return nil, invalidQuery()
@@ -292,6 +312,13 @@ func QueryParams(args [][2]string, detail bool) (query, error) {
 			}
 		}
 		result = result.set(key, value)
+	}
+	for _, pair := range [][2]string{{"qname", "qname_exact"}, {"client_ip", "client_ip_contains"}, {"rcode", "rcode_bucket"}} {
+		_, left := result.get(pair[0])
+		_, right := result.get(pair[1])
+		if left && right {
+			return nil, invalidQuery()
+		}
 	}
 	since, okSince := result.get("since_ms")
 	until, okUntil := result.get("until_ms")
@@ -356,14 +383,15 @@ func ClientParams(args [][2]string) (query, error) {
 }
 
 var (
-	instanceRE = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
-	reasonRE   = regexp.MustCompile(`^[a-z_]{1,64}$`)
-	recorderRE = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?)*$`)
-	cursorRE   = regexp.MustCompile(`^[0-9]{1,16}:[1-9][0-9]{0,15}$`)
-	digits16RE = regexp.MustCompile(`^[0-9]{1,16}$`)
-	qtypeRE    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
-	rcodeRE    = regexp.MustCompile(`^[A-Za-z0-9 _-]{1,64}$`)
-	recordIDRE = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
+	instanceRE   = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
+	reasonRE     = regexp.MustCompile(`^[a-z_]{1,64}$`)
+	recorderRE   = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?)*$`)
+	cursorRE     = regexp.MustCompile(`^[0-9]{1,16}:[1-9][0-9]{0,15}$`)
+	digits16RE   = regexp.MustCompile(`^[0-9]{1,16}$`)
+	ipFragmentRE = regexp.MustCompile(`^[0-9a-fA-F:.]{1,45}$`)
+	qtypeRE      = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+	rcodeRE      = regexp.MustCompile(`^[A-Za-z0-9 _-]{1,64}$`)
+	recordIDRE   = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
 )
 
 var nowUTC = func() time.Time { return time.Now().UTC() }

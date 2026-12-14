@@ -102,7 +102,7 @@ func checkpointStatistics(ctx context.Context, m Registry, id, deploymentID, exp
 	next.Generation = tokenHex()
 	next.Pending = pending
 	if next.Carried == nil {
-		next.Carried = observationsOf([3][]metricSeries{})
+		next.Carried = observationsOf(metricFamilies{})
 	}
 	return compareDashboardState(ctx, m, store, id, previous.Generation, &next, func(held context.Context) error { return verifyNativePublication(held, m, id, digest, pending) })
 }

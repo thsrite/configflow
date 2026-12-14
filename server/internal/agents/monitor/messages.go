@@ -42,6 +42,7 @@ const msgCompletionUnavailable = "OxiDNS 发布后统计暂未接续，将在下
 
 // Messages is MESSAGES.
 var Messages = map[string]string{
+	"INSIGHTS_UNAVAILABLE":    "查询分析需要 OxiDNS 1.7.1 或更新版本，请检查核心版本和查询记录设置。",
 	"UPGRADE_REQUIRED":        "请将此 Agent 升级到 1.7.0-go 或更新版本后使用 DNS 监控。",
 	"API_NOT_CONFIGURED":      "OxiDNS 管理 API 未启用。请在 OxiDNS 设置的「API / 日志」中开启，保存后发布到此 Agent。",
 	"RECORDER_NOT_CONFIGURED": "查询记录未启用，请在 OxiDNS 设置中开启查询记录并推送配置。",
@@ -74,6 +75,10 @@ var panelResourceFeature = map[string]string{"providers/proxy/delay": "订阅节
 
 // CacheMessages is MESSAGES of oxidns_cache.py.
 var CacheMessages = map[string]string{
+	"CACHE_SELECTION_INVALID":   "请检查缓存选择和筛选条件。域名可填片段，应答 IP 需填写完整的 IPv4 或 IPv6 地址。",
+	"CACHE_ENTRY_GONE":          "这条缓存已过期或已被删除，请刷新列表。",
+	"CACHE_ENTRIES_UNSUPPORTED": "当前核心不支持此缓存操作，请升级 OxiDNS 至 1.7.1 或更新版本。",
+
 	"UPGRADE_REQUIRED":        "请将此 Agent 升级到 " + CacheMinAgentVersion + " 或更新版本后清理缓存。",
 	"AGENT_NOT_FOUND":         "未找到这台 Agent。",
 	"WRONG_SERVICE":           "清理缓存仅适用于 OxiDNS Agent。",
@@ -145,6 +150,7 @@ func rankingReason(code string) string {
 const (
 	msgDNSMonitor         = "DNS 监控"
 	msgClientsFeature     = "客户端 IP 选择与筛选"
+	msgInsightsFeature    = "OxiDNS 面板新功能"
 	msgDashboardFeature   = "DNS 排行与统计重置"
 	msgLogLevel           = "日志等级只能是 debug、info、warning 或 error。"
 	msgTestURL            = "测速地址必须是 http(s) 链接。"

@@ -8,7 +8,7 @@ import (
 )
 
 func FuzzDashboardStateRoundTrip(f *testing.F) {
-	state := &DashboardState{Schema: 1, Generation: strings.Repeat("a", 32), StartedAtMS: 1000, Reason: "initial", Target: strings.Repeat("b", 64), InstanceID: "core", SourceRevision: strings.Repeat("c", 64), RuntimeRevision: strings.Repeat("d", 64), Baseline: observationsOf([3][]metricSeries{})}
+	state := &DashboardState{Schema: 1, Generation: strings.Repeat("a", 32), StartedAtMS: 1000, Reason: "initial", Target: strings.Repeat("b", 64), InstanceID: "core", SourceRevision: strings.Repeat("c", 64), RuntimeRevision: strings.Repeat("d", 64), Baseline: observationsOf(metricFamilies{})}
 	raw, err := json.Marshal(state)
 	if err != nil {
 		f.Fatal(err)
@@ -17,7 +17,7 @@ func FuzzDashboardStateRoundTrip(f *testing.F) {
 		f.Add(seed)
 	}
 	state.Schema = 2
-	state.Carried = observationsOf([3][]metricSeries{})
+	state.Carried = observationsOf(metricFamilies{})
 	state.Pending = &PendingPublication{DeploymentID: "dep-1", ExpectedRevision: strings.Repeat("e", 64), CollectedAtMS: 2000, Totals: state.Baseline}
 	checkpoint, err := json.Marshal(state)
 	if err != nil {

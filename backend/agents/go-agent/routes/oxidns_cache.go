@@ -87,6 +87,10 @@ func OxiDNSCacheHandler(cfg *Config) http.HandlerFunc {
 			oxMonitorWriteError(w, oxMonitorFail(http.StatusBadRequest, "INVALID_REQUEST", "Cache operations do not accept parameters"))
 			return
 		}
+		if r.URL.Path == cacheEntriesPath || r.URL.Path == cacheDeletePath {
+			oxCacheEntries(w, r, cfg)
+			return
+		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, oxCacheRequestLimit+1))
 		if err != nil || len(body) > oxCacheRequestLimit {
 			oxMonitorWriteError(w, oxMonitorFail(http.StatusBadRequest, "INVALID_REQUEST", "Invalid cache request"))
