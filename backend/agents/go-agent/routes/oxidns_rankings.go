@@ -288,6 +288,9 @@ func oxMonitorParseRankings(raw string) (string, url.Values, *oxMonitorError) {
 	if queryErr != nil {
 		return "", nil, queryErr
 	}
+	if err := oxMonitorStatsWindow(query, true); err != nil {
+		return "", nil, err
+	}
 	query.Set("limit", strconv.Itoa(rows))
 	return recorder, query, nil
 }
@@ -299,9 +302,10 @@ type oxRankingRow struct {
 }
 
 type oxRankingGroup struct {
-	SampleSize uint64         `json:"sample_size"`
-	Rows       []oxRankingRow `json:"rows"`
-	AtLimit    bool           `json:"at_limit"`
+	SampleSize      uint64         `json:"sample_size"`
+	Rows            []oxRankingRow `json:"rows"`
+	AtLimit         bool           `json:"at_limit"`
+	SampleTruncated *bool          `json:"sample_truncated,omitempty"`
 }
 
 type oxMonitorRuntime struct {
@@ -341,14 +345,19 @@ func (config *oxMonitorConfig) runtimeSnapshot(ctx context.Context, client *http
 func oxDecodeRanking(data []byte, clients bool, rows int) (oxRankingGroup, *oxMonitorError) {
 	bad := oxMonitorFail(http.StatusBadGateway, "INVALID_RESPONSE", "OxiDNS API returned invalid ranking statistics")
 	var core struct {
-		OK         bool            `json:"ok"`
-		SampleSize *uint64         `json:"sample_size"`
-		Rows       *[]oxRankingRow `json:"rows"`
+		OK              bool            `json:"ok"`
+		SampleSize      *uint64         `json:"sample_size"`
+		SampleTruncated json.RawMessage `json:"sample_truncated"`
+		Rows            *[]oxRankingRow `json:"rows"`
 	}
 	if json.Unmarshal(data, &core) != nil || !core.OK || core.SampleSize == nil || core.Rows == nil || *core.SampleSize > oxMonitorClientSampleLimit || len(*core.Rows) > rows {
 		return oxRankingGroup{}, bad
 	}
-	result := oxRankingGroup{*core.SampleSize, *core.Rows, *core.SampleSize == oxMonitorClientSampleLimit}
+	truncated, valid := oxMonitorSampleTruncated(core.SampleTruncated, *core.SampleSize)
+	if !valid {
+		return oxRankingGroup{}, bad
+	}
+	result := oxRankingGroup{SampleSize: *core.SampleSize, Rows: *core.Rows, AtLimit: *core.SampleSize == oxMonitorClientSampleLimit, SampleTruncated: truncated}
 	seen := map[string]bool{}
 	var clientTotal uint64
 	for index := range result.Rows {
@@ -383,7 +392,13 @@ func oxMergeRankings(groups []oxRankingGroup, rows int) oxRankingGroup {
 	}
 	result := oxRankingGroup{Rows: []oxRankingRow{}}
 	counts := map[string]uint64{}
+	known, truncated := true, false
 	for _, group := range groups {
+		if group.SampleTruncated == nil {
+			known = false
+		} else if *group.SampleTruncated {
+			truncated = true
+		}
 		result.SampleSize += group.SampleSize
 		for _, row := range group.Rows {
 			counts[row.Key] += row.Count
@@ -391,6 +406,10 @@ func oxMergeRankings(groups []oxRankingGroup, rows int) oxRankingGroup {
 	}
 	if result.SampleSize > oxMonitorClientSampleLimit {
 		result.SampleSize = oxMonitorClientSampleLimit
+		truncated = true
+	}
+	if known {
+		result.SampleTruncated = &truncated
 	}
 	result.AtLimit = result.SampleSize == oxMonitorClientSampleLimit
 	for key, count := range counts {
@@ -453,9 +472,6 @@ func (config *oxMonitorConfig) writeRankings(w http.ResponseWriter, ctx context.
 		return
 	}
 	collectedAt := time.Now().UnixMilli()
-	if !query.Has("until_ms") {
-		query.Set("until_ms", strconv.FormatInt(collectedAt, 10))
-	}
 	fetch := func(kind string, params url.Values) (oxRankingGroup, *oxMonitorError) {
 		// Validate the bounded top response independently: the existing client
 		// picker requests every bucket and requires their sum to equal sample.
@@ -507,6 +523,9 @@ func (config *oxMonitorConfig) writeRankings(w http.ResponseWriter, ctx context.
 		}
 		group := oxMergeRankings(groups, rows)
 		blocked = map[string]any{"available": true, "reason": reason, "matcher_tags": matchers, "sample_size": group.SampleSize, "rows": group.Rows, "at_limit": group.AtLimit}
+		if group.SampleTruncated != nil {
+			blocked["sample_truncated"] = *group.SampleTruncated
+		}
 		if len(matchers) == 1 {
 			blocked["matcher_tag"] = matchers[0]
 		}

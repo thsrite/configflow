@@ -13,7 +13,8 @@ import (
 )
 
 func readSlot(ctx context.Context, m Registry, a *model.Agent, recorder string, since, until int64) (*Slot, error) {
-	fields, err := requestNative(ctx, m, a, "rankings", query{{"recorder", recorder}, {"since_ms", strconv.FormatInt(since*1000, 10)}, {"until_ms", strconv.FormatInt(until*1000, 10)}, {"rows", strconv.Itoa(RankingRows)}}, HistoryAgentVersion)
+	// OxiDNS includes both bounds. Keep adjacent history slots disjoint.
+	fields, err := requestNative(ctx, m, a, "rankings", query{{"recorder", recorder}, {"since_ms", strconv.FormatInt(since*1000, 10)}, {"until_ms", strconv.FormatInt(until*1000-1, 10)}, {"rows", strconv.Itoa(RankingRows)}}, HistoryAgentVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +48,7 @@ func readSlot(ctx context.Context, m Registry, a *model.Agent, recorder string, 
 	}
 	atLimit := false
 	for _, section := range sections {
-		atLimit = atLimit || section.AtLimit
+		atLimit = atLimit || section.limited()
 	}
 	if atLimit && until-since > RankingMinSlot {
 		middle := since + floorDiv(until-since, 2)

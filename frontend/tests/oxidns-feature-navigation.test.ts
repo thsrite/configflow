@@ -15,7 +15,7 @@ describe('OxiDNS functional navigation categories', () => {
       expect(category, key).not.toBe('advanced');
       expect(categoryIds.has(category), key).toBe(true);
     }
-    expect(oxidnsPluginCatalog).toHaveLength(65);
+    expect(oxidnsPluginCatalog).toHaveLength(68);
     for (const plugin of oxidnsPluginCatalog) {
       const category = getOxidnsPluginCategory(plugin.type);
       expect(category, plugin.type).not.toBe('advanced');
@@ -32,6 +32,9 @@ describe('OxiDNS functional navigation categories', () => {
     expect(getOxidnsPluginCategory('reverse_lookup')).toBe('cache');
     expect(getOxidnsPluginCategory('sequence')).toBe('routing');
     expect(getOxidnsPluginCategory('fallback')).toBe('routing');
+    expect(getOxidnsPluginCategory('load_balance')).toBe('routing');
+    expect(getOxidnsPluginCategory('has_cname')).toBe('routing');
+    expect(getOxidnsPluginCategory('edns_filter')).toBe('features');
     expect(getOxidnsPluginCategory('ip_selector')).toBe('features');
     expect(getOxidnsPluginCategory('ros_address_list')).toBe('features');
     expect(getOxidnsGlobalCategory('api')).toBe('runtime');

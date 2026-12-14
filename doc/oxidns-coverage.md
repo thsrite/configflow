@@ -3,8 +3,8 @@
 ## 对照基准
 
 - 官方文档：[全局配置](https://oxidns.org/configuration/global/)、[插件总览](https://oxidns.org/plugin-reference/overview/)及各插件字段说明。
-- 官方源码：[svenshi/oxidns，bd183f69348aa9c78c3b92bddbce28651d2bf66e](https://github.com/svenshi/oxidns/tree/bd183f69348aa9c78c3b92bddbce28651d2bf66e)。该提交的 Cargo 包版本为 **1.6.1**。
-- 对照日期：2026-10-16。
+- 官方源码：[svenshi/oxidns，acc6155beec9c99bb77e3c792a681a84dcb7cb12](https://github.com/svenshi/oxidns/tree/acc6155beec9c99bb77e3c792a681a84dcb7cb12)。该提交的 Cargo 包版本为 **1.7.1**。
+- 对照日期：2026-12-14。
 - 字段目录：`frontend/src/lib/oxidnsSchema.ts`，全局与每个插件均带中文说明和官方文档入口。
 
 ## 覆盖范围
@@ -12,17 +12,29 @@
 | 范围 | 数量 | 表达方式 |
 | --- | ---: | --- |
 | server | 4 | UDP、TCP / DoT、HTTP / DoH / HTTP3、QUIC / DoQ |
-| executor | 35 | 编排、转发、缓存、响应处理、观测、系统联动和维护 |
-| matcher | 20 | 请求、响应、环境、时间、限速、组合与表达式 |
+| executor | 37 | 编排、转发、缓存、响应处理、观测、系统联动和维护 |
+| matcher | 21 | 请求、响应、环境、时间、限速、组合与表达式 |
 | provider | 6 | 静态/动态域名、AdGuard、GeoSite、IP、GeoIP |
-| 官方插件合计 | **65** | 每种类型都有对应表单字段目录 |
-| 插件具名字段路径 | **288** | 包括数组内对象、TLS、缓存、持久地址等嵌套路径 |
+| 官方插件合计 | **68** | 每种类型都有对应表单字段目录 |
+| 插件具名字段路径 | **299** | 包括数组内对象、TLS、缓存、持久地址等嵌套路径 |
 | 全局具名字段路径 | **39** | runtime、log、network、api、include；动态 profile 名按通配路径计数 |
 | 单个 DNS 上游参数 | **17** | 同一份字段目录供模板上游卡片与完整配置复用 |
 
-字段路径数量包含容器字段，例如 `cache` 和 `cache.enabled` 分别计数；不重复计算数组中的多条实例。数组、字符串及无参数插件本身不算具名字段，但均包含在 65 种插件中。
+字段路径数量包含容器字段，例如 `cache` 和 `cache.enabled` 分别计数；不重复计算数组中的多条实例。数组、字符串及无参数插件本身不算具名字段，但均包含在 68 种插件中。
 
-全部 **286 个**官方字段标题/示例配置路径都能在目录中定位。另加入同一提交源码支持的 `upgrade.allow_prerelease` 与 `ip_selector.reorder_only`；后者是 DNSSEC 策略兼容项，建议优先使用 `dnssec_policy`。对 **41 个 YAML 反序列化对象结构体**比对了字段集合，没有遗漏或额外无效字段。两个双栈优选插件共享同一结构体。
+## 从 1.6.1 升级
+
+[1.7.0 发布说明](https://github.com/svenshi/oxidns/releases/tag/v1.7.0)列出了以下新增功能和行为变化。[1.7.1](https://github.com/svenshi/oxidns/releases/tag/v1.7.1) 沿用相同的 YAML 字段和默认值。旧草稿不会自动补入新字段。先升级目标设备上的 OxiDNS，再启用新功能。
+
+- 在「完整参数 → 分流规则」添加 `load_balance`，可按顺序轮询、等概率随机或按权重随机选择一个执行器。每个 `executors[].exec` 填唯一的执行器标签，不加 `$`。要在失败时切换备用，请另配 `fallback`。
+- 在同一分组添加 `has_cname`，也可直接把它写在 `matches` 中。它只检查应答区有没有 CNAME 记录，不需要参数。
+- 在「完整参数 → 特色功能」添加 `edns_filter`，并在执行链中用 `$标签` 引用。请求选项依次经过 `policy`、`allowlist` 和 `denylist`。默认在退出时恢复整份请求。要过滤 `ecs_handler` 新添的网段信息，请将过滤器放在它之后。
+- 在「完整参数 → 分流规则」选择 Hosts 实例。省略 `format` 时继续按「域名规则 IP」读取。改成 `standard` 后，所有内联条目与文件都要按「IP 主机名 别名」排列，同名主机的地址会合并去重。常用设置会按当前格式提示写法，切换格式不会自动转换文本。
+- 「特色功能」中的域名学习可将 `rule_kind` 设为 `registrable_domain`。例如查询 `api.example.co.uk` 会学习 `example.co.uk` 及其子域。公共后缀本身和未知后缀会跳过。
+- 「常用设置 → 特色功能 → RouterOS 主机路由」支持 `scope`（1–255）和 `target_scope`（0–255）。两项都可留空。移除后，已有路由保留当前值，新路由采用 RouterOS 默认值。
+- **检查备用等待时间。** 省略 `fallback.threshold` 仍默认等待 500 毫秒，明确填 0 现在可立即执行和采用备用结果。旧配置中填了 0 且希望保持原有延迟时，请在「常用设置 → DNS 上游」改为 500。
+- `ecs_handler.forward: false` 移除原有 ECS 后，IN 类查询依次尝试固定的 `preset` 和 `send` 提供的客户端地址。其他查询类型不会生成 ECS。
+- 缓存先恢复快照再开始服务。已有快照读取失败时，内存缓存仍可用，自动保存会暂停。修复或移走问题文件后，重载或重启可恢复持久化。
 
 ## 全局配置
 
@@ -46,7 +58,7 @@
 
 1. 在配置生成页选择 OxiDNS，打开设置。常用设置、完整参数和 YAML 编辑同一份配置，统一保存。
 2. 旧版迁移以原来生效的配置为准；未生效的完整配置草稿另存为可下载备份。原模板选项已合并到常用设置，不再提供独立模板工具；只更新主动修改的字段，未知值与手工插件保留。
-3. 「完整参数」左侧按功能分类，右侧编辑当前分组；未配置功能也可直接添加。常用设置直接编辑实际参数，切换视图不重建配置树。点击「添加参数」或「添加插件」，可按名称、参数键或用途搜索，查看说明后点选即添加；每个字段和折叠标题旁仍有小问号说明。
+3. 「完整参数」左侧按功能分类，右侧编辑当前分组；未配置功能也可直接添加。常用设置直接编辑实际参数，切换视图不重建配置树。点击「添加参数」或「添加自定义实例」，可按名称、参数键或用途搜索，查看说明后点选即添加；每个字段和折叠标题旁仍有小问号说明。
 4. 「附加文件」支持文本编辑、文件上传和 YAML 列表。文件按字节保留，UTF-8 和 Base64 均可；单文件 16 MiB、总量 64 MiB、最多 256 个。
 5. 相对资源路径需随配置打包；`include` 必须引用附加文件，打包时按官方顺序展开插件。嵌套的 `../` 只允许解析到包内路径，不支持目标机绝对路径或环境变量形式的外部 include。
 6. 绝对路径和环境变量形式的证书、规则等资源由目标机器预先提供。运行数据库、缓存与动态域名文件不随配置替换；建议放在 `state/`。
@@ -62,13 +74,15 @@
 | `quic_server` | DoQ 入口 | object | 5 |
 | `sequence` | 规则执行链 | array | 2 |
 | `fallback` | 主备切换 | object | 5 |
+| `load_balance` | 负载均衡 | object | 4 |
 | `forward` | DNS 转发 | object | 21 |
 | `cache` | DNS 缓存 | object | 11 |
-| `hosts` | 静态 Hosts | object | 3 |
+| `hosts` | 静态 Hosts | object | 4 |
 | `arbitrary` | 静态 DNS 记录 | object | 3 |
 | `response` | 构造完整响应 | object | 7 |
 | `redirect` | 域名重定向 | object | 2 |
 | `client_ip_from_ecs` | 从 ECS 读取来源 | array | 0 |
+| `edns_filter` | EDNS 选项过滤 | object | 4 |
 | `ecs_handler` | ECS 处理 | object | 5 |
 | `forward_edns0opt` | 转发 EDNS0 选项 | object | 1 |
 | `ttl` | TTL 改写 | object | 3 |
@@ -89,7 +103,7 @@
 | `ipset` | Linux ipset | object | 4 |
 | `nftset` | Linux nftables | object | 18 |
 | `ros_address_list` | RouterOS 地址列表 | object | 23 |
-| `ros_route` | RouterOS 路由 | object | 26 |
+| `ros_route` | RouterOS 路由 | object | 28 |
 | `upgrade` | 自动升级 | object | 16 |
 | `download` | 文件下载 | object | 9 |
 | `reload_provider` | 重新载入规则 | array | 0 |
@@ -105,6 +119,7 @@
 | `cname` | CNAME 目标 | array | 0 |
 | `rcode` | 响应码 | array | 0 |
 | `has_resp` | 已有响应 | null | 0 |
+| `has_cname` | 包含 CNAME | null | 0 |
 | `has_wanted_ans` | 包含所需记录 | null | 0 |
 | `mark` | 上下文标记 | array | 0 |
 | `env` | 环境变量 | array | 0 |
@@ -124,13 +139,11 @@
 
 ## 可复现检查
 
-从 ConfigFlow 仓库根目录执行：
+在任务 worktree 根目录运行以下命令，测试由远端服务器执行。
 
 ```sh
-npm --prefix frontend test -- tests/oxidns-schema.test.ts
-.venv/bin/python scripts/audit_oxidns_schema.py /path/to/official-oxidns-checkout
+cf-test frontend tests/oxidns-schema.test.ts tests/oxidns-feature-navigation.test.ts tests/oxidns-common-settings-fields.test.ts
+rt -- bash -ec 'cd server && go test -race ./internal/oxidns'
 ```
 
-审计脚本不会联网或操作运行中的 DNS。它要求官方 checkout 的提交与字段目录固定提交一致，提取插件总览、配置字段标题、YAML 示例，并对源码的配置结构体逐一检查。HTTP 请求体中的自定义 JSON 键不属于 OxiDNS 配置字段，因此不计入覆盖率。
-
-测试目录中的字段清单来自固定官方文档，避免仅根据实现反向生成预期。表单/YAML 往返、附加文件、下载、Agent 发布与回滚由对应功能测试覆盖；原生功能校验和部署结果另见此次测试记录。
+前端测试核对固定版本、插件目录、字段路径、导航分组和常用设置。它还会读取 `server/internal/oxidns/schemas/` 下的 `global.json` 和 `plugins.json`，核对前后端插件清单与本版涉及的主要字段。Go 测试覆盖配置校验和编辑。实际部署时还需用目标核心执行 `oxidns check -c <配置文件>`。

@@ -23,9 +23,18 @@ type RankingRow struct {
 
 // RankingSection is a bounded, stably sorted count sample.
 type RankingSection struct {
-	SampleSize int64        `json:"sample_size"`
-	Rows       []RankingRow `json:"rows"`
-	AtLimit    bool         `json:"at_limit"`
+	SampleSize      int64        `json:"sample_size"`
+	Rows            []RankingRow `json:"rows"`
+	AtLimit         bool         `json:"at_limit"`
+	SampleTruncated *bool        `json:"sample_truncated,omitempty"`
+}
+
+// Older cores and Agents only tell us whether the sample reached its cap.
+func (s *RankingSection) limited() bool {
+	if s.SampleTruncated != nil {
+		return *s.SampleTruncated
+	}
+	return s.AtLimit
 }
 
 // BlockedRanking describes the confirmed block path, or why it is unavailable.
@@ -152,7 +161,11 @@ func decodeRankingSection(raw json.RawMessage, kind string, limit int) (*Ranking
 	if kind == "clients" {
 		factor = 1
 	}
-	result := &RankingSection{SampleSize: sample, AtLimit: atLimit, Rows: make([]RankingRow, 0, len(rows))}
+	truncated, valid := sampleTruncated(fields, sample)
+	if !valid {
+		return nil, invalid
+	}
+	result := &RankingSection{SampleSize: sample, AtLimit: atLimit, SampleTruncated: truncated, Rows: make([]RankingRow, 0, len(rows))}
 	seen := map[string]bool{}
 	total := int64(0)
 	for _, raw := range rows {
@@ -304,6 +317,9 @@ func cloneRankings(r *Rankings) *Rankings {
 			return nil
 		}
 		out := *s
+		if s.SampleTruncated != nil {
+			out.SampleTruncated = new(*s.SampleTruncated)
+		}
 		out.Rows = append([]RankingRow{}, s.Rows...)
 		for i := range out.Rows {
 			out.Rows[i].Share = cloneMetric(s.Rows[i].Share)

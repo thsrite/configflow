@@ -9,7 +9,7 @@ import (
 	"configflow/internal/weburl"
 )
 
-// Cross-field rules of OxiDNS 1.6.1's config and network deserializers. Only
+// Cross-field rules of OxiDNS 1.7.1's config and network deserializers. Only
 // errors are reported; nothing is rewritten.
 
 func deferredEnv(n *Node) bool { return isStr(n) && anyEnv(n.Value) }

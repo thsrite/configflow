@@ -451,7 +451,7 @@ func TestOxiDNSMonitorClientsSeparateSearch(t *testing.T) {
 	if response.Header().Get("Cache-Control") != "no-store" || calls.Load() != 1 {
 		t.Fatal("missing no-store or unexpected core request count")
 	}
-	for _, query := range []string{"qname=example.com", "qtype=A", "client_ip=192.168.0.2", "limit=1", "cursor=100:1", "search=a&search=b", "recorder=../flush", "since_ms=201&until_ms=200", "search=%00", "search=%7F", "search=%C2%85", "search=%FF", "search=" + strings.Repeat("a", 65), "search=" + url.QueryEscape(strings.Repeat("测", 22))} {
+	for _, query := range []string{"qname=example.com", "qtype=A", "client_ip=192.168.0.2", "limit=1", "cursor=100:1", "search=a&search=b", "recorder=../flush", "since_ms=201&until_ms=200", "since_ms=100&until_ms=100", "since_ms=0&until_ms=86400001", "until_ms=9223372036854775808", "search=%00", "search=%7F", "search=%C2%85", "search=%FF", "search=" + strings.Repeat("a", 65), "search=" + url.QueryEscape(strings.Repeat("测", 22))} {
 		oxMonitorTestError(t, oxMonitorTestRequest(cfg, http.MethodGet, "/api/oxidns/clients?"+query), 400, "INVALID_QUERY")
 	}
 	if calls.Load() != 1 {
@@ -471,8 +471,34 @@ func TestOxiDNSMonitorClientsSeparateSearch(t *testing.T) {
 	}
 }
 
+func TestOxiDNSMonitorStatsWindows(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		parse  func(string) (string, url.Values, *oxMonitorError)
+		raw    string
+		wantMS int64
+	}{
+		{"legacy client list", oxMonitorParseClients, "", 86400000},
+		{"client end only", oxMonitorParseClients, "until_ms=60000", 60000},
+		{"maximum range", oxMonitorParseClients, "since_ms=100&until_ms=86400100", 86400000},
+		{"legacy ranking start", oxMonitorParseRankings, "since_ms=1", 86400000},
+		{"legacy reset", oxMonitorParseRankings, "since_ms=100&until_ms=100", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, query, err := tt.parse(tt.raw)
+			start, startErr := strconv.ParseInt(query.Get("since_ms"), 10, 64)
+			end, endErr := strconv.ParseInt(query.Get("until_ms"), 10, 64)
+			if err != nil || startErr != nil || endErr != nil || start < 0 || end-start != tt.wantMS {
+				t.Fatalf("stats window %v: %v", query, err)
+			}
+		})
+	}
+}
+
 func TestOxiDNSMonitorClientsRejectsMalformedCoreResponses(t *testing.T) {
 	for _, body := range []string{
+		`{"ok":true,"sample_size":0,"sample_truncated":true,"rows":[]}`,
+		`{"ok":true,"sample_size":0,"sample_truncated":null,"rows":[]}`,
 		`{"ok":true,"sample_size":true,"rows":[]}`, `{"ok":true,"sample_size":10001,"rows":[]}`, `{"ok":true,"sample_size":0,"rows":null}`,
 		`{"ok":true,"sample_size":1,"rows":[{"key":"core-secret","count":1}]}`,
 		`{"ok":true,"sample_size":1,"rows":[{"key":"192.0.2.1","count":true}]}`,

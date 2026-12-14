@@ -97,7 +97,16 @@ const upstreamDescriptions: Record<string, ReturnType<typeof optionCopy>> = {
 }
 const upstreamFields = sourceUpstreamFields.map(field => upstreamDescriptions[field.path] ? { ...field, ...upstreamDescriptions[field.path], emptyHint: '尚未配置上游，点击添加上游填写地址。' } : field)
 const tabs = [{ value: 'core', label: '核心设置' }, { value: 'upstreams', label: 'DNS 上游' }, { value: 'cache', label: '缓存' }, { value: 'features', label: '特色功能' }, { value: 'access', label: 'API / 日志' }, { value: 'advanced', label: '高级' }]
-const hostFields: OxidnsField[] = [{ path: 'custom_hosts', label: '自定义 Hosts', type: 'lines', wide: true, placeholder: 'full:example.com 192.0.2.10 2001:db8::10', ...optionCopy('为指定域名固定返回地址，支持双栈查询。', '希望手动指定某个域名的查询结果，而非交给上游解析。', '每条填写域名规则和一个或多个 IP，支持 IPv4、IPv6。可逐条编辑，也可切换 YAML 批量填写，地址应按希望的匹配范围设置。') }]
+const hostFields = computed<OxidnsField[]>(() => {
+  const standard = draft.custom_hosts_format === 'standard'
+  return [{
+    path: 'custom_hosts', label: '自定义 Hosts', type: 'lines', wide: true,
+    placeholder: standard ? '192.0.2.10 nas.example.com nas' : 'full:example.com 192.0.2.10 2001:db8::10',
+    ...(standard
+      ? optionCopy('标准 hosts 格式，先写 IP，再写主机名和别名。', '已在完整参数选择 standard，核心版本为 v1.7 或更高。', '每行写一个 IPv4 或 IPv6 地址和一个或多个主机名。主机名精确匹配，重复出现的同名主机会合并地址并去重。')
+      : optionCopy('为指定域名固定返回地址，支持双栈查询。', '希望手动指定某个域名的查询结果。', '每行先写域名规则，再写一个或多个 IPv4 或 IPv6 地址。要使用 IP 在前的标准 hosts 写法，请在完整参数中将 format 设为 standard，并同步调整已有条目。')),
+  }]
+})
 const positionFields: OxidnsField[] = [{ path: 'custom_match_position', label: '自定义匹配执行顺序', ...optionCopy('选择先执行自定义匹配，还是先执行分流规则。', '添加自定义匹配后，需要调整执行顺序时设置。', '此处只调整与策略规则页所设域名分流的先后。先执行的一方若结束请求，就不再执行另一方。自定义匹配始终早于动态域名集和默认转发。'), options: [{ value: 'head', label: '先执行自定义匹配' }, { value: 'tail', label: '先执行分流规则' }] }]
 const read = (path: string): unknown => path.split('.').reduce<unknown>((value, key) =>
   value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined, draft)

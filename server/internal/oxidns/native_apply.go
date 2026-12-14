@@ -169,7 +169,21 @@ func prepareNativeEdit(settings *Node, text string, p *Profile, baseURL string) 
 }
 
 func nativeWithoutTag(plugin *Node) *Node { out := clone(plugin); del(out, "tag"); return out }
+
+// renameNativeReferences updates references on an owned draft in place so
+// YAML comments and styles survive both renames and routing alias resolution.
 func renameNativeReferences(document *nativeDoc, old, next string) {
+	// Unlike a sequence step, a load_balance target is a plain tag.
+	for _, plugin := range items(get(document, "plugins")) {
+		if !equal(get(plugin, "type"), S("load_balance")) {
+			continue
+		}
+		for _, target := range items(at(plugin, "args", "executors")) {
+			if equal(get(target, "exec"), S(old)) {
+				set(target, "exec", S(next))
+			}
+		}
+	}
 	var walk func(*Node, string)
 	walk = func(value *Node, field string) {
 		switch {

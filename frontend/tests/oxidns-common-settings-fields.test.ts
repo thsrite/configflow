@@ -72,6 +72,45 @@ describe('OxiDNS current common settings', () => {
     expect(wrapper.emitted('change')).toHaveLength(1)
   })
 
+  it('uses the active Hosts format for guidance without converting existing entries', async () => {
+    const standard = {...values(), custom_hosts: '192.0.2.1 nas.example.com nas', custom_hosts_format: 'standard'}
+    const wrapper = await render({values: standard})
+    const entry = wrapper.get('#oxi-custom_hosts')
+    expect(entry.attributes('placeholder')).toMatch(/^192\./)
+    expect(wrapper.text()).toContain('标准 hosts 格式')
+    expect(wrapper.emitted('change')).toBeUndefined()
+    await input('oxi-custom_hosts', '192.0.2.3 nas.example.com nas')
+    expect(lastChange(wrapper)).toEqual({custom_hosts: '192.0.2.3 nas.example.com nas'})
+    await wrapper.setProps({values: {...values(), custom_hosts: 'full:nas.example 192.0.2.3'}})
+    expect(wrapper.get('#oxi-custom_hosts').attributes('placeholder')).toMatch(/^full:/)
+    expect(wrapper.emitted('change')).toHaveLength(1)
+  })
+
+  it('preserves an omitted fallback threshold until zero is explicitly entered', async () => {
+    const wrapper = await render({values: {...values(), fallback_dns: '192.0.2.1'}})
+    await click('DNS 上游')
+    expect(wrapper.text()).toContain('默认等 500 毫秒')
+    expect(wrapper.emitted('change')).toBeUndefined()
+    await input('oxi-fallback_threshold', '0')
+    expect(lastChange(wrapper)).toEqual({fallback_threshold: 0})
+  })
+
+  it('keeps route scopes optional and distinguishes a zero target scope from removal', async () => {
+    const original = {...values(), ros_route: {enabled: true, args: {distance: 100}}}
+    const wrapper = await render({initialFeature: 'ros_route', values: original})
+    expect(wrapper.emitted('change')).toBeUndefined()
+    await input('oxi-ros_route.args.distance', '99')
+    expect(lastChange(wrapper)).toEqual({'ros_route.args.distance': 99})
+    await input('oxi-ros_route.args.scope', '30')
+    expect(lastChange(wrapper)).toEqual({'ros_route.args.scope': 30})
+    await input('oxi-ros_route.args.target_scope', '0')
+    expect(lastChange(wrapper)).toEqual({'ros_route.args.target_scope': 0})
+    await input('oxi-ros_route.args.target_scope', '')
+    expect(lastChange(wrapper)).toEqual({'ros_route.args.target_scope': null})
+    expect(wrapper.emitted('error')?.at(-1)?.[0]).toBe('')
+    expect(original.ros_route.args).toEqual({distance: 100})
+  })
+
   it('edits Hosts from core settings and retains its YAML draft while changing a feature', async () => {
     const original = {...values(), custom_hosts: 'full:nas.example 192.0.2.10 2001:db8::10'}
     const wrapper = await render({values: original})

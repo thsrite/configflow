@@ -3,6 +3,11 @@ package oxidns
 var dnsSourceLabels = map[string]string{"local": "直连", "remote": "代理", "fallback": "备用"}
 
 const (
+	messageDuplicateExecutor = "负载均衡的目标执行器不能重复"
+	messageECSPreset         = "ecs_handler 预设地址必须为有效的 IPv4 或 IPv6 地址"
+	messageStandardHosts     = "标准 Hosts 格式需要 IP 地址及至少一个主机名"
+	messageStandardHostsLine = "自定义 Hosts 第 %d 行格式无效，标准格式请使用“IP 主机名 [别名]”"
+	messageMixedHostsFormats = "同一自定义 Hosts 文件不能同时使用 standard 和 oxidns 格式"
 	messageMergeSources      = "YAML 合并字段必须为对象或对象数组"
 	messageUnsupportedFormat = "不支持的校验格式：%s"
 	// These complete messages preserve the existing user-facing null-type diagnostics.

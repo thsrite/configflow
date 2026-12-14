@@ -11,6 +11,7 @@ export interface OxidnsField {
   placeholder?: string
   min?: number
   max?: number
+  clearable?: boolean
   rows?: number
   wide?: boolean
   emptyHint?: string
@@ -23,7 +24,7 @@ const toggle = (path: string, label: string, copy: FieldCopy): OxidnsField => ({
 const text = (path: string, label: string, copy: FieldCopy): OxidnsField => ({ path, label, ...copy })
 const select = (path: string, label: string, values: string[], copy: FieldCopy): OxidnsField => ({ path, label, ...copy, options: values.map(value => ({ value, label: value })) })
 
-// Help follows the v1.6.1 runtime and ConfigFlow's generated execution paths.
+// Help follows the v1.7.1 runtime and ConfigFlow's generated execution paths.
 const upstreamConcurrencyCopy = optionCopy('同时询问多个上游，以更多请求换取速度。', '已配置多个 DNS 上游，希望更快获得结果时调整。', '每次查询最多同时请求 32 个上游，且不超过已配置数量。增大可增加先拿到结果的机会，也会增加 DNS 请求量。')
 
 export const coreFields: OxidnsField[] = [
@@ -45,7 +46,7 @@ export const upstreamFields: OxidnsField[] = [
   number('remote_ttl', '代理响应 TTL（秒）', 0, optionCopy('控制设备缓存代理查询结果的时间长短。', '希望缩短或固定客户端缓存代理 DNS 结果的时长时设置。', '将代理 DNS 分支的响应 TTL 固定为此秒数；0 保留上游原值。只修改该分支的响应，备用 DNS 的响应不会被改写。')),
   { path: 'fallback_dns', label: '备用 DNS', type: 'upstreams', wide: true, emptyHint: '未配置备用地址，不使用代理 DNS 回退；直连 DNS 不变。', ...optionCopy('代理 DNS 迟迟无响应时，尝试备用查询。', '担心代理 DNS 超时或执行失败时，添加备用上游。', '添加有效地址即启用，删完即关闭，不继承直连 DNS。已收到 SERVFAIL、NXDOMAIN 等响应时，不保证触发备用；直连查询不受影响。') },
   number('fallback_concurrent', '备用并发数', 1, optionCopy('启用备用查询后，控制同时询问的上游数。', '已配置备用 DNS，且希望多个备用上游同时查询时调整。', '并发最多 32 个，且不超过已配置上游数量。增大可增加先得到结果的机会，也会增加请求量；未启用备用查询时不生效。')),
-  number('fallback_threshold', '触发备用等待时间（毫秒）', 1, optionCopy('主查询等待过久后，让备用 DNS 参与查询。', '已启用代理 DNS 的备用查询，希望控制等待时长时设置。', '超过此时长让备用参与竞争；主分支执行失败或无响应时可提前启动。500 毫秒为半秒，已有 DNS 错误响应不一定触发备用。')),
+  number('fallback_threshold', '触发备用等待时间（毫秒）', 0, optionCopy('默认等 500 毫秒，v1.7 起填 0 立即启用。', '已启用代理 DNS 的备用查询，希望控制等待时长时设置。', '达到阈值或主分支失败后即可使用备用结果。v1.6.1 将 0 视作 500 毫秒，升级后如要保持原有延迟，请明确填 500。')),
   toggle('always_standby', '同时请求备用上游', optionCopy('主备同时查询，以增加请求换取更快接替。', '已启用备用 DNS，希望主查询变慢时更快取得备用结果。', '开启后主备同时查询，但达到等待阈值或主分支失败后才能采用备用结果；关闭时按需启动备用。两种方式都不会改变直连 DNS。'))
 ]
 
@@ -53,7 +54,7 @@ export const cacheFields: OxidnsField[] = [
   toggle('cache_enabled', '启用主缓存', optionCopy('重复访问直连网站时，直接复用查询结果。', '希望减少直连网站的重复查询、加快 DNS 响应时开启。', '保存直连分支的 DNS 响应，命中后直接返回。此主缓存不用于代理或 Fake-IP 分支，关闭它不会关闭其他独立缓存。')),
   number('cache_size', '主缓存条目数', 1, optionCopy('保存更多直连查询结果，同时占用更多内存。', '经常访问的域名较多，且设备有足够内存时可增大。', '设置主缓存最多保存的查询条目数，单位是条而非字节。更大的容量能容纳更多结果，但不保证每次查询都命中缓存。')),
   number('cache_lazy_ttl', 'Lazy cache 总保留时长（秒）', 0, optionCopy('允许先用过期结果应答，再在后台刷新。', '希望减少缓存刚过期时的等待，可以设置大于 0 的秒数。', '3600 表示从写入起至少保留 3600 秒（1 小时），并非原 TTL 加 3600 秒；原 TTL 更长时沿用原值。过期命中后后台刷新，0 仅关闭此功能。')),
-  toggle('cache_dump_enabled', '缓存持久化', optionCopy('将主缓存保存到磁盘，供服务重启后恢复。', '希望重启后继续使用主缓存，且能接受额外写盘时开启。', '定期保存缓存快照；v1.6.1 恢复时不会扣除停机时长，因此结果可能偏旧。默认关闭，只在主缓存同时启用时有意义。')),
+  toggle('cache_dump_enabled', '缓存持久化', optionCopy('将主缓存保存到磁盘，供服务重启后恢复。', '希望重启后继续使用主缓存，且能接受额外写盘时开启。', 'v1.7 起，启动和重载会等待快照恢复。已有文件无法读取时，内存缓存仍可用，自动保存暂停以保护原文件。修复文件后请重启或重载。')),
   text('cache_dump_file', '缓存文件', optionCopy('指定缓存快照位置，使用工作目录内路径。', '已开启主缓存持久化，需要指定保存位置时填写。', '路径以 OxiDNS 工作目录为起点，如 ./state/cache.dump。只能使用相对路径，不能填写绝对路径或包含 ../ 的上级目录路径。')),
   number('cache_dump_interval', '持久化间隔（秒）', 1, optionCopy('控制缓存写盘频率，间隔越短写入越频繁。', '主缓存和缓存持久化均已开启时，此设置才生效。', '按此秒数定期将主缓存保存到磁盘。间隔较短可减少意外停止时丢失的缓存，但会增加磁盘写入；不会改变 DNS 响应的有效期。'))
 ]
@@ -108,7 +109,7 @@ export const featureGroups: Array<{ key: string; title: string; hint: string; he
     number('query_recorder.args.queue_size', '写入队列', 1, optionCopy('缓冲等待写入的查询记录，应对请求高峰。', '短时间查询较多，希望缓冲等待写入的记录时调整。', '设置后台数据库写入前最多暂存的记录数量。更大容量能容纳更多待写记录，也可能占用更多内存；它不是历史记录的保留总量。')),
     number('query_recorder.args.batch_size', '每批条数', 1, optionCopy('多条记录一起写入，减少数据库写入次数。', '查询量较大，希望减少数据库频繁提交时调整。', '指定每批写入 SQLite 的记录数，较大批次可减少提交次数。新记录不一定立即可见，未满一批时还会按刷新间隔提交。')),
     number('query_recorder.args.flush_interval_ms', '刷新间隔（毫秒）', 1, optionCopy('更短间隔能更快看到记录，也会增加写入。', '希望调整查询历史从内存写入数据库的及时程度。', '后台按此毫秒数定期提交记录，即使尚未凑满一批。缩短可更快看到新记录，也会增加磁盘写入频率；不是 DNS 查询超时。')),
-    number('query_recorder.args.memory_tail', '内存最近记录数', 0, optionCopy('为实时查询回放保留最近记录，会占用内存。', '使用实时查询流，希望能回放最近记录时调整。', '设置内存中保留的最近记录数，不改变数据库历史的保留天数。数量越多越占内存；v1.6.1 中填 0 仍至少保留 1 条。')),
+    number('query_recorder.args.memory_tail', '内存最近记录数', 1, optionCopy('为实时查询回放保留最近记录，会占用内存。', '使用实时查询流，希望能回放最近记录时调整。', '设置内存中保留的最近记录数，不改变数据库历史的保留天数。至少保留 1 条，数量越多越占内存。')),
     number('query_recorder.args.cleanup_interval_hours', '清理间隔（小时）', 1, optionCopy('定期删除过期记录，间隔以小时为单位。', '已设置查询历史保留天数，需要控制清理频率。', '按此小时数检查并删除超出保留范围的记录。因此记录到期后，可能继续保留到下一次清理；此处不改变保留天数本身。')),
     number('query_recorder.args.reader_concurrency', '读取并发数', 1, optionCopy('限制同时查阅历史和统计的任务，节省资源。', '多人同时查看 WebUI 或调用历史统计 API 时调整。', '限制同时运行的 SQLite 读取任务数量，以控制线程和内存开销。增大可允许更多任务同时读取，也会增加设备负担。'))
   ] },
@@ -146,7 +147,9 @@ export const featureGroups: Array<{ key: string; title: string; hint: string; he
     text('ros_route.args.routing_table', '已有路由表', optionCopy('选择路由器中已准备好的路由表，写入新路由。', '已在 RouterOS 建好目标路由表及所需策略时填写。', '自动维护的主机路由将写入此表。插件不会创建路由表、路由规则或默认路由，单独填名称无法替代路由器端的前置配置。')),
     text('ros_route.args.gateway4', 'IPv4 网关', optionCopy('填写 IPv4 路由的下一跳，留空则不处理。', '需要为直连响应中的 IPv4 创建主机路由时填写。', '使用 RouterOS 支持的网关表达式，作为 IPv4 路由下一跳。留空会忽略 IPv4；IPv4 和 IPv6 两类网关至少填写一个。')),
     text('ros_route.args.gateway6', 'IPv6 网关', optionCopy('填写 IPv6 路由的下一跳，留空则不处理。', '需要为直连响应中的 IPv6 创建主机路由时填写。', '使用 RouterOS 支持的网关表达式，作为 IPv6 路由下一跳。留空会忽略 IPv6；IPv4 和 IPv6 两类网关至少填写一个。')),
-    number('ros_route.args.distance', '路由距离', 1, optionCopy('协调相同目标路由的优先级，数值越小越优先。', '目标地址已有其他路由，需要协调自动路由优先级时设置。', '写入 RouterOS 路由的 distance。仅在目标前缀相同的比较中，较小值通常更优先；不能仅靠此值覆盖更具体的目标路由。'))
+    number('ros_route.args.distance', '路由距离', 1, optionCopy('协调相同目标路由的优先级，数值越小越优先。', '目标地址已有其他路由，需要协调自动路由优先级时设置。', '写入 RouterOS 路由的 distance。仅在目标前缀相同的比较中，较小值通常更优先；不能仅靠此值覆盖更具体的目标路由。')),
+    { ...number('ros_route.args.scope', '路由作用域', 1, optionCopy('控制其他路由能否用本路由解析下一跳。', '使用 v1.7 及以上核心，需调整 RouterOS 递归路由。', '填写 1–255，应用于 IPv4 和 IPv6 的动态及常驻路由。清空后不再管理此属性，已有路由保留原值，新路由采用 RouterOS 默认值。')), max: 255, clearable: true, placeholder: '留空不管理 scope' },
+    { ...number('ros_route.args.target_scope', '目标作用域', 0, optionCopy('限制解析网关时可用的路由作用域。', '使用 v1.7 及以上核心，需限制解析网关时能使用的路由。', '填写 0–255，对应 RouterOS 的 target-scope。清空后不再管理此属性，已有路由保留原值，新路由采用 RouterOS 默认值。')), max: 255, clearable: true, placeholder: '留空不管理 target-scope' }
   ] },
   { key: 'rule_update', title: '原生规则定时更新', ...optionCopy('定时更新设备规则，关闭后仍可手动更新。', '设备需定时更新规则，且没有外部脚本更新同一目录。', '与 ConfigFlow 规则库自动同步独立；失败文件保留旧版，无整批回滚。Agent 手动更新仅全部下载成功后热重载；关闭仍可手动更新。'), fields: [
     text('rule_update.args.schedule', 'Cron（五段）', optionCopy('指定每天或每周何时更新规则，按所选时区执行。', '已启用原生规则定时更新，需要指定更新时间。', '使用五段 Cron，依次是分、时、日、月、星期。例如 30 3 * * * 表示每天 03:30 更新，实际时间由下方时区决定。')),

@@ -229,6 +229,8 @@ type rosArgs struct {
 	RoutingTable member[string] `json:"routing_table"`
 	Gateway4     member[string] `json:"gateway4"`
 	Gateway6     member[string] `json:"gateway6"`
+	Scope        member[int64]  `json:"scope"`
+	TargetScope  member[int64]  `json:"target_scope"`
 	MinTTL       member[int64]  `json:"min_ttl"`
 	MaxTTL       member[int64]  `json:"max_ttl"`
 	TLS          member[struct {
@@ -303,7 +305,7 @@ func decodeTemplate(s *Node) (*templateSettings, error) {
 		{"worker_threads", w.WorkerThreads, 1, 256}, {"cache_size", w.CacheSize, 1, maxInt32},
 		{"cache_dump_interval", w.CacheDumpInterval, 1, maxInt32}, {"probe_cache_size", w.ProbeCacheSize, 1, maxInt32},
 		{"local_concurrent", w.LocalConcurrent, 1, maxInt32}, {"remote_concurrent", w.RemoteConcurrent, 1, maxInt32},
-		{"fallback_concurrent", w.FallbackConcurrent, 1, maxInt32}, {"fallback_threshold", w.FallbackThreshold, 1, maxInt32},
+		{"fallback_concurrent", w.FallbackConcurrent, 1, maxInt32}, {"fallback_threshold", w.FallbackThreshold, 0, maxInt32},
 		{"cache_lazy_ttl", w.CacheLazyTTL, 0, maxInt32}, {"remote_ttl", w.RemoteTTL, 0, maxInt32},
 	} {
 		if err := intIn(check.name, check.value, check.minimum, check.maximum); err != nil {
@@ -570,7 +572,7 @@ func checkFeatures(w templateWire) error {
 		if !oneOf(learn.Phase, "before", "after") || !oneOf(learn.Questions, "first", "all") {
 			return fail("动态学习阶段或问题范围无效")
 		}
-		if !oneOf(learn.RuleKind, "full", "domain") || !oneOf(learn.ErrorMode, "continue", "stop", "fail") {
+		if !oneOf(learn.RuleKind, "full", "domain", "registrable_domain") || !oneOf(learn.ErrorMode, "continue", "stop", "fail") {
 			return fail("动态学习规则类型或错误行为无效")
 		}
 	}
@@ -632,8 +634,18 @@ func checkROS(name string, args rosArgs) error {
 	if args.MinTTL.Value > args.MaxTTL.Value {
 		return fail("RouterOS 最小 TTL 不能大于最大 TTL")
 	}
-	if name == "ros_route" && (args.RoutingTable.Value == "" || args.Gateway4.Value == "" && args.Gateway6.Value == "") {
-		return fail("RouterOS 路由需要已存在的路由表和至少一个网关")
+	if name == "ros_route" {
+		if args.RoutingTable.Value == "" || args.Gateway4.Value == "" && args.Gateway6.Value == "" {
+			return fail("RouterOS 路由需要已存在的路由表和至少一个网关")
+		}
+		if !args.Scope.Null() {
+			if err := intIn("scope", args.Scope, 1, 255); err != nil {
+				return err
+			}
+		}
+		if !args.TargetScope.Null() {
+			return intIn("target_scope", args.TargetScope, 0, 255)
+		}
 	}
 	return nil
 }

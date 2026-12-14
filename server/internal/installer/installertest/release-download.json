@@ -14,5 +14,25 @@
   [
     "    verified_download \"$OXIDNS_URL\" \"$OXIDNS_SHA\" \"$GATEWAY_STAGE/oxidns.tar.gz\" core",
     "    verified_download \"$OXIDNS_URL\" \"$OXIDNS_SHA\" \"$GATEWAY_STAGE/oxidns.tar.gz\""
+  ],
+  [
+    "OXIDNS_VERSION=v1.7.1",
+    "OXIDNS_VERSION=v1.6.1"
+  ],
+  [
+    "OXIDNS_URL=https://github.com/svenshi/oxidns/releases/download/v1.7.1",
+    "OXIDNS_URL=https://github.com/svenshi/oxidns/releases/download/v1.6.1"
+  ],
+  [
+    "OXIDNS_SHA=6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c",
+    "OXIDNS_SHA=2ac8e103e03407a73c29da848f6ce2d524e751ce1da8a744aa9168fc1384e3b0"
+  ],
+  [
+    "OXIDNS_SHA=2e58721f840c3a4f1b92ed953857f14a65d2e825f8072917c262f7e34e2f21bd",
+    "OXIDNS_SHA=d879d4b9199c5c911d296af4df8d9e974523fb98a6ee2418ae7274d152365e42"
+  ],
+  [
+    "OXIDNS_SHA=ea9c078d5eb2bbddf0b545e5959c687bb5b5a4e6e7b8ba326deb4386fd4e54bd",
+    "OXIDNS_SHA=369739e626e2664131d91b7f2b9b4cf396475672ed3086d07358675f390e9786"
   ]
 ]

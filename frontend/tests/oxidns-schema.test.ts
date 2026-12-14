@@ -1,9 +1,10 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { oxidnsGlobalSchema, oxidnsPluginCatalog, oxidnsSchemaSource, oxidnsSchemaVersion, oxidnsUpstreamSchema, type OxidnsSchema } from '../src/lib/oxidnsSchema';
 
 // Independent field inventory extracted from the official documentation headings
-// and YAML examples at commit bd183f69348aa9c78c3b92bddbce28651d2bf66e.
+// and YAML examples at commit acc6155beec9c99bb77e3c792a681a84dcb7cb12.
 // Arbitrary HTTP JSON payload keys are not OxiDNS configuration fields.
 const documentedFields: Record<string, string> = {
   "_false": "",
@@ -23,21 +24,24 @@ const documentedFields: Record<string, string> = {
   "drop_resp": "",
   "dynamic_domain_set": "batch_size bootstrap_rules flush_interval_ms path queue_size",
   "ecs_handler": "forward mask4 mask6 preset send",
+  "edns_filter": "allowlist denylist policy restore_request",
   "env": "",
   "fallback": "always_standby primary secondary short_circuit threshold",
   "forward": "concurrent response_selection short_circuit upstreams upstreams[].addr upstreams[].bind_to_device upstreams[].bootstrap upstreams[].bootstrap_version upstreams[].dial_addr upstreams[].enable_http3 upstreams[].enable_pipeline upstreams[].idle_timeout upstreams[].insecure_skip_verify upstreams[].max_conns upstreams[].min_conns upstreams[].outbound upstreams[].port upstreams[].so_mark upstreams[].socks5 upstreams[].tag upstreams[].timeout",
   "forward_edns0opt": "codes",
   "geoip": "file selectors",
   "geosite": "file selectors",
+  "has_cname": "",
   "has_resp": "",
   "has_wanted_ans": "",
-  "hosts": "entries files short_circuit",
+  "hosts": "entries files format short_circuit",
   "http_request": "async body content_type error_mode form headers headers.X-Client-IP headers.X-Qname insecure_skip_verify json max_redirects method outbound phase query_params query_params.qname query_params.source queue_size socks5 timeout url",
   "http_server": "cert enable_http3 entries entries[].exec entries[].json_api entries[].path idle_timeout key listen src_ip_header",
   "ip_selector": "cache cache.enabled cache.failure_ttl cache.size cache.ttl dnssec_policy max_parallel_probes max_wait outbound probe_methods probe_stagger probe_timeout selection_mode socks5 top_n",
   "ip_set": "files ips sets",
   "ipset": "mask4 mask6 set_name4 set_name6",
   "learn_domain": "answer_required async error_mode phase provider qtypes questions rule_kind success_only timeout",
+  "load_balance": "executors executors[].exec executors[].weight strategy",
   "mark": "",
   "metrics_collector": "name",
   "nftset": "ipv4 ipv4.mask ipv4.set_name ipv4.table_family ipv4.table_name ipv6 ipv6.mask ipv6.set_name ipv6.table_family ipv6.table_name mask4 mask6 set_name4 set_name6 table_family4 table_family6 table_name4 table_name6",
@@ -60,7 +64,7 @@ const documentedFields: Record<string, string> = {
   "response": "additionals answers authentic_data authoritative authorities rcode short_circuit",
   "reverse_lookup": "handle_ptr size ttl",
   "ros_address_list": "address address_list4 address_list6 async cleanup_on_shutdown comment_prefix connect_timeout fixed_ttl max_ttl min_ttl password persistent persistent.files persistent.ips queue_capacity receive_timeout send_timeout tls username wait_timeout",
-  "ros_route": "address async cleanup_on_shutdown comment_prefix connect_timeout conntrack_guard distance fixed_ttl gateway4 gateway6 max_ttl min_ttl password persistent persistent.files persistent.ips queue_capacity receive_timeout routing_table send_timeout tls username wait_timeout",
+  "ros_route": "address async cleanup_on_shutdown comment_prefix connect_timeout conntrack_guard distance fixed_ttl gateway4 gateway6 max_ttl min_ttl password persistent persistent.files persistent.ips queue_capacity receive_timeout routing_table scope send_timeout target_scope tls username wait_timeout",
   "script": "args command cwd env env.FDNS_CLIENT_IP env.FDNS_MARKS env.FDNS_QNAME error_mode max_output_bytes timeout",
   "sequence": "[].exec [].matches",
   "sleep": "duration",
@@ -82,6 +86,7 @@ const documentedPlugins = {
   "executor": [
     "sequence",
     "fallback",
+    "load_balance",
     "forward",
     "cache",
     "hosts",
@@ -89,6 +94,7 @@ const documentedPlugins = {
     "response",
     "redirect",
     "client_ip_from_ecs",
+    "edns_filter",
     "ecs_handler",
     "forward_edns0opt",
     "ttl",
@@ -127,6 +133,7 @@ const documentedPlugins = {
     "cname",
     "rcode",
     "has_resp",
+    "has_cname",
     "has_wanted_ans",
     "mark",
     "env",
@@ -164,12 +171,36 @@ function visit(schema: OxidnsSchema, fn: (item: OxidnsSchema) => void): void {
 
 describe('OxiDNS official configuration coverage', () => {
   it('pins the source and covers every documented plugin exactly once', () => {
-    expect(oxidnsSchemaVersion).toBe('1.6.1');
-    expect(oxidnsSchemaSource.commit).toBe('bd183f69348aa9c78c3b92bddbce28651d2bf66e');
-    expect(new Set(oxidnsPluginCatalog.map(plugin => plugin.type)).size).toBe(65);
+    expect(oxidnsSchemaVersion).toBe('1.7.1');
+    expect(oxidnsSchemaSource.commit).toBe('acc6155beec9c99bb77e3c792a681a84dcb7cb12');
+    expect(new Set(oxidnsPluginCatalog.map(plugin => plugin.type)).size).toBe(68);
     for (const [category, types] of Object.entries(documentedPlugins)) {
       expect(oxidnsPluginCatalog.filter(plugin => plugin.category === category).map(plugin => plugin.type).sort()).toEqual([...types].sort());
     }
+  });
+  it('tracks the same release and plugin inventory as the server validator', () => {
+    // The server defines listener and forward plugins in global.json.
+    const plugins = JSON.parse(readFileSync(new URL('../../server/internal/oxidns/schemas/plugins.json', import.meta.url), 'utf8'));
+    const global = JSON.parse(readFileSync(new URL('../../server/internal/oxidns/schemas/global.json', import.meta.url), 'utf8'));
+    for (const catalog of [global, plugins]) {
+      expect(catalog.version).toBe(oxidnsSchemaVersion);
+      expect(catalog.source.commit).toBe(oxidnsSchemaSource.commit);
+    }
+    const server = { ...global.plugins, ...plugins.plugins };
+    expect(Object.keys(server).sort()).toEqual(oxidnsPluginCatalog.map(plugin => plugin.type).sort());
+    let count = 0;
+    for (const plugin of oxidnsPluginCatalog) {
+      visit(plugin.args, field => { count += Object.keys(field.properties ?? {}).length; });
+      if (['load_balance', 'edns_filter', 'hosts', 'learn_domain', 'ros_route'].includes(plugin.type)) {
+        const fields = server[plugin.type].properties;
+        expect(Object.keys(plugin.args.properties!).sort(), plugin.type).toEqual(Object.keys(fields).sort());
+        for (const [name, field] of Object.entries(plugin.args.properties!)) {
+          // The editor represents null via its separate value-type selector.
+          if (field.enum) expect(fields[name].enum.filter((item: unknown) => item !== null), name).toEqual(field.enum);
+        }
+      }
+    }
+    expect(count).toBe(299);
   });
   it('offers all official fields including nested examples', () => {
     for (const [type, fields] of Object.entries(documentedFields)) {
@@ -206,6 +237,23 @@ describe('OxiDNS official configuration coverage', () => {
     expect(get('upgrade').properties?.allow_prerelease).toBeDefined();
     expect(Object.keys(oxidnsUpstreamSchema.properties ?? {})).toHaveLength(17);
     expect(get('forward').properties?.upstreams.items).toBe(oxidnsUpstreamSchema);
+  });
+  it('supports v1.7 strategies, optional fields and explicit zero thresholds', () => {
+    const get = (type: string) => oxidnsPluginCatalog.find(plugin => plugin.type === type)!.args;
+    const balance = get('load_balance').properties!;
+    expect(balance.strategy).toMatchObject({default: 'round_robin', enum: ['round_robin', 'random', 'weighted_random']});
+    expect(balance.executors.required).toBe(true);
+    expect(balance.executors.items?.properties?.exec.required).toBe(true);
+    expect(balance.executors.items?.properties?.weight.default).toBe(1);
+    const filter = get('edns_filter').properties!;
+    expect(filter.policy).toMatchObject({default: 'preserve', enum: ['preserve', 'strip', 'strip_unknown']});
+    expect(filter.restore_request.default).toBe(true);
+    for (const list of [filter.allowlist, filter.denylist]) expect(list.items?.type).toBe('number');
+    expect(get('has_cname').type).toBe('null');
+    expect(get('hosts').properties?.format).toMatchObject({default: 'oxidns', enum: ['oxidns', 'standard']});
+    expect(get('learn_domain').properties?.rule_kind.enum).toContain('registrable_domain');
+    expect(get('fallback').properties?.threshold.default).toBe(500);
+    for (const key of ['scope', 'target_scope']) expect(get('ros_route').properties?.[key].required).toBeFalsy();
   });
   it('provides help for every field and type-correct suggested defaults', () => {
     const check = (schema: OxidnsSchema) => {

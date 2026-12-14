@@ -89,10 +89,13 @@ describe('existing OxiDNS clients', () => {
     await open(wrapper)
     expect(oxidnsMonitorApi.clients).toHaveBeenLastCalledWith('one', expect.objectContaining({ since_ms: agentNow - 3600000, until_ms: agentNow }), expect.anything())
   })
-  it('omits both time bounds when selecting historical clients', async () => {
-    const wrapper = mountPicker({ range: 'all' })
+  it('limits all-time candidates to a day on the agent clock and explains the scope', async () => {
+    vi.useFakeTimers()
+    const agentNow = Date.parse('2026-10-20T12:30:00Z')
+    const wrapper = mountPicker({ range: 'all', collectedAt: new Date(agentNow).toISOString() })
     await open(wrapper)
-    expect(oxidnsMonitorApi.clients).toHaveBeenLastCalledWith('one', expect.objectContaining({ since_ms: undefined, until_ms: undefined }), expect.anything())
+    expect(oxidnsMonitorApi.clients).toHaveBeenLastCalledWith('one', expect.objectContaining({ since_ms: agentNow - 86400000, until_ms: agentNow }), expect.anything())
+    expect(document.body.textContent).toContain('候选列表只显示最近 24 小时的客户端。选中后仍查询全部时间的记录。')
   })
   it('loads a standalone time-scoped list only when opened and selects the full IP', async () => {
     const wrapper = mountPicker()
@@ -156,7 +159,9 @@ describe('existing OxiDNS clients', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
     expect(oldSignal?.aborted).toBe(true)
-    expect(vi.mocked(oxidnsMonitorApi.clients).mock.lastCall?.[1]).toMatchObject({ search: '2001:db8::', since_ms: undefined })
+    const params = vi.mocked(oxidnsMonitorApi.clients).mock.lastCall![1]
+    expect(params.search).toBe('2001:db8::')
+    expect(Number(params.until_ms) - Number(params.since_ms)).toBe(86400000)
     stale.resolve(result(['192.0.2.99']))
     await flushPromises()
     expect(document.body.textContent).toContain('2001:db8::5')

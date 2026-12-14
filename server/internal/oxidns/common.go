@@ -37,6 +37,8 @@ type directField struct {
 var directFields, apiFields, commonFields = func() ([]directField, map[string][]string, map[string]bool) {
 	direct := []directField{
 		{"worker_threads", "", []string{"runtime", "worker_threads"}},
+		{"ros_route.args.scope", "ros_route", []string{"scope"}},
+		{"ros_route.args.target_scope", "ros_route", []string{"target_scope"}},
 		{"log.level", "", []string{"log", "level"}}, {"log.file", "", []string{"log", "file"}},
 		{"log.rotation", "", []string{"log", "rotation", "type"}},
 		{"log.max_files", "", []string{"log", "rotation", "max_files"}},
@@ -1252,6 +1254,9 @@ func readCommon(document *nativeDoc, settings *Node, p *Profile) (CommonView, er
 		hostsText = memberTextNodeOr(view.CustomHosts, "")
 	}
 	set(values, "custom_hosts", hostsText)
+	if format := get(c.storedArgs("custom_hosts"), "format"); isStr(format) {
+		set(values, "custom_hosts_format", clone(format))
+	}
 	_, caps["custom_hosts"] = c.callState("custom_hosts", []string{"sequence_main"})
 	if c.sequence("sequence_main") == nil || !isMap(hosts) || !isSeq(files) ||
 		len(hostPaths) > 0 && !equal(files, L("./rules/custom_hosts.txt")) && !equal(files, L("rules/custom_hosts.txt")) {
@@ -1316,6 +1321,12 @@ func validateValue(field string, value *Node) error {
 	case strings.HasSuffix(field, ".tls.insecure") || isBool(example):
 		if !isBool(value) {
 			return fail(field + " 必须为布尔值")
+		}
+	case field == "ros_route.args.scope" || field == "ros_route.args.target_scope":
+		_, plugins := schemas()
+		key := strings.TrimPrefix(field, "ros_route.args.")
+		if issues := ValidateSchema(value, plugins["ros_route"].Properties[key], nil); len(issues) != 0 {
+			return fail(field + "：" + issues[0].Message)
 		}
 	case isInt(example):
 		if !isInt(value) {
@@ -1826,7 +1837,7 @@ func (c *commonContext) patchResources(changes *Node, p *Profile, baseURL string
 		content := str(get(changes, "custom_hosts"))
 		previous := orDefault(c.settings, "custom_hosts", S(""))
 		if strings.TrimSpace(content) != "" {
-			if _, err := HostsFileContent(content); err != nil {
+			if _, err := hostsFileContent(content, equal(get(c.storedArgs("custom_hosts"), "format"), S("standard"))); err != nil {
 				return err
 			}
 			plugin, err := c.ensure("custom_hosts", M("files", L("./rules/custom_hosts.txt")), "")

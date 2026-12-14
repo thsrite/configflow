@@ -122,7 +122,8 @@ func (f *fakeAgent) answerMap(endpoint string, params query, minVersion string) 
 	recorder, _ := params.get("recorder")
 	since, _ := strconv.ParseInt(sinceMS, 10, 64)
 	until, _ := strconv.ParseInt(untilMS, 10, 64)
-	since, until = since/1000, until/1000
+	// Convert the inclusive millisecond endpoint to an exclusive second.
+	since, until = since/1000, until/1000+1
 	rows, _ := strconv.Atoi(rowsText)
 	f.mu.Lock()
 	f.calls = append(f.calls, [2]int64{since, until})
@@ -365,6 +366,24 @@ func TestASlotOverTheCoreCapIsSplitUntilItFits(t *testing.T) {
 		if c[1]-c[0] < RankingMinSlot {
 			t.Fatal(c)
 		}
+	}
+}
+
+func TestHistorySlotAtExactCapIsComplete(t *testing.T) {
+	calls := 0
+	useAgent(t, func(_ context.Context, _ Registry, _ *model.Agent, _ string, params query, _ string) (model.Fields, error) {
+		calls++
+		if until, _ := params.get("until_ms"); until != "899999" {
+			t.Fatalf("expected inclusive endpoint just before next slot, got %s", until)
+		}
+		section := map[string]any{"sample_size": 10000, "at_limit": true, "sample_truncated": false, "rows": []any{}}
+		return fieldsFromValue(map[string]any{
+			"success": true, "recorder": "records", "clients": section, "domains": section, "blocked": map[string]any{"available": false},
+		})
+	})
+	slot, err := readSlot(ctx, nil, historyAgent, "records", 0, rSlot)
+	if err != nil || slot.Partial || slot.Records != 10000 || calls != 1 {
+		t.Fatalf("slot=%+v, err=%v, calls=%d", slot, err, calls)
 	}
 }
 
@@ -969,6 +988,8 @@ func TestSlotRankingRejectsUnexpectedAnswers(t *testing.T) {
 		func(o map[string]any) { o["blocked"] = nil },
 		func(o map[string]any) { asMap(o["blocked"])["available"] = 1 },
 		func(o map[string]any) { asMap(o["clients"])["at_limit"] = true },
+		func(o map[string]any) { asMap(o["clients"])["sample_truncated"] = true },
+		func(o map[string]any) { asMap(o["domains"])["sample_truncated"] = "false" },
 		func(o map[string]any) { o["domains"] = "x" },
 	} {
 		answer := cloneMap(good)

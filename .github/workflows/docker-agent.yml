@@ -70,7 +70,7 @@ jobs:
             printf 'mosdns '
             docker buildx imagetools inspect irinesistiana/mosdns:latest | awk '/Digest:/ {print $2; exit}'
             printf 'oxidns '
-            docker buildx imagetools inspect svenshi/oxidns:v1.6.1 | awk '/Digest:/ {print $2; exit}'
+            docker buildx imagetools inspect svenshi/oxidns:v1.7.1 | awk '/Digest:/ {print $2; exit}'
           } > /tmp/agent-upstream-digests.next
 
           if [ ! -f /tmp/agent-upstream-digests.txt ] || ! cmp -s /tmp/agent-upstream-digests.txt /tmp/agent-upstream-digests.next; then

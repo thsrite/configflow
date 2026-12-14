@@ -55,7 +55,7 @@ RUN set -eu; \
 # ==============================================================================
 FROM metacubex/mihomo:latest AS mihomo-bin
 FROM irinesistiana/mosdns:latest AS mosdns-bin
-FROM svenshi/oxidns:v1.6.1@sha256:78e322898a99900ed63e5aa0c6fe406210597ca5f2380ff2fd5ec8bec3a04381 AS oxidns-bin
+FROM svenshi/oxidns:v1.7.1@sha256:a6a9b465450908dc405b218d2500b19013c777c98014403cc96c41eb201f8d07 AS oxidns-bin
 
 # 核心程序及其资源共用一层。
 FROM scratch AS cores

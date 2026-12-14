@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,6 +28,7 @@ const (
 	oxMonitorMetricsLimit      = 2 << 20
 	oxMonitorTimeout           = 5 * time.Second
 	oxMonitorClientSampleLimit = 10000
+	oxMonitorStatsWindowMS     = 24 * 60 * 60 * 1000
 	oxMonitorExactIPPages      = 10
 )
 
@@ -362,6 +364,51 @@ func oxMonitorParseQuery(raw string, detail bool) (string, url.Values, *oxMonito
 	return recorder, values, nil
 }
 
+// OxiDNS 1.7 requires a nonempty range of at most one day on /stats.
+// Older panels can omit bounds or ask for the instant of a ranking reset.
+// Keep /records independent so all-time queries remain unbounded.
+func oxMonitorStatsWindow(query url.Values, rankings bool) *oxMonitorError {
+	until := time.Now().UnixMilli()
+	if query.Has("until_ms") {
+		n, err := strconv.ParseInt(query.Get("until_ms"), 10, 64)
+		if err != nil {
+			return oxMonitorBadQuery()
+		}
+		until = n
+	}
+	since := max(int64(0), until-oxMonitorStatsWindowMS)
+	if query.Has("since_ms") {
+		n, err := strconv.ParseInt(query.Get("since_ms"), 10, 64)
+		if err != nil {
+			return oxMonitorBadQuery()
+		}
+		if query.Has("until_ms") || n > since {
+			since = n
+		}
+	}
+	if rankings && since == until && until < math.MaxInt64 {
+		until++
+	}
+	if until <= since || until-since > oxMonitorStatsWindowMS {
+		return oxMonitorBadQuery()
+	}
+	query.Set("since_ms", strconv.FormatInt(since, 10))
+	query.Set("until_ms", strconv.FormatInt(until, 10))
+	return nil
+}
+
+// Only newer cores distinguish exactly 10,000 matches from a truncated sample.
+func oxMonitorSampleTruncated(raw json.RawMessage, size uint64) (*bool, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	var flag *bool
+	if json.Unmarshal(raw, &flag) != nil || flag == nil || *flag && size != oxMonitorClientSampleLimit {
+		return nil, false
+	}
+	return flag, true
+}
+
 // Client options deliberately ignore the selected query's other filters. Only
 // the time range and an independent client search narrow this bounded sample.
 func oxMonitorParseClients(raw string) (string, url.Values, *oxMonitorError) {
@@ -387,6 +434,9 @@ func oxMonitorParseClients(raw string) (string, url.Values, *oxMonitorError) {
 	recorder, query, queryErr := oxMonitorParseQuery(values.Encode(), false)
 	if queryErr != nil {
 		return "", nil, queryErr
+	}
+	if err := oxMonitorStatsWindow(query, false); err != nil {
+		return "", nil, err
 	}
 	query.Set("limit", strconv.Itoa(oxMonitorClientSampleLimit))
 	if search != "" {
@@ -525,7 +575,8 @@ func oxMonitorValidJSON(path string, data []byte) bool {
 			seen[row.Key] = true
 			total += row.Count
 		}
-		return total == sample
+		_, valid := oxMonitorSampleTruncated(object["sample_truncated"], sample)
+		return valid && total == sample
 	}
 	if strings.HasSuffix(path, "/records") {
 		var records []json.RawMessage
