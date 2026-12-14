@@ -503,6 +503,33 @@ func TestClientsSampleBoundaryAndResolvedRecorder(t *testing.T) {
 	}
 }
 
+func TestRankingResetWindowForLegacyAgent(t *testing.T) {
+	m := clientsManager(t)
+	c := install(m, jsonResponse(map[string]any{"success": true}, 200))
+	params := query{{"since_ms", "1000"}, {"until_ms", "1000"}}
+	if _, err := monitorRequest(ctx, m, m.agent("oxi"), "rankings", params, MinDashboardAgentVersion); err != nil {
+		t.Fatal(err)
+	}
+	if c.calls[0].rawQ != "since_ms=1000&until_ms=1001" {
+		t.Fatal(c.calls[0].rawQ)
+	}
+	paramsEqual(t, params, "since_ms", "1000", "until_ms", "1000")
+}
+
+func TestClientsUseExplicitSampleTruncation(t *testing.T) {
+	for _, truncated := range []bool{false, true} {
+		m := clientsManager(t)
+		install(m, jsonResponse(map[string]any{
+			"ok": true, "recorder": "records", "sample_size": 10000, "sample_truncated": truncated,
+			"rows": []any{map[string]any{"key": "192.0.2.1", "count": 10000}},
+		}, 200))
+		result, err := ReadClients(ctx, m, "oxi", nil)
+		if err != nil || result.SampleLimited != truncated {
+			t.Fatalf("truncated=%t: %+v %v", truncated, result, err)
+		}
+	}
+}
+
 func TestClientsRejectUnrelatedFiltersAndBadSearchBeforeNetwork(t *testing.T) {
 	for _, params := range [][][2]string{
 		args("qname", "example"), args("qtype", "A"), args("client_ip", "192.0.2.1"), args("limit", "20"),
@@ -539,6 +566,7 @@ func TestClientsValidateCoreResponseWithoutLeaking(t *testing.T) {
 		many[i] = map[string]any{"key": "192.0.2.1", "count": 1}
 	}
 	for _, change := range []map[string]any{
+		{"sample_truncated": true}, {"sample_truncated": "true"}, {"sample_truncated": nil},
 		{"sample_size": true}, {"sample_size": -1}, {"sample_size": 10001}, {"sample_size": huge},
 		{"recorder": "other"}, {"recorder": "../secret"}, {"rows": nil},
 		{"rows": []any{map[string]any{"key": "core-password", "count": 3}}},

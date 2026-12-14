@@ -106,6 +106,15 @@ describe('OxiDNS dashboard periods and availability', () => {
     expect(wrapper.text()).toContain('blocked.test')
   })
 
+  it('distinguishes a full sample from confirmed truncation on newer cores', () => {
+    const data = overview()
+    const clients = (data.rankings as OxiDNSRankings).clients
+    clients.sample_truncated = false
+    expect(panel(data).text()).not.toContain('样本上限')
+    clients.sample_truncated = true
+    expect(panel(data).text()).toContain('部分记录未计入排行')
+  })
+
   it('ranks actual upstream endpoints and distinguishes missing latency from zero', () => {
     const wrapper = panel()
     const rows = wrapper.get('[aria-label="上游服务器排行"]').findAll('tbody tr')

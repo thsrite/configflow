@@ -22,7 +22,7 @@
           </p>
           <p v-else-if="rankings" class="mb-0 mt-1 text-xs leading-relaxed text-muted-foreground">
             {{ rankingSampleDescription }}<span v-if="rankings.blocked.available"> 拦截排行另基于 {{ formatMonitorNumber(rankings.blocked.sample_size) }} 条查询记录。</span>
-            <span v-if="rankings.clients.at_limit || rankings.domains.at_limit || rankings.blocked.at_limit" class="text-warning-accent">已达到样本上限，可能未覆盖本轮所有请求。</span>
+            <span v-if="sampleNotice" class="text-warning-accent">{{ sampleNotice }}</span>
             <span v-if="rankings.history === 'upgrade_required'" class="text-warning-accent" data-ranking-upgrade> 这是最新记录的样本；将 Agent 升级到 {{ rankings.history_version }} 或更新版本后显示完整统计。</span>
             <span v-else-if="rankings.history === 'collecting'" data-ranking-collecting> 正在收集完整统计，第一个 15 分钟时段结束后改为显示完整统计。</span>
             <span v-else-if="rankings.history === 'pending_range'" data-ranking-pending> 所选范围内还没有结束的 15 分钟时段，暂时显示最新记录的样本；可切换到其他范围查看完整统计。</span>
@@ -134,6 +134,14 @@ const rankings = computed<OxiDNSRankings | null>(() => props.overview.rankings &
 const clientRankings = computed(() => (rankings.value?.clients.rows || []).map(row => ({
   name: row.key, count: row.count, note: deviceNote(props.notes || {}, row.key)
 })))
+const sampleNotice = computed(() => {
+  if (!rankings.value) return ''
+  const { clients, domains, blocked } = rankings.value
+  const sections = [clients, domains, blocked]
+  if (sections.some(section => section.sample_truncated)) return '已达到样本上限，部分记录未计入排行。'
+  return sections.some(section => section.at_limit && section.sample_truncated == null)
+    ? '已达到样本上限，可能未覆盖本轮所有请求。' : ''
+})
 const rankingSampleDescription = computed(() => {
   if (!rankings.value) return ''
   const { clients, domains } = rankings.value

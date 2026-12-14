@@ -16,6 +16,7 @@ export interface OxiDNSRanking {
   sample_size: number
   rows: Array<{ key: string; count: number; share: number }>
   at_limit: boolean
+  sample_truncated?: boolean
 }
 export type OxiDNSRankingRange = 'round' | '24h' | '7d' | '30d'
 export interface OxiDNSRankings {

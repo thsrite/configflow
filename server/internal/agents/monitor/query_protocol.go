@@ -55,6 +55,20 @@ func monitorRequest(ctx context.Context, m Registry, a *model.Agent, endpoint st
 	if err != nil {
 		return fields, unreachable()
 	}
+	// Older Agents forward ranking bounds verbatim. OxiDNS 1.7 requires
+	// distinct bounds even on the first snapshot. Keep the logical reset
+	// time intact and widen only the outbound request by one millisecond.
+	if endpoint == "rankings" {
+		since, _ := params.get("since_ms")
+		until, _ := params.get("until_ms")
+		if since != "" && since == until {
+			start, err := strconv.ParseInt(since, 10, 64)
+			if err != nil || start < 0 || start >= MaxInteger {
+				return fields, invalidQuery()
+			}
+			params = append(query{}, params...).set("until_ms", strconv.FormatInt(start+1, 10))
+		}
+	}
 	url := origin + "/api/oxidns/" + endpoint
 	if len(params) > 0 {
 		url += "?" + params.encode()
@@ -292,6 +306,14 @@ func ReadQuery(ctx context.Context, m Registry, id, recordID string, args [][2]s
 	return &QueryDetail{Success: true, Recorder: recorder, Record: record}, nil
 }
 
+func sampleTruncated(fields model.Fields, sample int64) (*bool, bool) {
+	flag, present, valid := answerBool(fields, "sample_truncated")
+	if !present {
+		return nil, true
+	}
+	return &flag, valid && (!flag || sample == ClientSampleLimit)
+}
+
 // ReadClients validates and totals the Agent's client sample.
 func ReadClients(ctx context.Context, m Registry, id string, args [][2]string) (*ClientList, error) {
 	params, err := ClientParams(args)
@@ -315,7 +337,15 @@ func ReadClients(ctx context.Context, m Registry, id string, args [][2]string) (
 	if !requiredBool(fields, "ok", true) || !validRecorderTag(recorder) || hasParam && selected != recorder || !valid || jsondecode.Unmarshal(raw, &rows) != nil || rows == nil || len(rows) > ClientSampleLimit {
 		return nil, invalid
 	}
-	result := &ClientList{Success: true, Recorder: recorder, Clients: make([]ClientCount, 0, len(rows)), SampleSize: sample, SampleLimited: sample == ClientSampleLimit}
+	truncated, valid := sampleTruncated(fields, sample)
+	if !valid {
+		return nil, invalid
+	}
+	limited := sample == ClientSampleLimit
+	if truncated != nil {
+		limited = *truncated
+	}
+	result := &ClientList{Success: true, Recorder: recorder, Clients: make([]ClientCount, 0, len(rows)), SampleSize: sample, SampleLimited: limited}
 	seen := map[string]bool{}
 	total := int64(0)
 	for _, raw := range rows {

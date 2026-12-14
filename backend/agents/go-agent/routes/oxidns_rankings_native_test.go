@@ -189,6 +189,20 @@ plugins:
 		}
 		time.Sleep(30 * time.Millisecond)
 	}
+	// Older panels omit both bounds for the all-time client picker. The
+	// aggregate must still load, while record filters remain independent.
+	clients := oxMonitorTestRequest(cfg, "GET", "/api/oxidns/clients?search=127.0.")
+	var sample oxRankingGroup
+	if err := json.Unmarshal(clients.Body.Bytes(), &sample); err != nil || clients.Code != 200 || sample.SampleSize != 75 || len(sample.Rows) != 1 || sample.Rows[0].Key != "127.0.0.1" {
+		t.Fatalf("native client sample: %d %s", clients.Code, clients.Body.String())
+	}
+	filtered := oxMonitorTestRequest(cfg, "GET", "/api/oxidns/queries?client_ip=127.0.0.1&qname=allowed&qtype=A&rcode=No+Error&status=has_response")
+	var page struct {
+		Records []json.RawMessage `json:"records"`
+	}
+	if err := json.Unmarshal(filtered.Body.Bytes(), &page); err != nil || filtered.Code != 200 || len(page.Records) != 7 {
+		t.Fatalf("native query filters: status %d, got %d records, err %v", filtered.Code, len(page.Records), err)
+	}
 	overview := oxMonitorTestRequest(cfg, "GET", "/api/oxidns/overview")
 	var summary struct {
 		Metrics string            `json:"metrics"`

@@ -21,6 +21,7 @@
             <Check :class="['size-4', modelValue ? 'opacity-0' : 'text-primary-accent']" />全部客户端
           </Button>
         </div>
+        <p v-if="range === 'all'" class="m-0 border-b px-3 py-2 text-xs leading-relaxed text-muted-foreground">候选列表只显示最近 24 小时的客户端。选中后仍查询全部时间的记录。</p>
         <p v-if="loading" role="status" class="m-0 flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground"><Loader2 class="size-4 animate-spin" />正在读取客户端…</p>
         <div v-else-if="error" class="px-3 py-2">
           <p role="alert" class="m-0 text-xs text-warning-accent">{{ error }}</p>
@@ -99,7 +100,7 @@ async function load() {
   try {
     const { data } = await oxidnsMonitorApi.clients(props.agentId, {
       recorder: props.recorder, search: matchesNote ? undefined : keyword || undefined,
-      ...oxiDNSQueryTimeRange(props.range, clock.now())
+      ...oxiDNSQueryTimeRange(props.range === 'all' ? '24h' : props.range, clock.now())
     }, { signal: current.signal })
     if (disposed || current.signal.aborted || requestEpoch !== epoch) return
     if (!data?.success || !Array.isArray(data.clients)) throw new Error(data?.message || '客户端列表格式异常，请重试。')

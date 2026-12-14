@@ -195,6 +195,8 @@ func TestOxiDNSRankingsUpstreamIdentityAndAddressRedaction(t *testing.T) {
 
 func TestOxiDNSRankingsValidationAndEmptyResponses(t *testing.T) {
 	for _, body := range []string{
+		`{"ok":true,"sample_size":0,"sample_truncated":true,"rows":[]}`,
+		`{"ok":true,"sample_size":10000,"sample_truncated":"false","rows":[]}`,
 		`{"ok":true,"sample_size":null,"rows":[]}`,
 		`{"ok":true,"sample_size":10001,"rows":[]}`,
 		`{"ok":true,"sample_size":1,"rows":null}`,
@@ -224,7 +226,7 @@ func TestOxiDNSRankingsRejectInvalidRequestsBeforeCore(t *testing.T) {
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer core.Close()
 	cfg := oxMonitorTestConfig(t, core.URL, oxRankingTestPlugins)
-	for _, query := range []string{"", "recorder=records", "since_ms=-1", "since_ms=9223372036854775808", "since_ms=1&since_ms=2", "since_ms=3&until_ms=2", "since_ms=1&limit=10000", "since_ms=1&matcher_tag=ads", "since_ms=1&recorder=../flush", "since_ms=1&url=http://evil.test", "since_ms=1&qname=abc", "since_ms=1&rows=0", "since_ms=1&rows=2001", "since_ms=1&rows=-5", "since_ms=1&rows=10.5", "since_ms=1&rows=010", "since_ms=1&rows=10&rows=20", "since_ms=1&rows=all"} {
+	for _, query := range []string{"", "recorder=records", "since_ms=-1", "since_ms=9223372036854775808", "since_ms=1&since_ms=2", "since_ms=3&until_ms=2", "since_ms=0&until_ms=86400001", "since_ms=1&limit=10000", "since_ms=1&matcher_tag=ads", "since_ms=1&recorder=../flush", "since_ms=1&url=http://evil.test", "since_ms=1&qname=abc", "since_ms=1&rows=0", "since_ms=1&rows=2001", "since_ms=1&rows=-5", "since_ms=1&rows=10.5", "since_ms=1&rows=010", "since_ms=1&rows=10&rows=20", "since_ms=1&rows=all"} {
 		oxMonitorTestError(t, oxMonitorTestRequest(cfg, "GET", "/api/oxidns/rankings?"+query), 400, "INVALID_QUERY")
 	}
 	for _, method := range []string{"POST", "DELETE", "PUT"} {
@@ -503,6 +505,22 @@ func TestRankingsCountRuleBlocks(t *testing.T) {
 	}
 	if got := oxRankingConfigForTest(t, policy).blocked["records"]; !reflect.DeepEqual(got, shifted) {
 		t.Fatalf("policy jump: %#v want %#v", got, shifted)
+	}
+}
+
+func TestOxiDNSRankingsDistinguishFullAndTruncatedSamples(t *testing.T) {
+	for _, truncated := range []bool{false, true} {
+		body := fmt.Sprintf(`{"ok":true,"sample_size":10000,"sample_truncated":%t,"rows":[]}`, truncated)
+		group, err := oxDecodeRanking([]byte(body), false, oxRankingLimit)
+		if err != nil || !group.AtLimit || group.SampleTruncated == nil || *group.SampleTruncated != truncated {
+			t.Fatalf("sample %s: %#v %v", body, group, err)
+		}
+		for _, extra := range []uint64{0, 1} {
+			merged := oxMergeRankings([]oxRankingGroup{group, {SampleSize: extra, SampleTruncated: new(false)}}, oxRankingLimit)
+			if merged.SampleTruncated == nil || *merged.SampleTruncated != (truncated || extra > 0) {
+				t.Fatalf("merged sample %s + %d: %#v", body, extra, merged)
+			}
+		}
 	}
 }
 
