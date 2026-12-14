@@ -5,7 +5,7 @@
       <template #actions>
         <DropdownMenu v-if="isPhone">
           <DropdownMenuTrigger as-child>
-            <Button variant="outline" size="icon" aria-label="节点库更多操作">
+            <Button variant="ghost" size="icon" aria-label="节点库更多操作">
               <MoreHorizontal class="size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -17,6 +17,10 @@
             <DropdownMenuItem v-if="!reorder.active.value" :disabled="nodes.length < 2" @select="reorder.enter">
               <ArrowUpDown class="size-4" />
               调整顺序
+            </DropdownMenuItem>
+            <DropdownMenuItem :disabled="testing || reorder.active.value" @select="latencySettings?.openSettings()">
+              <Settings2 class="size-4" />
+              测速设置
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -38,20 +42,34 @@
           <Plus class="size-4" />
           {{ isPhone ? '添加' : '添加节点' }}
         </Button>
-        <NodeLatencySettings :disabled="testing || reorder.active.value" @saved="loadLatency" />
+        <NodeLatencySettings ref="latencySettings" :hide-trigger="isPhone" :disabled="testing || reorder.active.value" @saved="loadLatency" />
         <Button class="shadow-glow" title="从 ConfigFlow 所在机器，经节点访问测试地址" :disabled="testing || reorder.active.value" :aria-label="testing ? `正在测速… ${completedTests}/${totalTests}` : '全部测速'" @click="speedTest">
           <Loader2 v-if="testing" class="size-4 animate-spin" aria-hidden="true" />
           <Zap v-else class="size-4" aria-hidden="true" />
-          {{ testing ? `正在测速… ${completedTests}/${totalTests}` : isPhone ? '测速' : '全部测速' }}
+          {{ isPhone ? (testing ? '测速中' : '测速') : testing ? `正在测速… ${completedTests}/${totalTests}` : '全部测速' }}
         </Button>
       </template>
     </PageHeader>
 
-    <Toolbar v-model:search="keyword" placeholder="搜索名称、地址或备注…">
+    <p v-if="isPhone && testing" role="status" class="num mb-1 text-xs text-muted-foreground">
+      正在测速… {{ completedTests }}/{{ totalTests }}
+    </p>
+    <Toolbar v-model:search="keyword" :placeholder="isPhone ? '名称、地址或备注' : '搜索名称、地址或备注…'">
 
       <template #search-actions>
         <Button
-          v-if="nodes.length > 0"
+          v-if="isPhone && !reorder.active.value && (nodes.length || subNodes.length)"
+          variant="outline"
+          aria-label="筛选节点"
+          :aria-expanded="filtersOpen"
+          :class="filterCount > 0 && 'text-primary-accent'"
+          @click="filtersOpen = !filtersOpen"
+        >
+          <ListFilter class="size-4" />
+          筛选{{ filterCount || '' }}
+        </Button>
+        <Button
+          v-else-if="!isPhone && nodes.length > 0"
           variant="ghost"
           size="sm"
           :disabled="reorder.active.value"
@@ -76,7 +94,7 @@
     </Toolbar>
 
     <!-- 地区 / 协议筛选：点一次只看这一类，再点取消 -->
-    <div v-if="!reorder.active.value && (nodes.length || subNodes.length)" class="cf-node-filters mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div v-if="(!isPhone || filtersOpen) && !reorder.active.value && (nodes.length || subNodes.length)" class="cf-node-filters mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
       <div class="cf-node-filter-row flex flex-wrap gap-1.5" role="group" aria-label="按来源筛选">
         <span class="cf-node-filter-label" aria-hidden="true">来源</span>
         <button type="button" class="chip" :aria-pressed="sourceFilter === 'all'" @click="sourceFilter = 'all'">全部来源</button>
@@ -120,6 +138,12 @@
       @save="handleSaveOrder"
     />
 
+    <div v-if="isPhone && tileNodes.length && !reorder.active.value" class="flex min-h-11 items-center justify-between rounded-t-[14px] border border-b-0 border-border bg-muted/50 pl-3 pr-1 text-[13px]">
+      <strong class="num font-semibold">{{ tileNodes.length }} 个节点</strong>
+      <Button v-if="visibleNodes.length" variant="ghost" size="sm" class="text-primary-accent" @click="toggleSelectAll">
+        {{ isAllSelected ? '取消全选' : '全选' }}
+      </Button>
+    </div>
     <SectionCard v-if="tileNodes.length === 0" :padded="false">
       <EmptyState :icon="Network" title="没有匹配的节点" :description="nodesEmptyText">
         <Button @click="showAddDialog">
@@ -551,11 +575,13 @@ import {
   EyeOff,
   FilePlus2,
   Link2,
+  ListFilter,
   Loader2,
   MoreHorizontal,
   Network,
   Pencil,
   Plus,
+  Settings2,
   Trash2,
   Zap
 } from '@lucide/vue'
@@ -1287,6 +1313,9 @@ const protocolFilter = ref('all')
 const regionFilter = ref<string | null>(null)
 const sourceFilter = ref<'all' | 'manual' | 'subscription'>('all')
 
+const filtersOpen = ref(false)
+const filterCount = computed(() => [sourceFilter.value !== 'all', !!regionFilter.value, protocolFilter.value !== 'all'].filter(Boolean).length)
+
 /* ---------- 订阅节点：只读，与节点库一起测速与筛选 ---------- */
 const subNodes = ref<any[]>([])
 const eligibleImportedNodeIds = ref<Set<string>>(new Set())
@@ -1367,6 +1396,7 @@ interface LatencyRecord {
   unified_delay?: boolean
 }
 const router = useRouter()
+const latencySettings = ref<InstanceType<typeof NodeLatencySettings>>()
 const latencyMap = ref<Record<string, LatencyRecord>>({})
 const testing = ref(false)
 const completedTests = ref(0)
@@ -1611,6 +1641,11 @@ onUnmounted(() => {
     border: 1px solid var(--border);
     border-radius: 14px;
     background: var(--card);
+  }
+
+  :not(.cf-reordering) > .node-tiles {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
   }
 
   .node-tile {

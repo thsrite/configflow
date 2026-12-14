@@ -1,10 +1,10 @@
 <template>
-  <fieldset class="min-w-0 space-y-3" :disabled="disabled">
+  <fieldset class="min-w-0 space-y-3 max-sm:space-y-0" :disabled="disabled">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h4 class="text-sm font-medium">上游分组</h4>
-      <Button type="button" variant="outline" class="min-h-11" :disabled="adding || invalid" @click="adding = true; report(-1, '')"><Plus />添加分组</Button>
+      <h4 class="text-sm font-medium max-sm:font-semibold">上游分组</h4>
+      <Button type="button" :variant="phone ? 'ghost' : 'outline'" class="min-h-11 max-sm:text-primary-accent max-sm:has-[>svg]:px-0" :disabled="adding || invalid" @click="adding = true; report(-1, '')"><Plus />添加分组</Button>
     </div>
-    <div v-if="adding" class="space-y-2">
+    <div v-if="adding" class="space-y-2 max-sm:pb-2">
       <Label :for="id + '-new'">新组的第一个 DNS 地址</Label>
       <div class="flex min-w-0 flex-wrap gap-2">
         <Input :id="id + '-new'" v-model="newAddress" @keydown.enter.prevent="add" class="min-h-11 min-w-0 flex-1 basis-48 font-mono" placeholder="例如 119.29.29.29" />
@@ -13,18 +13,31 @@
       </div>
     </div>
     <div class="grid min-w-0 items-start gap-3 @3xl:grid-cols-2">
-      <section v-for="(group, i) in blocks" :key="i" class="min-w-0 space-y-3 rounded-lg border border-border bg-card p-3" :aria-label="name(i)">
-        <div class="flex flex-wrap items-center gap-2">
+      <section v-for="(group, i) in blocks" :key="i" class="min-w-0 space-y-3 rounded-lg border border-border bg-card p-3 max-sm:space-y-0 max-sm:p-0" :aria-label="name(i)">
+        <div class="flex flex-wrap items-center gap-2 max-sm:gap-1 max-sm:rounded-t-lg max-sm:bg-muted/60 max-sm:px-3">
           <h5 class="mr-auto text-sm font-semibold">第 {{ i + 1 }} 组</h5>
-          <Label :for="id + '-parallel-' + i" class="text-xs">组内并发数</Label>
+          <Label :for="id + '-parallel-' + i" class="text-xs">组内并发<span class="max-sm:hidden">数</span></Label>
           <Select :model-value="String(group.concurrent)" :disabled="disabled" @update:model-value="editConcurrency(i, Number($event))">
-            <SelectTrigger :id="id + '-parallel-' + i" class="min-h-11 w-20" :aria-label="name(i) + '并发数'"><SelectValue /></SelectTrigger>
+            <SelectTrigger :id="id + '-parallel-' + i" class="min-h-11 w-20 max-sm:w-11 max-sm:gap-1 max-sm:dark:bg-transparent max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:text-[13px] max-sm:shadow-none" :aria-label="name(i) + '并发数'"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem v-for="n in group.choices" :key="n" :value="String(n)">{{ n }}</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <OxidnsEntryEditor :id="id + '-group-' + i" :model-value="group.yaml" kind="upstreams" :label="name(i)" @update:model-value="editEntries(i, String($event))" @error="report(i, $event)">
+          <template #group-actions>
+            <DropdownMenuItem v-if="blocks.length > 1" class="min-h-11" :disabled="invalid || disabled" @select="merge(i)">
+              <Merge />合入第 {{ i ? i : 2 }} 组并保留地址
+            </DropdownMenuItem>
+          </template>
+          <template #row-actions="{ index }">
+            <template v-if="group.entries.length > 1">
+              <template v-for="target in blocks.length" :key="target">
+                <DropdownMenuItem v-if="target !== i + 1" class="min-h-11" :disabled="invalid || disabled" @select="move(i, index, target - 1)">移至第 {{ target }} 组</DropdownMenuItem>
+              </template>
+              <DropdownMenuItem class="min-h-11" :disabled="invalid || disabled" @select="move(i, index, -1)">移至新组</DropdownMenuItem>
+            </template>
+          </template>
           <template #after-row="{ index }">
             <div v-if="group.entries.length > 1" class="col-span-2 col-start-1 row-start-2 z-10 justify-self-end max-sm:row-start-4">
               <Select :model-value="''" :disabled="invalid || disabled" @update:model-value="target => move(i, index, Number(target))">
@@ -37,7 +50,7 @@
             </div>
           </template>
         </OxidnsEntryEditor>
-        <div v-if="blocks.length > 1" class="border-t border-border pt-1">
+        <div v-if="blocks.length > 1" class="border-t border-border pt-1 max-sm:hidden">
           <Button type="button" class="min-h-11 text-xs" variant="ghost" :disabled="invalid" @click="merge(i)">
             <Merge />合入第 {{ i ? i : 2 }} 组并保留地址
           </Button>
@@ -49,8 +62,10 @@
 
 <script setup lang="ts">
 import { computed, ref, reactive, onUnmounted } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { Plus, Merge } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -58,6 +73,7 @@ import { parseUpstreams, entryYaml, type EntryValue } from '@/lib/oxidnsEntries'
 import type { UpstreamGroup } from '@/lib/oxidnsUpstreamStrategy'
 import OxidnsEntryEditor from './OxidnsEntryEditor.vue'
 
+const phone = useMediaQuery('(width < 640px)')
 const props = defineProps<{ id: string; label: string; dns: string; groups: UpstreamGroup[]; weights?: number[]; disabled?: boolean }>()
 const emit = defineEmits<{ change: [dns: string, groups: UpstreamGroup[], weights: number[]]; error: [error: string] }>()
 const name = (i: number) => props.label + '第 ' + (i + 1) + ' 组'

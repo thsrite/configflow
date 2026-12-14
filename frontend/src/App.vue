@@ -150,6 +150,7 @@
           <!-- 不做整页过渡：out-in 会在两页之间留一帧空白，观感是闪一下。
                进场动效交给页面内的卡片与列表逐项播放。 -->
           <MobileGroupNav
+            v-if="!phone"
             :active-path="navigationPath(route.path)"
             :subscription-aggregation-enabled="subscriptionAggregationEnabled"
           />
@@ -205,7 +206,8 @@ import { formatRate, useLive } from './stores/live'
 import { confirm, notify } from './lib/feedback'
 import { useProfileStore } from './stores/profile'
 import { useThemeStore } from './stores/theme'
-import { CURRENT_NAV_PATH, groupOfScope, labelOfPath, navigationPath, scopeOfPath } from './navigation'
+import { useMediaQuery } from '@vueuse/core'
+import { NAV_AGGREGATION, CURRENT_NAV_PATH, groupOfScope, labelOfPath, navigationPath, scopeOfPath } from './navigation'
 
 const route = useRoute()
 // 页面标题据此判断手机上是否已由分组按钮或底栏写明所在页
@@ -216,7 +218,9 @@ const { activeProfileId } = profileStore
 const { theme, toggleTheme } = useThemeStore()
 
 const versionInfo = ref('v1.0')
+const phone = useMediaQuery('(max-width: 639px)')
 const subscriptionAggregationEnabled = ref(false)
+provide(NAV_AGGREGATION, subscriptionAggregationEnabled)
 const showUserInfo = ref(false)
 const username = ref('')
 const palette = ref<InstanceType<typeof CommandPalette> | null>(null)

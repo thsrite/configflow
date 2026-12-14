@@ -152,7 +152,7 @@ useEventListener('beforeunload', (event: BeforeUnloadEvent) => {
       @pointer-down-outside="onPointerOutside"
       @close-auto-focus="restoreFocus"
     >
-      <header ref="toolbar" class="flex min-w-0 shrink-0 items-center gap-2 border-b border-border px-3 py-2 sm:px-5">
+      <header ref="toolbar" class="flex min-w-0 shrink-0 items-center gap-2 border-b border-border px-3 py-2 max-sm:gap-0 max-sm:px-2 max-sm:py-1 sm:px-5">
         <Button
           variant="ghost"
           class="size-11 shrink-0"
@@ -170,6 +170,9 @@ useEventListener('beforeunload', (event: BeforeUnloadEvent) => {
         </div>
         <span v-if="dirty" class="hidden shrink-0 text-xs text-muted-foreground sm:block">未保存</span>
         <div class="ml-auto flex shrink-0 items-center gap-2">
+          <div v-if="$slots['mobile-actions']" class="sm:hidden">
+            <slot name="mobile-actions" />
+          </div>
           <Button
             v-if="!autoFullscreen"
             variant="ghost"
@@ -195,7 +198,7 @@ useEventListener('beforeunload', (event: BeforeUnloadEvent) => {
       <div v-if="$slots.status" class="workspace-status min-w-0 shrink-0 border-t border-border bg-background/30 px-4 py-2 sm:px-5">
         <slot name="status" />
       </div>
-      <div v-if="$slots.footer" class="min-w-0 shrink-0 border-t border-border bg-card px-4 py-3 sm:px-5">
+      <div v-if="$slots.footer" class="min-w-0 shrink-0 border-t border-border bg-card px-4 py-3 max-sm:px-3 max-sm:pt-1.5 max-sm:pb-[max(6px,env(safe-area-inset-bottom))] sm:px-5">
         <slot name="footer" :disabled="busy || saveDisabled || confirmingClose" />
       </div>
     </DialogContent>

@@ -1,16 +1,29 @@
 <template>
-  <div class="@container min-w-0 space-y-5">
-    <div role="group" aria-label="选择 DNS 上游" class="grid grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1">
+  <div class="@container min-w-0 space-y-5 max-sm:space-y-0">
+    <div role="group" aria-label="选择 DNS 上游" class="grid grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1 max-sm:flex max-sm:gap-5 max-sm:rounded-none max-sm:border-b max-sm:border-border max-sm:bg-transparent max-sm:p-0">
       <Button v-for="group in upstreamGroups" :key="group.source" type="button" variant="ghost" :aria-pressed="active === group.source"
-        class="h-auto min-w-0 flex-col items-start gap-1 border px-2 py-2 @xl:px-4"
+        class="h-auto min-w-0 flex-col items-start gap-1 border px-2 py-2 @xl:px-4 max-sm:min-h-11 max-sm:flex-row max-sm:items-center max-sm:rounded-none max-sm:border-0 max-sm:border-b-2 max-sm:bg-transparent max-sm:px-1 max-sm:text-[13px] max-sm:shadow-none max-sm:aria-pressed:border-primary-accent max-sm:aria-pressed:text-primary-accent max-sm:aria-pressed:font-semibold"
+        :aria-label="phone ? group.label + ' DNS，' + group.status : undefined"
         :class="active === group.source ? 'border-border bg-card text-foreground shadow-sm' : 'border-transparent text-muted-foreground'"
         @click="active = group.source">
-        <span :class="active === group.source && 'text-primary-accent'">{{ group.label }} DNS</span>
-        <span class="max-w-full text-left text-xs font-normal whitespace-normal" :class="group.issue ? 'text-destructive-accent' : 'text-muted-foreground'">{{ group.status }}</span>
+        <template v-if="phone">
+          {{ group.label }}
+          <span class="text-xs tabular-nums" :class="group.issue && 'text-destructive-accent'">{{ group.issue ? '需修正' : custom(group.dns) ? '自定义' : group.addresses.length }}</span>
+        </template>
+        <template v-else>
+          <span :class="active === group.source && 'text-primary-accent'">{{ group.label }} DNS</span>
+          <span class="max-w-full text-left text-xs font-normal whitespace-normal" :class="group.issue ? 'text-destructive-accent' : 'text-muted-foreground'">{{ group.status }}</span>
+        </template>
       </Button>
     </div>
-    <section v-for="group in upstreamGroups" v-show="group.source === active" :key="group.source" class="min-w-0 space-y-4">
-      <div class="grid min-w-0 gap-3 @xl:grid-cols-2 max-sm:[&_.cf-form-field]:grid max-sm:[&_.cf-form-field]:grid-cols-[minmax(0,1fr)_auto] max-sm:[&_.cf-form-field>p]:col-span-2 max-sm:[&_.cf-form-field]:items-center max-sm:[&_.cf-form-field]:gap-y-0" :class="group.balanced && '@3xl:grid-cols-3'">
+    <section v-for="group in upstreamGroups" v-show="group.source === active" :key="group.source" class="min-w-0 space-y-4 max-sm:space-y-0">
+      <button v-if="phone" type="button" class="flex min-h-11 w-full items-center justify-between gap-2 rounded-sm text-[13px] hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent focus-visible:outline-none"
+        :aria-expanded="expanded[group.source]" :aria-controls="'oxi-strategy-' + group.source" @click="expanded[group.source] = !expanded[group.source]">
+        查询策略
+        <span class="flex items-center gap-1 font-medium text-primary-accent">{{ group.summary }}<ChevronDown class="size-3.5" :class="expanded[group.source] && 'rotate-180'" /></span>
+      </button>
+      <p v-if="phone && !expanded[group.source] && group.strategyError" role="alert" class="pb-2 text-xs text-destructive-accent">{{ group.strategyError }}</p>
+      <div v-show="!phone || expanded[group.source]" :id="'oxi-strategy-' + group.source" class="grid min-w-0 gap-3 max-sm:gap-1 max-sm:border-b max-sm:border-border max-sm:pb-2 @xl:grid-cols-2 max-sm:[&_.cf-form-field]:grid max-sm:[&_.cf-form-field]:grid-cols-[minmax(0,1fr)_auto] max-sm:[&_.cf-form-field>p]:col-span-2 max-sm:[&_.cf-form-field]:items-center max-sm:[&_.cf-form-field]:gap-y-0" :class="group.balanced && '@3xl:grid-cols-3'">
         <FormField v-if="!custom(group.dns)" :label="group.label + '查询方式'" :hint="group.hint" persistent-hint
           :help="optionHelp('同一类上游有多个 DNS 地址时选择。', '并发查询把地址放在一个 forward 中。负载均衡会为每个地址或每组地址自动创建一个 forward，再由 load_balance 每次选一个。')">
           <OxidnsEditorModeToggle class="self-start sm:h-11" :label="group.label + '查询方式'" :disabled="disabled || (group.grouped && !!errors[group.groups])"
@@ -32,13 +45,15 @@
         @change="(dns, groups, weights) => editGroups(group, dns, groups, weights)" @error="report(group.groups, $event)" />
       <OxidnsFields v-else :settings="{ ...draft }" :fields="group.addressFields" v-bind="fieldProps" @change="(key, value) => edit(group, key, value)" @error="report" @navigate="navigate" />
       <OxidnsUpstreamWeights v-if="group.weighted" :input-id="'oxi-' + group.weights + '-'" :label="group.label" :addresses="group.targets" :weights="draft[group.weights] || []" :disabled="disabled" @change="emit('change', group.weights, $event)" @error="report(group.weights, $event)" />
-      <OxidnsFields v-if="group.extra.length" class="border-t border-border pt-4" :settings="{ ...draft }" :fields="group.extra" v-bind="fieldProps" @change="change" @error="report" @navigate="navigate" />
+      <OxidnsFields v-if="group.extra.length" class="border-t border-border pt-4 max-sm:mt-2 max-sm:pt-2" :settings="{ ...draft }" :fields="group.extra" v-bind="fieldProps" @change="change" @error="report" @navigate="navigate" />
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import { ChevronDown } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { upstreamFields as sourceUpstreamFields, type OxidnsField } from '@/lib/oxidns'
 import { optionCopy, optionHelp } from '@/lib/optionCopy'
@@ -60,6 +75,8 @@ const upstreamDescriptions: Record<string, ReturnType<typeof optionCopy>> = {
   remote_dns: optionCopy('设置代理分流的查询上游，临时地址由它提供。', '需要调整代理分流所用上游，Fake-IP 须由外部上游提供。', '逐条填写当前上游。域名地址可用引导 DNS 或指定连接 IP，避免循环解析；标为代理 DNS 不会自动让连接走代理。'),
 }
 const upstreamFields = sourceUpstreamFields.map(field => upstreamDescriptions[field.path] ? { ...field, ...upstreamDescriptions[field.path], emptyHint: '尚未配置上游，点击添加上游填写地址。' } : field)
+const phone = useMediaQuery('(width < 640px)')
+const expanded = reactive<Record<string, boolean>>({ local: false, remote: false, fallback: false })
 const active = ref<string>('local')
 const upstreamGroups = computed(() => upstreamSources.map(source => {
   const draft = props.draft
@@ -80,6 +97,11 @@ const upstreamGroups = computed(() => upstreamSources.map(source => {
   const extra = upstreamFields.filter(field => source === 'remote' ? field.path === 'remote_ttl' : source === 'fallback' && ['fallback_threshold', 'always_standby'].includes(field.path))
   const count = addresses.length
   const title = { round_robin: '轮询', random: '随机', weighted_random: '加权随机' }[strategy as string]
+  const concurrent = draft[source + '_concurrent']
+  const summary = props.custom(dns) ? '自定义配置' : balanced
+    ? ['负载均衡', grouped ? '按组' : '按地址', title].join(' · ')
+    : concurrent == null || props.custom(source + '_concurrent') ? '并发查询' : '并发查询 · ' + concurrent
+  const strategyError = props.errors[mode] || props.errors[source + '_concurrent']
   const issue = Object.entries(props.errors).some(([key, message]) => key.startsWith(source + '_') && message)
   const status = issue ? '请检查输入' : props.custom(dns) ? '自定义配置' : !count ? '未配置' :
     grouped ? count + ' 个地址 · ' + partitions.length + ' 组' : count + ' 个地址 · ' + (title || '并发')
@@ -87,7 +109,7 @@ const upstreamGroups = computed(() => upstreamSources.map(source => {
     balanced ? '每次只向一个地址发出查询。' : '并发数为 1 时，每次随机询问一家。'
   const targets = grouped ? partitions.map((g, i) => '第 ' + (i + 1) + ' 组 · ' + g.size + ' 个地址') : addresses
   return { source, label, dns, mode, weights, addresses, balanced, weighted: balanced && strategy === 'weighted_random', hint,
-    groups, partitions, grouped, targets, status, issue, addressFields: upstreamFields.filter(field => field.path === dns), controlFields, extra }
+    groups, partitions, grouped, targets, status, summary, strategyError, issue, addressFields: upstreamFields.filter(field => field.path === dns), controlFields, extra }
 }))
 type Group = typeof upstreamGroups.value[number]
 

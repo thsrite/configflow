@@ -1,10 +1,10 @@
 <template>
-  <div class="min-w-0 space-y-2" role="group" :aria-label="label + '上游权重'">
-    <div class="grid grid-cols-[minmax(0,1fr)_7rem_4rem] items-center gap-2 text-xs text-muted-foreground">
+  <div class="min-w-0 space-y-2 max-sm:mt-3 max-sm:space-y-1" role="group" :aria-label="label + '上游权重'">
+    <div class="grid grid-cols-[minmax(0,1fr)_7rem_4rem] max-sm:grid-cols-[minmax(0,1fr)_6rem_3.5rem] items-center gap-2 text-xs text-muted-foreground">
       <span>上游地址</span><span>权重</span><span class="text-right">预计占比</span>
     </div>
-    <div v-for="(addr, i) in addresses" :key="i" class="grid grid-cols-[minmax(0,1fr)_7rem_4rem] items-center gap-2">
-      <span class="truncate font-mono text-xs" :title="addr">{{ addr }}</span>
+    <div v-for="(addr, i) in addresses" :key="i" class="grid grid-cols-[minmax(0,1fr)_7rem_4rem] max-sm:grid-cols-[minmax(0,1fr)_6rem_3.5rem] items-center gap-2">
+      <span class="truncate font-mono text-xs max-sm:break-all max-sm:whitespace-normal" :title="addr">{{ addr }}</span>
       <Input :id="inputId + i" :aria-label="label + '上游 ' + (i + 1) + ' 权重'" class="min-h-11 font-mono" inputmode="numeric"
         :disabled="disabled" :aria-invalid="!valid(values[i])" :model-value="values[i]" @update:model-value="update(i, String($event))" />
       <span class="text-right text-xs tabular-nums">{{ total ? (Number(values[i]) / total * 100).toFixed(1) + '%' : '—' }}</span>

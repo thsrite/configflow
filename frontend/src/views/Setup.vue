@@ -324,26 +324,28 @@ onUnmounted(() => { disposed = true })
     </SectionCard>
     <template v-else>
       <div v-if="error" role="alert" class="mb-4 rounded-lg border border-destructive-accent/30 bg-destructive-soft px-4 py-3 text-sm text-destructive-accent">{{ error }}<Button v-if="!ready" variant="ghost" class="ml-2" @click="load">重新加载</Button></div>
-      <div class="grid grid-cols-[170px_minmax(0,1fr)] gap-5 max-md:grid-cols-1 max-md:gap-3">
-        <nav aria-label="配置向导步骤" class="min-w-0"><ol class="m-0 flex list-none flex-col gap-1 p-0 max-md:flex-row max-md:overflow-x-auto">
-          <li v-for="(label, index) in steps" :key="index" class="shrink-0"><button type="button" :disabled="working || !session || (index > session.max_step && !(index === 4 && canPreviewRouting))" :aria-current="step === index ? 'step' : undefined" class="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13px] disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent" :class="step === index ? 'bg-primary-soft font-medium text-primary-accent' : index < (session?.step ?? 0) ? 'text-foreground' : 'text-muted-foreground'" @click="move(index)"><span class="grid size-6 shrink-0 place-items-center rounded-full border border-border-strong font-mono text-xs"><Check v-if="session?.completed || index < (session?.step ?? 0)" class="size-3.5" /><template v-else>{{ index + 1 }}</template></span>{{ label }}<span v-if="index === 4 && canPreviewRouting" class="ml-auto text-xs text-muted-foreground">{{ goal === 'router' ? '可先配置' : '预览' }}</span></button></li>
+      <div class="grid grid-cols-[170px_minmax(0,1fr)] gap-5 max-md:grid-cols-1 max-md:gap-3 max-sm:gap-1">
+        <nav aria-label="配置向导步骤" class="min-w-0"><ol class="m-0 flex list-none flex-col gap-1 p-0 max-md:flex-row max-md:overflow-x-auto max-sm:gap-0">
+          <li v-for="(label, index) in steps" :key="index" class="shrink-0"><button type="button" :disabled="working || !session || (index > session.max_step && !(index === 4 && canPreviewRouting))" :aria-current="step === index ? 'step' : undefined" class="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 max-sm:gap-1 max-sm:px-2 text-left text-[13px] disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent" :class="step === index ? 'bg-primary-soft font-medium text-primary-accent' : index < (session?.step ?? 0) ? 'text-foreground' : 'text-muted-foreground'" @click="move(index)"><span class="grid size-6 shrink-0 place-items-center rounded-full border border-border-strong font-mono text-xs"><Check v-if="session?.completed || index < (session?.step ?? 0)" class="size-3.5" /><template v-else>{{ index + 1 }}</template></span>{{ label }}<span v-if="index === 4 && canPreviewRouting" class="ml-auto text-xs text-muted-foreground">{{ goal === 'router' ? '可先配置' : '预览' }}</span></button></li>
         </ol></nav>
         <SectionCard :title="step === 5 ? 'Mihomo + OxiDNS 已准备好' : steps[step]" :help="help[step]" class="min-w-0">
-          <div v-if="session && step !== 5" class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border pb-4 text-xs text-muted-foreground"><span class="break-words font-medium text-foreground">{{ session.name }}</span><span>{{ SETUP_GOALS.find(item => item.id === session?.goal)?.title }}</span></div>
+          <div v-if="session && step !== 5" class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border pb-4 max-sm:mb-2 max-sm:pb-2 text-xs text-muted-foreground"><span class="break-words font-medium text-foreground">{{ session.name }}</span><span>{{ SETUP_GOALS.find(item => item.id === session?.goal)?.title }}</span></div>
           <p v-if="session?.legacy_takeover && (step === 3 || step === 4)" role="status" class="mt-0 mb-5 rounded-lg border border-primary-accent/30 bg-primary-soft px-3 py-2.5 text-sm leading-relaxed text-foreground" data-legacy-takeover>此配置空间使用旧版 Linux 网关接管，保持不变。</p>
           <div v-if="session?.mihomo_changes?.length && step === 3" role="status" class="mt-0 mb-5 space-y-1 rounded-lg bg-muted px-3 py-2.5 text-sm leading-relaxed" data-mihomo-changes><p class="m-0 font-medium">已调整 Mihomo 基础配置的以下项，其余设置原样保留：</p><ul class="m-0 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground"><li v-for="item in session.mihomo_changes" :key="item" class="break-words">{{ item }}</li></ul></div>
-          <div v-if="step === 0" class="space-y-5">
+          <div v-if="step === 0" class="space-y-5 max-sm:space-y-3">
             <FormField label="选择分流方式" help="两种方式都需要原生 Linux、管理员权限、固定局域网 IP 和可用代理节点。按能调整主路由的静态路由，还是能调整客户端网关来选择。详细条件见每个选项旁的问号。">
-              <label v-for="item in SETUP_GOALS" :key="item.id" class="flex min-h-20 cursor-pointer items-center gap-3 rounded-lg border p-3" :class="goal === item.id ? 'border-primary-accent/50 bg-primary-soft' : 'border-border'">
-                <input v-model="goal" type="radio" name="setup-goal" :value="item.id" :disabled="!!session" class="size-4 accent-primary" /><component :is="icons[item.id]" class="size-5 shrink-0 text-primary-accent" />
+              <label v-for="item in SETUP_GOALS" :key="item.id" class="flex min-h-20 cursor-pointer items-center gap-3 rounded-lg border p-3 max-sm:min-h-11 max-sm:gap-2 max-sm:py-2 max-sm:px-2" :class="goal === item.id ? 'border-primary-accent/50 bg-primary-soft' : 'border-border'">
+                <input v-model="goal" type="radio" name="setup-goal" :value="item.id" :disabled="!!session" class="size-4 accent-primary" /><component :is="icons[item.id]" class="size-5 shrink-0 text-primary-accent max-sm:hidden" />
                 <span class="min-w-0 flex-1"><span class="block text-sm font-medium">{{ item.title }}</span><span class="block text-xs leading-relaxed text-muted-foreground">{{ item.detail }}</span></span><FieldHelp :label="item.title" :text="item.help" />
               </label>
             </FormField>
             <FormField label="配置名称" html-for="setup-name" help="向导创建独立配置空间，订阅与节点保留在共享资源中。"><Input id="setup-name" v-model="name" :maxlength="64" :disabled="working || !!session" @keydown.enter="!session && start()" /></FormField>
-            <div v-if="!session" class="flex flex-wrap items-center gap-2">
+            <div v-if="!session" class="flex flex-wrap items-center gap-2 max-sm:gap-0">
               <Button :disabled="working || !ready || !name.trim()" class="min-h-11" @click="start"><LoaderCircle v-if="working" class="size-4 animate-spin" />创建配置并继续<ArrowRight class="size-4" /></Button>
+              <span class="inline-flex items-center">
               <Button variant="ghost" class="min-h-11" :disabled="working || skipping" data-setup-skip @click="skipWizard">跳过，手动配置</Button>
               <FieldHelp label="跳过，手动配置" text="不再自动打开向导，首页也不再提示。之后可以在订阅、节点等页面自己配置，需要时从「系统设置 → 首次使用向导」重新进入。" />
+              </span>
             </div>
             <Button v-else class="min-h-11" @click="move(1)">继续当前配置<ArrowRight class="size-4" /></Button>
             <div v-if="!session && options.sessions.length" class="border-t border-border pt-4"><div class="mb-2 flex items-center gap-1"><h3 class="m-0 text-sm font-medium">最近的向导</h3><FieldHelp label="最近的向导" text="进度保存在服务端，刷新或更换浏览器后仍可继续。" /></div><button v-for="item in options.sessions.slice(0, 5)" :key="item.id" class="flex min-h-11 w-full items-center gap-2 border-b border-border/50 py-2 text-left text-sm" :disabled="working" @click="resume(item.id)"><span class="min-w-0 flex-1 truncate">{{ item.name }}</span><span class="text-xs text-muted-foreground">{{ item.completed ? '已完成' : item.abandoned ? '已放弃' : SETUP_STEPS[item.step] }}</span><ArrowRight class="size-3.5" /></button></div>
@@ -351,7 +353,7 @@ onUnmounted(() => { disposed = true })
 
           <SetupSources v-if="step === 1 && session" :key="session.id" :session="session" :options="options" @saved="accept" @busy="childBusy = $event" />
           <Button v-if="step === 1 && session?.prepared" class="mt-4" @click="move(2)">查看规则与 DNS<ArrowRight class="size-4" /></Button>
-          <div v-if="step === 2 && session" class="space-y-5">
+          <div v-if="step === 2 && session" class="space-y-5 max-sm:space-y-3">
             <section class="space-y-3" aria-labelledby="setup-domain-title">
               <div class="flex flex-wrap items-center gap-1"><h3 id="setup-domain-title" class="m-0 text-sm font-semibold">分流规则</h3><FieldHelp label="分流规则" text="直接复用 ConfigFlow 原有初始模板的规则库、顺序及默认去向。支持 URL 和内容型的 Domain / Classical text / YAML 规则；Classical 中的域名与 IP 条件由现有转换流程处理。已有相同来源，或手写内容匹配的域名相同，会直接复用；规则库已有同名但内容不同的规则集时会提示改用。可取消或替换规则，同一规则集只能选择一种去向。两项核心引用相同规则；按模板顺序匹配，未命中时按下方设置处理。策略组沿用默认配置：代理规则各自使用对应的服务组（如 📲 Telegram、🤖 人工智能），默认跟随「✈️ 节点选择」，安装后可在 Mihomo 面板逐个切换；订阅中没有节点的地区组不会生成。" /><Button variant="ghost" size="sm" class="ml-auto min-h-11" :disabled="working || session?.completed" @click="setDomainRules()">恢复推荐</Button></div>
               <p class="text-xs text-muted-foreground">已选 <span class="num">{{ directRules.length }}</span> 组直连、<span class="num">{{ proxyRules.length }}</span> 组代理规则，可直接继续。</p>

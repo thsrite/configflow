@@ -4,7 +4,7 @@
       <template #actions><Button as-child variant="outline" class="min-h-11"><RouterLink to="/setup">首次使用向导</RouterLink></Button></template>
     </PageHeader>
     <Tabs keep-visited :model-value="tab" class="min-w-0" @update:model-value="changeTab(String($event))">
-      <TabsList class="mb-4 min-h-11 max-sm:mb-2 max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-2">
+      <TabsList variant="page" class="mb-4 min-h-11 max-sm:mb-1">
         <TabsTrigger value="general" class="min-h-11 px-4 max-sm:px-2">常规</TabsTrigger>
         <TabsTrigger value="tasks" class="min-h-11 px-4 max-sm:px-2">
           定时任务
@@ -18,7 +18,7 @@
     <!-- ===== 服务配置 / 配置管理 ===== -->
     <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1 ultra:grid-cols-3">
       <SectionCard title="服务配置" :icon="Settings" class="min-w-0">
-        <div class="flex flex-col gap-4">
+        <div class="flex flex-col gap-4 max-sm:gap-1 max-sm:divide-y max-sm:divide-border max-sm:[&>.cf-form-field]:gap-0 max-sm:[&>.cf-form-field]:pb-1">
           <FormField
             label="服务域名"
             html-for="server-domain"
@@ -80,7 +80,7 @@
           </FormField>
 
           <FormField hint="开启后将在资源分组下显示「订阅聚合」，可组合订阅和节点。">
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2.5 max-sm:min-h-11 max-sm:flex-row-reverse max-sm:justify-between max-sm:pr-1.5">
               <Switch
                 id="agg-enabled"
                 v-model="subscriptionAggregationEnabled"
@@ -146,7 +146,7 @@
       </SectionCard>
 
       <SectionCard title="备份与恢复" :icon="Archive" class="min-w-0">
-        <div class="flex flex-col gap-4">
+        <div class="flex flex-col gap-4 max-sm:gap-1 max-sm:divide-y max-sm:divide-border max-sm:[&>.cf-form-field]:gap-0 max-sm:[&>.cf-form-field]:pb-1">
           <div class="grid grid-cols-2 gap-2 max-sm:[&_button]:min-h-11 max-sm:[&_button]:gap-1.5 max-sm:[&_button]:px-2 [&_button]:h-auto [&_button]:min-h-9 [&_button]:min-w-0 [&_button]:whitespace-normal">
             <Button variant="outline" class="border-border/60 bg-background/40" @click="exportConfig">
               <Upload class="size-4" />
@@ -303,7 +303,7 @@
           <p class="-mt-2 text-[12px] text-muted-foreground">只清理备份路径中由 ConfigFlow 生成的 config_backup_*.json 文件。</p>
 
           <FormField hint="保存配置后在后台备份全部数据，短时间内的多次修改会合并备份。">
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2.5 max-sm:min-h-11 max-sm:flex-row-reverse max-sm:justify-between max-sm:pr-1.5">
               <Switch id="auto-backup" v-model="backupForm.auto_backup" />
               <Label for="auto-backup" class="text-[13px] text-muted-foreground">自动备份</Label>
             </div>

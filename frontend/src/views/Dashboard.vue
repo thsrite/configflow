@@ -1,33 +1,36 @@
 <template>
   <div>
-    <header class="relative mb-5 flex flex-wrap items-end gap-4 short:mb-3 max-md:mb-4 max-sm:mb-3 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-2">
-      <div class="min-w-0 flex-[1_1_260px]">
-        <div class="mb-2 flex min-w-0 items-center gap-2 font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase max-sm:mb-0 max-sm:min-h-11">
-          <span class="live-dot" aria-hidden="true" />
-          <span class="shrink-0">实时流向 ·</span> <span class="truncate normal-case" :title="profileName">{{ profileName }}</span>
+    <header class="relative mb-5 flex flex-wrap items-end gap-4 short:mb-3 max-md:mb-4 max-sm:mb-1 max-sm:items-center max-sm:gap-1">
+      <div class="min-w-0 flex-[1_1_260px] max-sm:flex max-sm:flex-1 max-sm:flex-row-reverse max-sm:items-center max-sm:justify-between">
+        <div class="mb-2 flex min-w-0 items-center gap-2 font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase max-sm:mb-0 max-sm:min-h-11 max-sm:gap-1 max-sm:font-sans max-sm:text-xs max-sm:tracking-normal max-sm:text-success-accent">
+          <span :class="phone ? 'size-1.5 rounded-full bg-success-accent' : 'live-dot'" aria-hidden="true" />
+          <span class="shrink-0">实时<span class="max-sm:hidden">流向 ·</span></span> <span class="truncate normal-case max-sm:hidden" :title="profileName">{{ profileName }}</span>
         </div>
-        <h1 class="font-display m-0 text-[34px] leading-[1.12] text-foreground short:text-[28px] max-md:text-[26px] max-sm:sr-only">数据统计</h1>
+        <h1 class="font-display m-0 text-[34px] leading-[1.12] text-foreground short:text-[28px] max-md:text-[26px] max-sm:font-sans max-sm:text-base max-sm:font-semibold max-sm:tracking-normal">数据统计</h1>
       </div>
       <!-- 实时吞吐：来自已绑定且在线的 Agent 心跳上报的网卡速率；没有上报时不显示 -->
-      <div v-if="throughputItems.length" class="flex items-end gap-7 max-md:w-full max-md:gap-5 max-sm:col-span-2 max-sm:row-start-2">
-        <component
-          :is="item.route ? RouterLink : 'div'"
-          v-for="item in throughputItems"
-          :key="item.label"
-          :to="item.route"
-          :aria-label="item.route ? `上报 Agent ${item.value} 台，查看 Agent 页面` : undefined"
-          :class="cn('text-right max-md:text-left', item.route && 'group min-h-11 min-w-11 rounded-md transition-colors hover:text-primary-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50')"
-        >
-          <div class="font-mono text-[10.5px] tracking-[0.12em] text-muted-foreground uppercase group-hover:text-primary-accent group-focus-visible:text-primary-accent">{{ item.label }}</div>
-          <div :class="cn('font-display text-[40px] leading-none short:text-[32px] max-md:text-[28px]', item.accent && 'text-primary-accent')">
-            {{ item.value }}<span class="ml-1 font-mono text-[12px] tracking-normal text-muted-foreground">{{ item.unit }}</span>
-          </div>
-        </component>
-      </div>
+      <DefineRates>
+        <div class="flex items-end gap-7 max-md:w-full max-md:gap-5 max-sm:grid max-sm:grid-cols-3 max-sm:items-stretch max-sm:gap-0 max-sm:divide-x max-sm:divide-border max-sm:border-b max-sm:border-border">
+          <component
+            :is="item.route ? RouterLink : 'div'"
+            v-for="item in throughputItems"
+            :key="item.label"
+            :to="item.route"
+            :aria-label="item.route ? `上报 Agent ${item.value} 台，查看 Agent 页面` : undefined"
+            :class="cn('text-right max-md:text-left max-sm:min-w-0 max-sm:px-2.5 max-sm:py-2.5', item.route && 'group min-h-11 min-w-11 rounded-md transition-colors hover:text-primary-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50')"
+          >
+            <div class="font-mono text-[10.5px] tracking-[0.12em] text-muted-foreground uppercase max-sm:mb-1 max-sm:font-sans max-sm:text-xs max-sm:tracking-normal max-sm:normal-case group-hover:text-primary-accent group-focus-visible:text-primary-accent">{{ item.label }}</div>
+            <div :class="cn('font-display text-[40px] leading-none short:text-[32px] max-md:text-[28px] max-sm:font-sans max-sm:text-[21px] max-sm:font-semibold max-sm:leading-6 max-sm:text-foreground', item.accent && 'text-primary-accent')">
+              {{ item.value }}<span class="ml-1 inline-block font-mono text-[12px] tracking-normal text-muted-foreground max-sm:font-sans max-sm:font-normal">{{ item.unit }}</span>
+            </div>
+          </component>
+        </div>
+      </DefineRates>
+      <Rates v-if="!phone && throughputItems.length" />
       <Button
-        variant="outline"
+        :variant="phone ? 'ghost' : 'outline'"
         size="sm"
-        class="border-border/70 bg-card/60 max-md:absolute max-md:top-6 max-md:right-0 max-md:size-11 max-md:px-0 max-sm:static max-sm:col-start-2 max-sm:row-start-1 max-sm:self-end"
+        class="border-border/70 bg-card/60 max-md:absolute max-md:top-6 max-md:right-0 max-md:size-11 max-md:px-0 max-sm:static max-sm:top-auto max-sm:border-transparent max-sm:bg-transparent"
         :disabled="loading"
         aria-label="刷新"
         @click="loadAllData()"
@@ -48,8 +51,9 @@
     </p>
 
     <!-- 流向图：配置流向（订阅 → 节点池 → 策略组 → 规则 → 输出 → Agent）与 Mihomo 实时流量两个视图 -->
-    <SectionCard :padded="false" class="mb-5 max-sm:mb-3" role="region" :aria-label="flowView === 'live' ? '实时流量' : '配置流向'">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/60 px-5 py-2.5 max-md:px-4 max-sm:px-3">
+    <SectionCard :padded="false" class="mb-5 max-sm:mb-2.5" role="region" :aria-label="flowView === 'live' ? '实时流量' : '配置流向'">
+      <Rates v-if="phone && throughputItems.length" />
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/60 px-5 py-2.5 max-md:px-4 max-sm:px-3 max-sm:py-0">
         <Segmented v-model="flowView" :options="FLOW_VIEWS" label="流向视图" />
         <span class="text-[12px] text-muted-foreground max-md:hidden">
           {{ flowView === 'live' ? 'Mihomo 当前连接的实时速率' : '配置之间的引用关系' }}
@@ -103,13 +107,13 @@
           </span>
         </template>
       </FlowMap>
-      <footer v-if="flowView === 'live'" class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 px-5 py-3 text-[12px] text-muted-foreground max-md:px-4 max-sm:gap-x-3 max-sm:px-3 max-sm:py-2">
+      <footer v-if="flowView === 'live'" class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 px-5 py-3 text-[12px] text-muted-foreground max-md:px-4 max-sm:gap-x-2 max-sm:px-3 max-sm:py-2 max-sm:text-[11px] max-sm:[&_i]:w-2 max-sm:[&_span]:gap-1">
         <span class="flex items-center gap-1.5"><i class="h-0.5 w-4 rounded-full bg-primary-accent" />设备 → 规则</span>
         <span class="flex items-center gap-1.5"><i class="h-0.5 w-4 rounded-full bg-accent-2" />规则 → 策略</span>
         <span class="flex items-center gap-1.5"><i class="h-0.5 w-4 rounded-full bg-success-accent" />策略 → 出口</span>
         <span class="ml-auto max-md:hidden">粒子越密流量越大 · 每 3 秒采样 · 点击进入连接列表</span>
       </footer>
-      <footer v-else class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 px-5 py-3 text-[12px] text-muted-foreground max-md:px-4 max-sm:gap-x-3 max-sm:px-3 max-sm:py-2">
+      <footer v-else class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 px-5 py-3 text-[12px] text-muted-foreground max-md:px-4 max-sm:gap-x-2 max-sm:px-3 max-sm:py-2 max-sm:text-[11px] max-sm:[&_i]:w-2 max-sm:[&_span]:gap-1">
         <span class="flex items-center gap-1.5"><i class="h-0.5 w-4 rounded-full bg-primary-accent" />订阅 → 节点</span>
         <span class="flex items-center gap-1.5"><i class="h-0.5 w-4 rounded-full bg-accent-2" />策略 → 规则</span>
         <span class="flex items-center gap-1.5"><i class="h-0.5 w-4 rounded-full bg-success-accent" />下发 → Agent</span>
@@ -119,20 +123,21 @@
     </SectionCard>
 
     <!-- KPI：数字 + 说明 + 真实趋势（计数快照 / 会话内吞吐采样） -->
-    <div class="mb-5 grid grid-cols-4 gap-3.5 max-[1180px]:grid-cols-2 max-md:gap-2.5 max-sm:mb-3 max-sm:gap-2" role="region" aria-label="关键指标">
+    <div class="mb-5 grid grid-cols-4 gap-3.5 max-[1180px]:grid-cols-2 max-md:gap-2.5 max-sm:mb-2.5 max-sm:gap-0 max-sm:overflow-hidden max-sm:rounded-xl max-sm:border max-sm:border-border max-sm:bg-card" role="region" aria-label="关键指标">
       <button
         v-for="kpi in kpis"
         :key="kpi.label"
         type="button"
-        class="group relative overflow-hidden rounded-[18px] border border-border bg-card/90 px-[18px] pt-4 pb-3 short:px-4 short:pt-3 short:pb-2.5 text-left shadow-surface transition-[transform,border-color] duration-350 ease-(--ease-flow) hover:-translate-y-[3px] hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:p-3"
+        class="group relative overflow-hidden rounded-[18px] border border-border bg-card/90 px-[18px] pt-4 pb-3 short:px-4 short:pt-3 short:pb-2.5 text-left shadow-surface transition-[transform,border-color] duration-350 ease-(--ease-flow) hover:-translate-y-[3px] hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:flex max-sm:min-h-11 max-sm:items-center max-sm:justify-between max-sm:rounded-none max-sm:border-0 max-sm:px-3 max-sm:py-1.5 max-sm:shadow-none max-sm:odd:border-r max-sm:[&:nth-child(-n+2)]:border-b max-sm:hover:translate-y-0 max-sm:focus-visible:ring-inset"
+        :aria-description="phone ? SCOPE_LABEL[kpi.scope] + ' · ' + kpi.delta : undefined"
         @click="router.push(kpi.route)"
       >
-        <span class="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-          <component :is="kpi.icon" class="size-[15px] opacity-70" :stroke-width="2" aria-hidden="true" />
+        <span class="flex items-center gap-2 text-[12.5px] text-muted-foreground max-sm:text-foreground">
+          <component :is="kpi.icon" class="size-[15px] opacity-70 max-sm:hidden" :stroke-width="2" aria-hidden="true" />
           {{ kpi.label }}
           <span
             :class="cn(
-              'ml-auto rounded-full border px-1.5 py-px font-mono text-[9.5px] tracking-[0.06em]',
+              'ml-auto rounded-full border max-sm:hidden px-1.5 py-px font-mono text-[9.5px] tracking-[0.06em]',
               kpi.scope === 'profile'
                 ? 'border-primary-accent/40 bg-primary-soft text-primary-accent'
                 : kpi.scope === 'resource'
@@ -143,26 +148,28 @@
             {{ SCOPE_LABEL[kpi.scope] }}
           </span>
         </span>
-        <span class="mt-2.5 short:mt-1.5 flex items-baseline gap-2">
-          <b class="font-display text-[42px] leading-none font-medium tracking-[-0.03em] text-foreground short:text-[34px] max-md:text-[32px]">
+        <span class="mt-2.5 short:mt-1.5 flex items-baseline gap-2 max-sm:mt-0 max-sm:gap-1">
+          <b class="font-display text-[42px] leading-none font-medium tracking-[-0.03em] text-foreground short:text-[34px] max-md:text-[32px] max-sm:font-sans max-sm:text-lg max-sm:font-semibold">
             <AnimatedNumber :value="kpi.value" />
           </b>
-          <span class="truncate font-mono text-[11.5px] text-muted-foreground">{{ kpi.delta }}</span>
+          <span v-if="phone && kpi.route === '/agents'" class="num text-lg font-semibold">/ {{ boundAgents.length }}</span>
+          <span v-else class="truncate font-mono text-[11.5px] text-muted-foreground max-sm:hidden">{{ kpi.delta }}</span>
         </span>
-        <Sparkline :data="kpi.series" :color="kpi.color" class="mt-2 h-[38px] w-full" :title="kpi.seriesLabel" />
+        <Sparkline v-if="!phone" :data="kpi.series" :color="kpi.color" class="mt-2 h-[38px] w-full" :title="kpi.seriesLabel" />
       </button>
     </div>
 
     <div class="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-stretch gap-3.5 max-[1180px]:grid-cols-[minmax(0,1fr)] max-sm:gap-3">
       <!-- 事件流：系统日志实时尾随，新事件从顶部进入 -->
       <SectionCard :padded="false" class="flex min-w-0 flex-col" role="region" aria-label="事件流">
-        <header class="flex items-center gap-2.5 px-[18px] pt-4 max-sm:px-3 max-sm:pt-3">
-          <span class="live-dot" aria-hidden="true" />
+        <header class="flex items-center gap-2.5 px-[18px] pt-4 max-sm:min-h-11 max-sm:border-b max-sm:bg-secondary/40 max-sm:px-3 max-sm:pt-0">
+          <span class="live-dot max-sm:hidden" aria-hidden="true" />
           <h2 class="m-0 flex min-h-7 items-center text-[13.5px] font-semibold">事件流</h2>
-          <span class="ml-auto font-mono text-[12px] text-muted-foreground">{{ events.length }} 条</span>
+          <span class="ml-auto font-mono text-[12px] text-muted-foreground max-sm:ml-0">{{ events.length }} 条</span>
+          <RouterLink v-if="phone" to="/logs" class="ml-auto inline-flex min-h-11 items-center gap-1 rounded-md text-[13px] font-medium text-primary-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring">查看日志<ChevronRight class="size-3.5" /></RouterLink>
         </header>
         <div
-          :class="cn('event-stream mt-2.5 h-[360px] grow overflow-x-hidden overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50', !events.length && 'max-sm:h-auto max-sm:grow-0')"
+          :class="cn('event-stream mt-2.5 h-[360px] max-sm:mt-0 max-sm:h-[224px] grow overflow-x-hidden overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50', !events.length && 'max-sm:h-auto max-sm:grow-0')"
           role="region"
           aria-label="最近日志事件"
           :tabindex="events.length ? 0 : undefined"
@@ -174,9 +181,9 @@
             <div
               v-for="event in events"
               :key="event.key"
-              class="grid grid-cols-[62px_22px_minmax(0,1fr)_auto] items-center gap-2.5 border-t border-border/70 px-[18px] py-2.5 first:border-t-0 max-sm:gap-2 max-sm:px-3"
+              class="grid grid-cols-[62px_22px_minmax(0,1fr)_auto] items-center gap-2.5 border-t border-border/70 px-[18px] py-2.5 first:border-t-0 max-sm:min-h-14 max-sm:grid-cols-[22px_minmax(0,1fr)_auto] max-sm:gap-2 max-sm:px-3 max-sm:py-1.5"
             >
-              <time class="font-mono text-[11px] text-muted-foreground">{{ event.time }}</time>
+              <time class="max-sm:order-last font-mono text-[11px] text-muted-foreground">{{ event.time }}</time>
               <span
                 :class="cn(
                   'grid size-[22px] place-items-center rounded-[7px] bg-secondary text-muted-foreground',
@@ -187,9 +194,9 @@
                 <component :is="event.icon" class="size-[13px]" :stroke-width="2" aria-hidden="true" />
               </span>
               <p class="m-0 truncate text-[13px] text-muted-foreground" :title="event.message">
-                <b class="font-medium text-foreground">{{ event.task }}</b> {{ event.message }}
+                <b class="font-medium text-foreground max-sm:block">{{ event.task }}</b> {{ event.message }}
               </p>
-              <span class="font-mono text-[11px] text-muted-foreground">{{ event.tag }}</span>
+              <span class="font-mono text-[11px] text-muted-foreground max-sm:hidden">{{ event.tag }}</span>
             </div>
           </TransitionGroup>
         </div>
@@ -197,7 +204,7 @@
 
       <!-- 订阅健康：每个订阅最近 24 次拉取，柱高为节点数，颜色为结果 -->
       <SectionCard :padded="false" class="flex min-w-0 flex-col" role="region" aria-label="订阅健康">
-        <header class="flex items-center gap-2.5 px-[18px] pt-4 max-sm:px-3 max-sm:pt-3">
+        <header class="flex items-center gap-2.5 px-[18px] pt-4 max-sm:min-h-11 max-sm:border-b max-sm:bg-secondary/40 max-sm:px-3 max-sm:pt-0">
           <h2 class="m-0 text-[13.5px] font-semibold">订阅健康 · 近 {{ HEALTH_SIZE }} 次拉取</h2>
           <Button
             variant="ghost"
@@ -256,10 +263,12 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import { RouterLink, useRouter } from 'vue-router'
 import api, { nodeApi, proxyGroupApi, ruleSetApi, statsApi, subscriptionApi } from '@/api'
 import {
   Activity,
+  ChevronRight,
   Download,
   FileCode2,
   LayoutGrid,
@@ -288,6 +297,8 @@ import { formatRate, useLive } from '@/stores/live'
 import { useProfileStore } from '@/stores/profile'
 import SetupEntry from '@/components/setup/SetupEntry.vue'
 
+const [DefineRates, Rates] = createReusableTemplate()
+const phone = useMediaQuery('(max-width: 639px)')
 const router = useRouter()
 const profileStore = useProfileStore()
 const live = useLive()

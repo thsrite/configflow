@@ -145,6 +145,20 @@ describe('focused OxiDNS group form', () => {
     expect(configNodeToValue(node)).toEqual({ count: 2, off: false, empty: '', nothing: null, extra: { count: 5 } })
   })
 
+  it('expands only the chosen step of a long sequence and keeps edits attached through reordering', async () => {
+    const node = valueToConfigNode(Array.from({ length: 8 }, (_, i) => ({ exec: 'step' + i })))
+    const wrapper = render(node)
+    expect(wrapper.find('[aria-label="配置[1].exec 值"]').exists()).toBe(false)
+    await wrapper.get('[aria-label="配置[1] 展开参数"]').trigger('click')
+    expect(wrapper.emitted('change')).toBeUndefined()
+    await wrapper.get('[aria-label="配置[1].exec 值"]').setValue('accept')
+    await wrapper.get('[aria-label="配置 下移条目 1"]').trigger('click')
+    expect(wrapper.get('[aria-label="配置[2].exec 值"]').element).toHaveProperty('value', 'accept')
+    await wrapper.get('[aria-label="配置[3] 展开参数"]').trigger('click')
+    expect(wrapper.find('[aria-label="配置[2].exec 值"]').exists()).toBe(false)
+    expect(configNodeToValue(node)[1]).toEqual({ exec: 'accept' })
+  })
+
   it('edits mixed arrays without expanding nested arrays indefinitely', async () => {
     const values = [0, false, '', null, [[{ future: 1 }]]]
     const node = valueToConfigNode(values)

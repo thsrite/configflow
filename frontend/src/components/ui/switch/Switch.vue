@@ -36,3 +36,24 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     </SwitchThumb>
   </SwitchRoot>
 </template>
+
+<style scoped>
+@media (width < 640px) {
+  /* 用透明边框留出可点区域，开关本身仍为 32 × 18。 */
+  [data-slot='switch'] {
+    width: var(--cf-touch);
+    height: var(--cf-touch);
+    border-width: 13px 6px;
+    border-radius: 15px / 22px;
+    background-clip: padding-box;
+    box-shadow: none;
+  }
+
+  [data-slot='switch']:focus-visible {
+    border-color: transparent;
+    outline: 2px solid var(--ring);
+  }
+
+  [data-slot='switch-thumb'] { margin-inline-start: 1px; }
+}
+</style>

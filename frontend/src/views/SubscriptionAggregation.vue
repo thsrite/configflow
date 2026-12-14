@@ -8,12 +8,13 @@
         <Button
           v-if="!reorder.active.value"
           variant="outline"
-          class="border-border/60 bg-background/40"
+          class="border-border/60 bg-background/40 max-sm:size-11 max-sm:gap-0"
+          aria-label="调整顺序" title="调整顺序"
           :disabled="aggregations.length < 2"
           @click="reorder.enter"
         >
           <ArrowUpDown class="size-4" />
-          调整顺序
+          <span class="max-sm:sr-only">调整顺序</span>
         </Button>
         <Button class="shadow-glow" @click="showAddDialog">
           <Plus class="size-4" />
@@ -41,6 +42,50 @@
           添加聚合
         </Button>
       </EmptyState>
+    </SectionCard>
+
+    <SectionCard v-else-if="phone && !reorder.active.value" :padded="false">
+      <div v-for="aggregation in aggregations" :key="aggregation.id" class="border-b border-border last:border-b-0">
+        <div class="flex items-center gap-1 pl-3 pr-1">
+          <button
+            type="button"
+            class="min-w-0 flex-1 cursor-pointer rounded-md py-2 text-left hover:text-primary-accent focus-visible:outline-2 focus-visible:outline-ring"
+            :aria-label="`${aggregation.name} 的来源和过滤条件`"
+            :aria-expanded="expandedId === aggregation.id"
+            @click="expandedId = expandedId === aggregation.id ? '' : aggregation.id"
+          >
+            <span class="flex items-center gap-1 text-sm font-medium">
+              <span class="truncate">{{ aggregation.name }}</span>
+              <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" :class="expandedId === aggregation.id && 'rotate-180'" />
+            </span>
+            <span class="block truncate text-xs text-muted-foreground">
+              {{ aggregation.enabled ? '' : '已停用 · ' }}订阅 {{ aggregation.subscriptions.length }} · 独立节点 {{ aggregation.nodes.length }}
+            </span>
+          </button>
+          <Button variant="ghost" size="sm" class="num text-primary-accent" :aria-label="`预览 ${aggregation.name} 节点`" @click="handlePreviewNodes(aggregation)">
+            <Loader2 v-if="aggregation.loading_count" class="size-4 animate-spin" />
+            {{ aggregation.node_count == null ? '预览节点' : `${aggregation.node_count} 节点` }}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button variant="ghost" size="icon" :aria-label="`${aggregation.name} 的更多操作`"><Ellipsis /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem @select="editAggregation(aggregation)"><Pencil />编辑</DropdownMenuItem>
+              <DropdownMenuItem :disabled="aggregation.id ? savingStatus[aggregation.id] : false" @select="handleToggle(aggregation)">
+                <component :is="aggregation.enabled ? EyeOff : Eye" />{{ aggregation.enabled ? '停用' : '启用' }}
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" @select="deleteAggregation(aggregation)"><Trash2 />删除</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        <div v-if="expandedId === aggregation.id" class="grid gap-1 break-words px-3 pb-3 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+          <span v-if="aggregation.description">{{ aggregation.description }}</span>
+          <span>包含订阅：{{ aggregation.subscriptions.map(getSubscriptionName).join('、') || '无' }}</span>
+          <span>包含节点：{{ aggregation.nodes.map(getNodeName).join('、') || '无' }}</span>
+          <span v-if="aggregation.regex_filter">正则过滤：<code>{{ aggregation.regex_filter }}</code></span>
+        </div>
+      </div>
     </SectionCard>
 
     <div
@@ -375,9 +420,12 @@
 <script setup lang="ts">
 import HealthCheckFields from '@/components/HealthCheckFields.vue'
 import { computed, ref, onMounted, nextTick } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import {
   ArrowUpDown,
   ChevronDown,
+  Ellipsis,
   Eye,
   EyeOff,
   Filter,
@@ -445,6 +493,8 @@ interface Aggregation {
   loading_count?: boolean
 }
 
+const phone = useMediaQuery('(max-width: 639px)')
+const expandedId = ref<string | undefined>('')
 const aggregations = ref<Aggregation[]>([])
 const subscriptions = ref<Subscription[]>([])
 const nodes = ref<Node[]>([])

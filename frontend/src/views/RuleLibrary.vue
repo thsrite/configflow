@@ -2,13 +2,16 @@
   <div ref="libraryPage" :class="reorder.active.value && 'cf-reordering'">
     <PageHeader title="规则库">
       <template #actions>
-        <Button @click="showAddDialog">
+        <Button class="max-sm:order-last" @click="showAddDialog">
           <Plus class="size-4" />
           添加规则集
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
-            <Button variant="outline" class="border-border/60 bg-background/40">
+            <Button v-if="isPhone" variant="ghost" size="icon" aria-label="更多">
+              <Ellipsis class="size-4" />
+            </Button>
+            <Button v-else variant="outline" class="border-border/60 bg-background/40">
               更多
               <ChevronDown class="size-4" />
             </Button>

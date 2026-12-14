@@ -21,6 +21,7 @@ import OxidnsConfigNavigationItem from './OxidnsConfigNavigationItem.vue'
 const props = defineProps<{
   items: OxidnsNavigationItem[]
   selectedId: string
+  configuredFirst?: boolean
   disabled?: boolean
 }>()
 const emit = defineEmits<{ select: [id: string] }>()
@@ -71,7 +72,15 @@ function filterItems(items: OxidnsNavigationItem[]): OxidnsNavigationItem[] {
     return [{ ...item, children: ownMatch ? item.children : children }]
   })
 }
-const visibleItems = computed(() => query.value ? filterItems(props.items) : props.items)
+const showAvailable = ref(false)
+function configuredOnly(items: OxidnsNavigationItem[]): OxidnsNavigationItem[] {
+  return items.filter(item => !item.available).map(item =>
+    item.children ? { ...item, children: configuredOnly(item.children) } : item)
+}
+const visibleItems = computed(() => {
+  if (query.value) return filterItems(props.items)
+  return props.configuredFirst && !showAvailable.value ? configuredOnly(props.items) : props.items
+})
 
 function toggle(id: string) {
   if (props.disabled || query.value) return
@@ -107,6 +116,9 @@ function select(id: string) {
         <X class="size-3.5" aria-hidden="true" />
       </button>
     </div>
+    <button v-if="configuredFirst && !query" type="button" class="min-h-11 shrink-0 rounded-md px-2 text-left text-xs text-primary-accent hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent focus-visible:outline-none disabled:opacity-50 md:min-h-9 pointer-coarse:min-h-11" :disabled="disabled" :aria-pressed="showAvailable" @click="showAvailable = !showAvailable">
+      {{ showAvailable ? '只看已配置' : '显示未配置的功能' }}
+    </button>
     <p v-if="currentPath" class="px-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]" aria-label="当前配置位置">
       <span class="sr-only">当前位置：</span>{{ currentPath }}
     </p>

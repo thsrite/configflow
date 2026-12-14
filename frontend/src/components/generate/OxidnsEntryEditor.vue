@@ -1,6 +1,6 @@
 <template>
-  <section class="min-w-0 space-y-3" :aria-label="label">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+  <section class="min-w-0" :class="!compact && 'space-y-3'" :aria-label="label">
+    <div v-if="!compact || !$slots['group-actions'] || mode === 'yaml'" class="flex flex-wrap items-center justify-between gap-2" :class="compact && 'px-2'">
       <div class="flex items-center gap-1">
         <span class="text-xs text-muted-foreground">{{ rows.length }} 个条目</span>
         <FieldHelp :label="`${label}编辑方式`" :text="`${kind === 'upstreams' ? '逐条添加上游地址，展开后可配置官方全部上游参数；也可切换 YAML 批量编辑。' : '逐条添加、删除或调整顺序，也可在 YAML 列表中批量编辑。'} 切换模式保留配置值；条目修改后 YAML 注释和排版可能重新整理。无效 YAML 会保留为草稿，修正后才能切回条目并保存。`" />
@@ -9,29 +9,42 @@
     </div>
     <template v-if="mode === 'entries'">
       <p v-if="!rows.length" class="rounded-lg border border-dashed border-border px-3 py-5 text-sm text-muted-foreground">{{ emptyHint || '暂无条目，点击下方按钮添加。' }}</p>
-      <div v-for="(row, index) in rows" :key="row.id" class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg border border-border p-2">
-        <div class="col-start-1 row-start-1 flex min-w-0 items-center gap-2" :class="kind === 'upstreams' ? 'max-sm:col-span-2' : ''">
+      <div v-for="(row, index) in rows" :key="row.id" class="grid min-w-0 items-center border-border"
+        :class="compact ? 'min-h-12 grid-cols-[minmax(0,1fr)_auto_auto] border-b bg-card' : 'grid-cols-[minmax(0,1fr)_auto] gap-x-2 rounded-lg border p-2'">
+        <div class="col-start-1 row-start-1 flex min-w-0 items-center" :class="compact ? 'gap-1 pl-1' : 'gap-2'">
           <span class="w-4 shrink-0 text-center font-mono text-xs text-muted-foreground">{{ index + 1 }}</span>
-          <Input :id="index === 0 ? id : undefined" :model-value="kind === 'upstreams' ? upstreamAddress(row.value) : String(row.value)" :aria-label="`${label}第 ${index + 1} 项${kind === 'upstreams' ? '地址' : ''}`" :placeholder="placeholder" :type="['numbers', 'ednsCodes'].includes(kind) ? 'number' : 'text'" :min="kind === 'numbers' ? 1 : kind === 'ednsCodes' ? 0 : undefined" :max="['numbers', 'ednsCodes'].includes(kind) ? 65535 : undefined" class="h-9 min-w-0 flex-1 font-mono text-xs max-sm:min-h-11 pointer-coarse:min-h-11" @update:model-value="editValue(index, String($event))" />
+          <Input :id="index === 0 ? id : undefined" :model-value="kind === 'upstreams' ? upstreamAddress(row.value) : String(row.value)" :aria-label="`${label}第 ${index + 1} 项${kind === 'upstreams' ? '地址' : ''}`" :placeholder="placeholder" :type="['numbers', 'ednsCodes'].includes(kind) ? 'number' : 'text'" :min="kind === 'numbers' ? 1 : kind === 'ednsCodes' ? 0 : undefined" :max="['numbers', 'ednsCodes'].includes(kind) ? 65535 : undefined" class="h-9 min-w-0 flex-1 font-mono text-xs max-sm:min-h-11 pointer-coarse:min-h-11" :class="compact && 'border-transparent bg-transparent px-0 hover:border-input focus-visible:ring-2'" @update:model-value="editValue(index, String($event))" />
         </div>
-        <div class="col-start-2 row-start-1 flex shrink-0 items-center" :class="kind === 'upstreams' ? 'max-sm:row-start-2 max-sm:mt-1' : ''" role="group" :aria-label="`${label}第 ${index + 1} 项操作`">
+        <DropdownMenu v-if="compact">
+          <DropdownMenuTrigger as-child>
+            <Button type="button" variant="ghost" size="icon" class="col-start-3 row-start-1 size-11 text-muted-foreground" :aria-label="`${label}第 ${index + 1} 项操作`"><Ellipsis /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem class="min-h-11" :disabled="index === 0" @select="move(index, -1)"><ArrowUp />上移</DropdownMenuItem>
+            <DropdownMenuItem class="min-h-11" :disabled="index === rows.length - 1" @select="move(index, 1)"><ArrowDown />下移</DropdownMenuItem>
+            <slot name="row-actions" :index="index" />
+            <DropdownMenuItem class="min-h-11" variant="destructive" @select="remove(index)"><Trash2 />删除</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <div v-else class="col-start-2 row-start-1 flex shrink-0 items-center" role="group" :aria-label="`${label}第 ${index + 1} 项操作`">
           <Button type="button" variant="ghost" size="icon" class="size-9 text-muted-foreground max-sm:size-11 pointer-coarse:size-11" :disabled="index === 0" :aria-label="`上移${label}第 ${index + 1} 项`" title="上移" @click="move(index, -1)"><ArrowUp class="size-3.5" /></Button>
           <Button type="button" variant="ghost" size="icon" class="size-9 text-muted-foreground max-sm:size-11 pointer-coarse:size-11" :disabled="index === rows.length - 1" :aria-label="`下移${label}第 ${index + 1} 项`" title="下移" @click="move(index, 1)"><ArrowDown class="size-3.5" /></Button>
           <Button type="button" variant="ghost" size="icon" class="size-9 text-muted-foreground hover:bg-destructive-soft hover:text-destructive-accent max-sm:size-11 pointer-coarse:size-11" :aria-label="`删除${label}第 ${index + 1} 项`" title="删除" @click="remove(index)"><Trash2 class="size-3.5" /></Button>
         </div>
-        <slot name="after-row" :index="index" />
+        <slot v-if="!compact" name="after-row" :index="index" />
         <Collapsible v-if="kind === 'upstreams'" class="contents">
-          <CollapsibleTrigger type="button" :class="$slots['after-row'] && 'sm:mr-32'" class="group col-span-2 col-start-1 row-start-2 mt-1 flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary-accent max-sm:col-span-1 max-sm:h-11 pointer-coarse:min-h-11" :aria-label="`${label}第 ${index + 1} 项上游参数`">
-            <span class="shrink-0">上游参数</span>
-            <span class="ml-auto truncate text-xs"><template v-if="parameterCount(row.value)"><span class="max-sm:sr-only">已设置 </span>{{ parameterCount(row.value) }} 项</template><template v-else>默认</template></span>
+          <CollapsibleTrigger type="button" class="group flex min-w-0 cursor-pointer items-center rounded-md text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary-accent pointer-coarse:min-h-11"
+            :class="compact ? 'col-start-2 row-start-1 size-11 justify-center gap-0.5 data-[state=open]:bg-primary-soft data-[state=open]:text-primary-accent' : ['col-span-2 col-start-1 row-start-2 mt-1 h-8 gap-2 px-2', $slots['after-row'] && 'sm:mr-32']" :aria-label="`${label}第 ${index + 1} 项上游参数`">
+            <span class="shrink-0">{{ compact ? '参数' : '上游参数' }}</span>
+            <span v-if="!compact" class="ml-auto truncate text-xs"><template v-if="parameterCount(row.value)"><span class="max-sm:sr-only">已设置 </span>{{ parameterCount(row.value) }} 项</template><template v-else>默认</template></span>
             <ChevronDown class="size-3.5 shrink-0 group-data-[state=open]:rotate-180" aria-hidden="true" />
           </CollapsibleTrigger>
-          <CollapsibleContent force-mount class="data-[state=closed]:hidden col-span-2 col-start-1 row-start-3 mt-1 min-w-0 border-t border-border px-2 pt-3 pb-2">
-            <div class="grid min-w-0 gap-3 sm:grid-cols-2">
-            <FormField v-for="key in ['bootstrap', 'dial_addr']" :key="key" :label="key === 'bootstrap' ? '引导 DNS（bootstrap）' : '连接地址（dial_addr）'" v-bind="upstreamCopy[key]">
+          <CollapsibleContent force-mount class="data-[state=closed]:hidden col-span-full min-w-0 border-t border-border px-2 pb-2" :class="compact ? 'row-start-2 bg-muted/30 pt-2' : 'row-start-3 mt-1 pt-3'">
+            <div class="grid min-w-0 gap-3 sm:grid-cols-2 max-sm:gap-1 max-sm:[&_.cf-form-field]:grid max-sm:[&_.cf-form-field]:grid-cols-[7.75rem_minmax(0,1fr)] max-sm:[&_.cf-form-field]:items-center">
+            <FormField v-for="key in ['bootstrap', 'dial_addr']" :key="key" :label="compact ? (key === 'bootstrap' ? '引导 DNS' : '连接 IP') : (key === 'bootstrap' ? '引导 DNS（bootstrap）' : '连接地址（dial_addr）')" v-bind="upstreamCopy[key]">
               <Input :model-value="upstreamField(row.value, key)" :aria-label="`${label}第 ${index + 1} 项 ${key}`" :placeholder="key === 'bootstrap' ? '例如 223.5.5.5:53' : '例如 1.1.1.1:443'" class="h-9 min-w-0 font-mono text-xs max-sm:min-h-11 pointer-coarse:min-h-11" @update:model-value="editUpstream(index, key, String($event))" />
             </FormField>
-            <FormField class="sm:col-span-2" label="连接流水线（enable_pipeline）" hint="上游兼容时，复用同一连接发送多个查询。" :help="optionHelp('仅 TCP / DoT 上游支持；先用 probe upstream 检查兼容性。', '同一连接可同时发送多个查询，减少并发连接开销。UDP 不受影响，核心默认关闭；不兼容的上游开启后可能无法正常查询。')">
+            <FormField class="sm:col-span-2" :label="compact ? '连接流水线' : '连接流水线（enable_pipeline）'" hint="上游兼容时，复用同一连接发送多个查询。" :help="optionHelp('仅 TCP / DoT 上游支持；先用 probe upstream 检查兼容性。', '同一连接可同时发送多个查询，减少并发连接开销。UDP 不受影响，核心默认关闭；不兼容的上游开启后可能无法正常查询。')">
               <Select :model-value="pipeline(row.value)" @update:model-value="editUpstream(index, 'enable_pipeline', $event === 'default' ? undefined : $event === 'true')">
                 <SelectTrigger class="h-9 w-full sm:w-40 max-sm:min-h-11 pointer-coarse:min-h-11" :aria-label="`${label}第 ${index + 1} 项连接流水线（enable_pipeline）`"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="default">核心默认</SelectItem><SelectItem value="true">启用</SelectItem><SelectItem value="false">关闭</SelectItem></SelectContent>
@@ -42,18 +55,32 @@
           </CollapsibleContent>
         </Collapsible>
       </div>
-      <Button variant="outline" class="min-h-11" @click="add"><Plus class="size-4" />添加{{ kind === 'upstreams' ? '上游' : '条目' }}</Button>
+      <div v-if="compact" class="flex items-center justify-between">
+        <Button type="button" variant="ghost" class="min-h-11 gap-1 text-xs text-primary-accent" @click="add"><Plus class="size-3.5" />添加上游</Button>
+        <DropdownMenu v-if="$slots['group-actions']">
+          <DropdownMenuTrigger as-child>
+            <Button type="button" variant="ghost" class="min-h-11 gap-1 text-xs" :aria-label="label + '操作'">分组操作<ChevronDown class="size-3.5" /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem class="min-h-11" :disabled="!!error" @select="switchMode('yaml')">编辑 YAML</DropdownMenuItem>
+            <slot name="group-actions" />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <Button v-else variant="outline" class="min-h-11" @click="add"><Plus class="size-4" />添加{{ kind === 'upstreams' ? '上游' : '条目' }}</Button>
     </template>
     <div v-else class="space-y-2">
       <Textarea :id="`${id}-yaml`" :model-value="yamlDraft" :aria-label="`${label} YAML`" :rows="Math.min(14, Math.max(5, rows.length * 3))" class="min-w-0 font-mono text-xs" spellcheck="false" @update:model-value="editYaml(String($event))" />
     </div>
-    <p v-if="error" role="alert" class="break-words text-sm text-destructive-accent">{{ error }}</p>
+    <p v-if="error" role="alert" class="break-words text-sm text-destructive-accent" :class="compact && 'px-2 pb-2'">{{ error }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash2 } from '@lucide/vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { ArrowDown, ArrowUp, ChevronDown, Ellipsis, Plus, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -73,6 +100,8 @@ const upstreamCopy: Record<string, ReturnType<typeof optionCopy>> = {
 
 const props = defineProps<{ modelValue: unknown; kind: EntryKind; label: string; id: string; placeholder?: string; emptyHint?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string | EntryValue[]]; validity: [valid: boolean]; error: [message: string] }>()
+const phone = useMediaQuery('(width < 640px)')
+const compact = computed(() => phone.value && props.kind === 'upstreams')
 const mode = ref<'entries' | 'yaml'>('entries')
 const modes = [{ value: 'entries' as const, label: '条目' }, { value: 'yaml' as const, label: 'YAML' }]
 const rows = ref<Array<{ id: number; value: EntryValue }>>([])

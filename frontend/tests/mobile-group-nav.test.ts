@@ -97,19 +97,21 @@ afterEach(() => {
 
 const Harness = defineComponent({
   props: {
+    inline: Boolean,
     activePathOverride: String,
     aggregationEnabled: { type: Boolean, default: true }
   },
   setup(props) {
     const route = useRoute()
     return () => h(MobileGroupNav, {
+      inline: props.inline,
       activePath: props.activePathOverride ?? route.path,
       subscriptionAggregationEnabled: props.aggregationEnabled
     })
   }
 })
 
-async function render(path: string, aggregationEnabled = true) {
+async function render(path: string, aggregationEnabled = true, inline = false) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: NAV_GROUPS.flatMap(group => group.items.map(item => ({
@@ -120,7 +122,7 @@ async function render(path: string, aggregationEnabled = true) {
   await router.push(path)
   await router.isReady()
   const wrapper = mount(Harness, {
-    props: { aggregationEnabled },
+    props: { aggregationEnabled, inline },
     attachTo: document.body,
     global: { plugins: [router] }
   })
@@ -212,17 +214,18 @@ describe('mobile group navigation', () => {
     expect(selected[0].getAttribute('href')).toBe(path)
   })
 
-  it('renders the phone trigger as a visible button with an icon tile and a round chevron', async () => {
-    const { wrapper } = await render('/nodes')
+  it('shows only the current label and chevron inline, and navigates via the sheet', async () => {
+    const { wrapper, router } = await render('/nodes', true, true)
     const trigger = wrapper.get('[data-group-nav-trigger]')
-    // 手机上也保留卡片底色和边框，不再退成一行透明文字
-    expect(trigger.classes()).toEqual(expect.arrayContaining(['bg-card', 'border-border-strong', 'rounded-xl']))
-    expect(trigger.classes().some(name => name.includes('transparent'))).toBe(false)
-    expect(trigger.text()).toBe('资源 · 节点库')
-    expect(trigger.findAll('[aria-hidden="true"]').map(part => part.classes())).toEqual(expect.arrayContaining([
-      expect.arrayContaining(['bg-primary-soft']),
-      expect.arrayContaining(['rounded-full', 'bg-accent'])
-    ]))
+    expect(trigger.text()).toBe('节点库')
+    expect(trigger.classes()).toContain('min-h-11')
+    expect(trigger.findAll('svg')).toHaveLength(1)
+    const nav = await openMenu(wrapper, '资源', '节点库')
+    nav.querySelector<HTMLAnchorElement>('a[href="/subscriptions"]')!.click()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/subscriptions')
+    expect(trigger.text()).toBe('订阅来源')
+    expect(openSheet()).toBeNull()
   })
 
   it('navigates through real router links and closes the sheet after selecting another page', async () => {

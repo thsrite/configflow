@@ -11,12 +11,12 @@
           <span class="max-sm:sr-only">刷新</span>
         </Button>
         <Button variant="outline" class="border-border/60 bg-background/40" @click="handleGenerateScript">
-          <FileText class="size-4" />
+          <FileText class="size-4 max-sm:hidden" />
           <span><span class="max-sm:sr-only">生成</span>安装脚本</span>
         </Button>
         <Button class="shadow-glow" :disabled="pushingAll || !onlineCount" @click="pushAll">
           <Loader2 v-if="pushingAll" class="size-4 animate-spin" />
-          <Send v-else class="size-4" />
+          <Send v-else class="size-4 max-sm:hidden" />
           推送到全部
         </Button>
       </template>
@@ -43,19 +43,65 @@
     </SectionCard>
 
     <template v-else>
-      <div class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3.5 max-md:grid-cols-1">
+      <div v-if="phone" class="flex items-center justify-between gap-1">
+        <Segmented v-model="statusFilter" :options="statusOptions" label="设备状态" />
+        <span class="text-xs text-muted-foreground">按设备查看</span>
+      </div>
+      <p v-if="phone && !visibleCount" role="status" class="py-4 text-center text-sm text-muted-foreground">
+        暂无{{ statusFilter === 'online' ? '在线' : '离线' }}设备
+      </p>
+      <div class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3.5 max-md:grid-cols-1 max-sm:gap-2.5">
         <div
           v-for="(agent, index) in agents"
           :key="agent.id"
+          v-show="!phone || statusFilter === 'all' || statusFilter === agent.status"
           :data-notification-agent="agent.id"
+          :data-collapsed="phone && !expanded.has(agent.id)"
           class="cf-list-in"
           :style="listItemStyle(index)"
           :class="cn(
-            'relative flex flex-col overflow-hidden rounded-[18px] border border-border bg-card/90 p-[18px] shadow-surface max-sm:p-3',
+            'relative flex flex-col overflow-hidden rounded-[18px] border border-border bg-card/90 p-[18px] shadow-surface max-sm:rounded-xl max-sm:px-3 max-sm:py-0 max-sm:shadow-none',
             agent.status !== 'online' && !deployments[agent.id] && !upgrades[agent.id] && !agent.dns_follow && agent.oxidns_ha?.enabled !== true && !ruleUpdateRefs[agent.id]?.hasStatus && 'opacity-80'
           )"
         >
-          <header class="flex items-center gap-2.5">
+          <template v-if="phone">
+            <header class="flex min-h-14 items-center gap-2 pr-9">
+              <div class="min-w-0 flex-1">
+                <p class="m-0 flex items-center gap-1.5 text-sm font-semibold">
+                  <span class="size-1.5 shrink-0 rounded-full" :class="agent.status === 'online' ? 'bg-success-accent' : 'bg-muted-foreground'" />
+                  <span class="sr-only">{{ agent.status === 'online' ? '在线' : '离线' }}</span>
+                  <span class="truncate">{{ agent.name }}</span>
+                </p>
+                <p class="m-0 truncate text-xs text-muted-foreground">
+                  {{ agent.host }} · {{ profileStore.profileName(agent.profile_id || defaultProfileId) }}
+                </p>
+              </div>
+              <span class="chip shrink-0" :class="syncOf(agent).tone === 'success' ? 'chip-ok' : syncOf(agent).tone === 'warning' ? 'chip-warn' : ''">
+                {{ syncOf(agent).diffable && agent.content_sync?.status === 'changed' ? '待推送' : syncOf(agent).label }}
+              </span>
+            </header>
+            <div class="-mx-3 flex items-center border-t border-border pl-3 pr-1 text-xs text-muted-foreground">
+              <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                :aria-expanded="expanded.has(agent.id)" :aria-label="`设备详情 · ${agent.name}`" @click="toggleDetails(agent.id)">
+                <span v-if="agent.status !== 'online'" class="truncate">离线<template v-if="agent.last_heartbeat"> · 最后心跳 {{ formatTime(agent.last_heartbeat) }}</template></span>
+                <span v-else-if="agent.enabled === false">已禁用</span>
+                <template v-else-if="agent.system_metrics">
+                  <span class="num">CPU {{ compactPercent(agent.system_metrics.cpu?.usage_percent) }}</span>
+                  <span class="num">内存 {{ compactPercent(agent.system_metrics.memory?.used_percent) }}</span>
+                </template>
+                <span v-else>在线 · 暂无指标</span>
+              </button>
+              <Button v-if="agent.service_type === 'mihomo' || agent.service_type === 'oxidns'" variant="ghost" size="sm"
+                class="px-1 text-xs text-primary-accent" :aria-label="`打开 ${agent.name} 的 ${serviceTypeLabels[agent.service_type]} 面板`"
+                @click="openPanel(agent)">{{ serviceTypeLabels[agent.service_type] }} 面板</Button>
+              <span v-else>{{ serviceTypeLabels[agent.service_type] }}</span>
+              <Button variant="ghost" size="icon" :aria-label="`${expanded.has(agent.id) ? '收起' : '展开'} ${agent.name} 的详情`"
+                :aria-expanded="expanded.has(agent.id)" @click="toggleDetails(agent.id)">
+                <ChevronRight class="size-4" :class="expanded.has(agent.id) && 'rotate-90'" />
+              </Button>
+            </div>
+          </template>
+          <header class="agent-detail flex items-center gap-2.5 max-sm:border-t max-sm:pt-2 max-sm:[&>p]:text-sm max-sm:[&>p]:break-all max-sm:[&>p]:whitespace-normal">
             <span
               :class="cn('size-[9px] shrink-0 rounded-full', agent.status === 'online' ? 'agent-pulse bg-success-accent' : 'bg-muted-foreground/60')"
               role="img"
@@ -69,13 +115,13 @@
           <p v-if="agent.state_restored_at" class="mt-1 mb-0 text-[12px] text-warning-accent" data-agent-state-restored>
             待重新发布：运行记录未包含在备份里
           </p>
-          <p class="mt-1 mb-0 truncate font-mono text-[11.5px] text-muted-foreground">
+          <p class="agent-detail mt-1 mb-0 truncate font-mono text-[11.5px] text-muted-foreground max-sm:break-all max-sm:whitespace-normal">
             {{ agent.host }}:{{ agent.port }}
             · {{ agent.deployment_method === 'shell' ? 'shell' : agent.deployment_method === 'docker' ? 'docker' : agent.deployment_method || '—' }}
             · 心跳 {{ formatTime(agent.last_heartbeat) }}
           </p>
 
-          <div class="mt-3 flex items-center gap-2" data-agent-monitor-actions>
+          <div class="agent-detail mt-3 flex items-center gap-2" data-agent-monitor-actions>
             <Button
               variant="outline"
               size="sm"
@@ -92,7 +138,7 @@
               size="sm"
               class="min-w-0 flex-1 border-border-strong bg-secondary/60 text-xs text-foreground only:flex-none"
               :aria-label="`查看 ${agent.name} 的 OxiDNS 面板`"
-              @click="router.push('/agents/' + encodeURIComponent(agent.id) + '/oxidns')"
+              @click="openPanel(agent)"
             >
               <ChartLine class="size-3.5" />
               OxiDNS 面板
@@ -103,7 +149,7 @@
               size="sm"
               class="min-w-0 flex-1 border-border-strong bg-secondary/60 text-xs text-foreground only:flex-none"
               :aria-label="`查看 ${agent.name} 的 Mihomo 面板`"
-              @click="router.push({ name: 'MihomoPanel', query: { agent: agent.id } })"
+              @click="openPanel(agent)"
             >
               <ChartLine class="size-3.5" />
               Mihomo 面板
@@ -111,7 +157,7 @@
           </div>
 
           <!-- 资源占用使用百分比；网络速率单独展示趋势。 -->
-          <div class="my-3 grid grid-cols-[44px_minmax(0,1fr)_max-content] gap-2.5 max-sm:gap-2">
+          <div class="agent-detail my-3 grid grid-cols-[44px_minmax(0,1fr)_max-content] gap-2.5 max-sm:gap-2">
             <div
               v-for="metric in metricsOf(agent)"
               :key="metric.label"
@@ -128,9 +174,9 @@
               <b class="whitespace-nowrap text-right font-mono font-medium text-foreground/80">{{ agent.system_metrics ? metric.text : '—' }}</b>
             </div>
           </div>
-          <AgentTraffic :agent="agent" :now="trafficNow" />
+          <AgentTraffic class="agent-detail" :agent="agent" :now="trafficNow" />
 
-          <div class="mb-3.5 flex items-center gap-2 text-[11.5px] text-muted-foreground">
+          <div class="agent-detail mb-3.5 flex items-center gap-2 text-[11.5px] text-muted-foreground">
             配置空间
             <Select
               :model-value="agent.profile_id || defaultProfileId"
@@ -148,7 +194,7 @@
             </Select>
           </div>
 
-          <div class="mb-3 min-w-0 divide-y divide-border/70 border-t border-border/70">
+          <div class="agent-status mb-3 min-w-0 divide-y divide-border/70 border-t border-border/70">
             <AgentStatusRow v-if="submissionFailures[agent.id]" label="推送请求" status="失败" tone="danger">
               <template #notice>
                 <AgentFailureDetails :show-progress-message="false" :showDNSChecks="false" :task="submissionFailures[agent.id]" />
@@ -255,7 +301,8 @@
             </template>
           </AgentRuleSync>
 
-          <footer class="mt-auto flex items-center gap-2 border-t border-border pt-3.5 max-sm:pt-2">
+          <footer class="agent-footer mt-auto flex items-center gap-2 border-t border-border pt-3.5 max-sm:py-1"
+            :class="syncOf(agent).diffable && agent.content_sync?.status === 'changed' && 'has-changes'">
             <span v-if="syncOf(agent).diffable" class="mr-auto flex min-w-0 flex-1">
               <!-- 服务端给出比较结论时可点开「待推送的变更」窗口；手机触区 44px。 -->
               <button
@@ -267,6 +314,7 @@
                 @click="pushDiffAgentId = agent.id"
               >
                 <span class="truncate">{{ syncOf(agent).label }}</span>
+                <span v-if="phone && !expanded.has(agent.id)" class="ml-auto">查看差异</span>
                 <ChevronRight class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
               </button>
             </span>
@@ -303,11 +351,19 @@
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="icon-sm" :aria-label="`${agent.name} 的更多操作`">
+                <Button variant="ghost" size="icon-sm" class="agent-more max-sm:absolute max-sm:right-1 max-sm:top-1.5 max-sm:size-11" :aria-label="`${agent.name} 的更多操作`">
                   <MoreHorizontal class="size-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" class="glass-strong min-w-[160px]">
+                <template v-if="phone && !expanded.has(agent.id)">
+                  <DropdownMenuItem v-if="supportsAgentSettings(agent.service_type)" :disabled="Boolean(settingsLoadingAgentId) || bindingAgentId === agent.id" @select="openAgentSettings(agent)">
+                    <Settings class="size-4" />设置
+                  </DropdownMenuItem>
+                  <DropdownMenuItem v-if="agent.status === 'online'" :disabled="pushBlocked(agent)" @select="pushConfig(agent)">
+                    <Send class="size-4" />推送
+                  </DropdownMenuItem>
+                </template>
                 <DropdownMenuItem v-if="['mihomo', 'mosdns', 'oxidns'].includes(agent.service_type)" @select="deploymentHistoryAgentId = agent.id">
                   <History class="size-4" />
                   发布记录与回滚
@@ -878,6 +934,8 @@ import { useChartPalette, withAlpha } from '@/lib/chartPalette'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onUnmounted, nextTick, watch, type ComponentPublicInstance } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import Segmented from '@/components/common/Segmented.vue'
 import { useRouter } from 'vue-router'
 import { consumeAction } from '@/lib/actions'
 import { cn } from '@/lib/utils'
@@ -1421,6 +1479,26 @@ const onlineCount = computed(() => {
 const offlineCount = computed(() => {
   return agents.value.filter(a => a.status === 'offline').length
 })
+
+// 只过滤显示，保留每台设备的轮询、网络采样和正在进行的操作。
+const phone = useMediaQuery('(max-width: 639px)')
+const statusFilter = ref<'all' | Agent['status']>('all')
+const statusOptions = computed<Array<{ value: 'all' | Agent['status']; label: string }>>(() => [
+  { value: 'all', label: `全部 ${agents.value.length}` },
+  { value: 'online', label: `在线 ${onlineCount.value}` },
+  { value: 'offline', label: `离线 ${offlineCount.value}` },
+])
+const visibleCount = computed(() => statusFilter.value === 'all' ? agents.value.length
+  : statusFilter.value === 'online' ? onlineCount.value : offlineCount.value)
+const expanded = ref(new Set<string>())
+function toggleDetails(id: string) {
+  if (expanded.value.has(id)) expanded.value.delete(id)
+  else expanded.value.add(id)
+}
+const compactPercent = (value?: number) => value == null ? '—' : `${Math.round(value)}%`
+const openPanel = (agent: Agent) => router.push(agent.service_type === 'oxidns'
+  ? '/agents/' + encodeURIComponent(agent.id) + '/oxidns'
+  : { name: 'MihomoPanel', query: { agent: agent.id } })
 
 // CPU 使用率图表配置
 const chartPalette = useChartPalette()
@@ -2850,6 +2928,8 @@ useSettingLink({
     if (agentSettings.value || scriptDialogVisible.value || logsDialogVisible.value || metricsDialogVisible.value) {
       notify.warning('请先保存或关闭当前编辑窗口。'); return
     }
+    statusFilter.value = 'all'
+    expanded.value.add(agent.id)
     await nextTick()
     const card = Array.from(document.querySelectorAll<HTMLElement>('[data-notification-agent]'))
       .find(element => element.dataset.notificationAgent === agent.id)
@@ -2918,13 +2998,40 @@ onUnmounted(() => {
 
 @media (width < 640px) {
   .agents-page-header :deep(.cf-page-actions) {
-    width: 100%;
-    margin-left: 0;
     gap: var(--cf-sp-1);
+  }
+
+  .agents-page-header :deep(.cf-page-actions > button) {
+    padding-inline: var(--cf-sp-2);
+    font-size: 13px;
   }
 
   .agents-page-header :deep(.cf-page-actions > button:first-child) {
     flex: 0 0 var(--cf-touch);
+    background: transparent;
+    border-color: transparent;
+  }
+
+  /* 折叠只隐藏常规详情。失败、待处理、执行中和恢复入口保留在卡片上。 */
+  [data-collapsed='true'] .agent-detail,
+  [data-collapsed='true'] .agent-status:not(:has([data-tone='danger'], [data-tone='warning'], [data-tone='progress'], [data-status-notice], [role='alert'])),
+  [data-collapsed='true'] [data-rule-attention='false'],
+  [data-collapsed='true'] .agent-footer > button:not(.agent-more),
+  [data-collapsed='true'] .agent-footer:not(.has-changes) > span {
+    display: none;
+  }
+
+  [data-collapsed='true'] .agent-footer {
+    padding: 0;
+  }
+
+  [data-collapsed='true'] .agent-footer:not(.has-changes) {
+    border: 0;
+  }
+
+  [data-collapsed='true'] [data-sync-diff] {
+    width: 100%;
+    color: var(--primary-accent);
   }
 }
 

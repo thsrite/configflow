@@ -2,11 +2,11 @@
   <div>
     <PageHeader title="域名发现" class="domain-discovery-header">
       <template #actions>
-        <div class="flex w-full flex-wrap items-center justify-between gap-2 max-sm:justify-start">
+        <div class="flex w-full flex-wrap items-center justify-between gap-2 max-sm:w-auto">
           <Segmented v-model="days" :options="DAY_OPTIONS" label="时间范围" @update:model-value="loadDomains" />
-          <Button variant="outline" class="cf-choice-height ml-auto border-border/60 bg-background/40 max-sm:ml-0" :disabled="refreshing || loading" @click="reload">
+          <Button variant="outline" class="cf-choice-height ml-auto border-border/60 bg-background/40 max-sm:size-11 max-sm:gap-0" aria-label="刷新" :disabled="refreshing || loading" @click="reload">
             <RefreshCw class="size-4" :class="(refreshing || loading) && 'animate-spin'" />
-            刷新
+            <span class="max-sm:sr-only">刷新</span>
           </Button>
         </div>
       </template>

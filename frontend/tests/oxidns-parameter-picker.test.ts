@@ -51,6 +51,24 @@ async function search(value: string) {
 }
 
 describe('OxiDNS parameter picker', () => {
+  it('searches and selects in place, keeping focus in the form without a popover', async () => {
+    const wrapper = render()
+    await wrapper.setProps({ inline: true, scopeTitle: '上游 1' })
+    await open(wrapper)
+    const input = wrapper.get('[aria-label="转发上游 搜索参数"]')
+    expect(input.element.closest('[data-slot="popover-content"]')).toBeNull()
+    await input.trigger('keydown', {key: 'Escape'})
+    expect(wrapper.get('button').attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(wrapper.get('button').element)
+    await open(wrapper)
+    await search('最大连接数')
+    expect(options()).toHaveLength(1)
+    options()[0].click()
+    await flushPromises()
+    expect(wrapper.emitted('select')).toEqual([['max_conns']])
+    expect(wrapper.get('button').attributes('aria-expanded')).toBe('false')
+  })
+
   it('opens layered help without selecting an option and searches its hidden details', async () => {
     const wrapper = render()
     const copy = optionCopy('上游兼容时，在同一连接发送多个查询。', '使用 TCP / DoT，且上游支持连接复用时开启。', '减少并发连接开销；UDP 不受影响，默认关闭。')

@@ -30,6 +30,9 @@ export const CURRENT_NAV_PATH: InjectionKey<Readonly<Ref<string>>> = Symbol('cur
 /** 是否为导航里的页面（手机上已由分组按钮或底栏写明所在页） */
 export const isNavPath = (path: string) => NAV_GROUPS.some(group => group.items.some(item => item.path === path))
 
+/** 页头切换菜单与顶层导航共用订阅聚合的显示状态。 */
+export const NAV_AGGREGATION: InjectionKey<Readonly<Ref<boolean>>> = Symbol('nav-aggregation')
+
 /**
  * 底栏直达页面上的手机切换按钮只列与它相关的页面，不列整个分组；
  * 其余页面仍可从底栏「更多」进入。其他页面的切换按钮列整个分组，但不重复底栏已有的页面。

@@ -1,10 +1,10 @@
 <template>
-  <section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border" aria-label="OxiDNS 常用设置">
+  <section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border max-sm:text-foreground max-sm:rounded-none max-sm:border-0" aria-label="OxiDNS 常用设置">
     <Tabs v-model="tab" class="flex min-h-0 flex-1 flex-col gap-0">
-      <TabsList variant="strip" class="h-auto w-full shrink-0 justify-start gap-0.5 overflow-x-auto rounded-none border-b border-border bg-muted/30 p-2">
-        <TabsTrigger v-for="item in tabs" :key="item.value" :value="item.value" class="h-11 min-h-11 flex-none px-3 text-xs md:flex-1" :disabled="disabled">{{ item.label }}</TabsTrigger>
+      <TabsList variant="page" class="h-auto w-full shrink-0 justify-start gap-0.5 overflow-x-auto rounded-none border-b border-border bg-muted/30 p-2 max-sm:gap-2 max-sm:px-1.5!">
+        <TabsTrigger v-for="item in tabs" :key="item.value" :value="item.value" class="h-11 min-h-11 flex-none px-3 text-xs md:flex-1 max-sm:rounded-none max-sm:text-muted-foreground max-sm:data-[state=active]:font-semibold" :disabled="disabled">{{ item.label }}</TabsTrigger>
       </TabsList>
-      <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 md:p-5">
+      <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 md:p-5" :class="tab === 'upstreams' && 'max-sm:pt-0'">
         <TabsContent v-if="visitedTabs.has('core')" force-mount value="core" class="mt-0 space-y-5 data-[state=inactive]:hidden">
           <div class="flex flex-wrap items-center gap-1">
             <h3 class="mr-auto text-sm font-semibold">核心设置</h3>
@@ -62,7 +62,7 @@
         </TabsContent>
       </div>
     </Tabs>
-    <div class="flex shrink-0 items-center gap-1 border-t border-border px-3 py-1.5 text-xs text-muted-foreground"><span>编辑当前配置，最后统一保存</span><FieldHelp label="常用设置同步" :text="optionHelp('希望通过表单修改现有配置，无需反复切换编辑入口。', '这里展示实际配置值，修改会同步到完整参数和 YAML。原生插件、未展示参数及附加文件均保留；自定义结构请到完整参数编辑。')" /><Button type="button" variant="ghost" class="ml-auto min-h-11 shrink-0 text-xs" :disabled="disabled || navigationDisabled" @click="emit('full')">全部功能<ChevronRight class="size-3.5" /></Button></div>
+    <div class="flex shrink-0 items-center gap-1 border-t border-border px-3 py-1.5 text-xs text-muted-foreground max-sm:hidden"><span>编辑当前配置，最后统一保存</span><FieldHelp label="常用设置同步" :text="optionHelp('希望通过表单修改现有配置，无需反复切换编辑入口。', '这里展示实际配置值，修改会同步到完整参数和 YAML。原生插件、未展示参数及附加文件均保留；自定义结构请到完整参数编辑。')" /><Button type="button" variant="ghost" class="ml-auto min-h-11 shrink-0 text-xs" :disabled="disabled || navigationDisabled" @click="emit('full')">全部功能<ChevronRight class="size-3.5" /></Button></div>
   </section>
 </template>
 <script setup lang="ts">

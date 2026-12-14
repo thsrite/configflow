@@ -1,68 +1,86 @@
 <template>
-  <section aria-label="OxiDNS 配置" class="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
+  <section aria-label="OxiDNS 配置" class="flex min-h-0 min-w-0 flex-1 flex-col gap-3" :class="mobileNavigation && 'max-sm:gap-0'">
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2" :class="mobileNavigation && (mode === 'full' ? 'max-sm:px-2' : 'max-sm:hidden')">
       <div class="flex items-center gap-1">
-        <Button v-if="mode === 'full'" variant="outline" class="min-h-11 max-sm:w-11 max-sm:px-0 md:hidden" aria-label="目录" @click="directoryOpen = true"><PanelLeft class="size-4" /><span class="max-sm:sr-only">目录</span></Button>
+        <Button v-if="mode === 'full'" variant="outline" class="min-h-11 md:hidden" aria-label="目录" :aria-expanded="directoryOpen" @click="directoryOpen = !directoryOpen"><PanelLeft class="size-4" /><span>{{ directoryOpen ? '返回编辑' : '目录' }}</span></Button>
         <slot name="navigation"><h3 class="text-sm font-semibold max-sm:sr-only">配置编辑</h3></slot>
         <FieldHelp label="完整配置" :text="optionHelp('需要编辑常用设置之外的参数，或直接编写 YAML。', '三种入口编辑同一配置，统一保存；切换不丢草稿。仅主动修改的参数会写入，未知字段和值类型保留；表单修改会重新整理注释和排版。')" />
       </div>
-      <OxidnsEditorModeToggle :model-value="mode" :disabled="disabled || syncing" :options="[{ value: 'common', label: '常用设置', disabled: Boolean(slots.common) && (formDraftError || syncError) }, { value: 'full', label: '完整参数' }, { value: 'yaml', label: 'YAML', disabled: mode !== 'yaml' && (formDraftError || syncError) }]" label="配置编辑方式" @update:model-value="switchMode" />
+      <OxidnsEditorModeToggle :class="mobileNavigation && 'max-sm:hidden'" :model-value="mode" :disabled="disabled || syncing" :options="[{ value: 'common', label: '常用设置', disabled: Boolean(slots.common) && (formDraftError || syncError) }, { value: 'full', label: '完整参数' }, { value: 'yaml', label: 'YAML', disabled: mode !== 'yaml' && (formDraftError || syncError) }]" label="配置编辑方式" @update:model-value="switchMode" />
     </div>
     <OxidnsYamlEditor v-if="mode === 'yaml'" :model-value="draft" :disabled="disabled" :invalid="Boolean(error)" @update:model-value="editYaml" />
     <div v-show="mode === 'common'" class="flex min-h-0 min-w-0 flex-1 flex-col">
       <slot name="common"><OxidnsCommonEditor v-if="mode === 'common'" v-model:section-id="commonSection" :global-node="globalTree" :plugin-nodes="plugins?.value.items ?? []" :disabled="disabled" :non-list-plugins="nonListPlugins" @change="$event ? commitGlobals() : commit()" @navigate="selectScope" @add-global="addGlobalFeature" @add-plugin="addPlugin" @add-args="addPluginArgs" /></slot>
     </div>
-    <div v-if="mode === 'full'" class="grid min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border md:grid-cols-[256px_minmax(0,1fr)]">
-      <aside class="hidden min-h-0 min-w-0 flex-col border-r border-border bg-muted/30 md:flex">
-        <OxidnsConfigNavigation :items="navigationItems" :selected-id="selectedId" :disabled="disabled" class="min-h-0 flex-1 overflow-y-auto p-2" @select="selectScope" />
+    <div v-if="mode === 'full'" class="grid min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border max-sm:rounded-none max-sm:border-x-0 md:grid-cols-[256px_minmax(0,1fr)]">
+      <aside class="min-h-0 min-w-0 flex-col border-border bg-muted/30 md:flex md:border-r" :class="directoryOpen ? 'flex' : 'hidden'">
+        <OxidnsConfigNavigation configured-first :items="navigationItems" :selected-id="selectedId" :disabled="disabled" class="min-h-0 flex-1 overflow-y-auto p-2" @select="selectScope" />
         <div class="flex shrink-0 flex-wrap items-center gap-1 border-t border-border p-2">
           <OxidnsParameterPicker :fields="standardChoices" label="标准功能" button-text="添加 / 恢复功能" :disabled="disabled || nonListPlugins || !reconcile" @select="addStandardFeature" />
           <OxidnsParameterPicker :fields="pluginChoices" label="原生插件" button-text="添加自定义实例" :disabled="disabled || nonListPlugins" @select="addPlugin" />
           <FieldHelp label="添加原生插件" :text="pluginAdditionHelp" />
         </div>
       </aside>
-      <div ref="formScroll" class="min-h-0 min-w-0 overflow-y-auto p-3 md:p-5" aria-label="当前配置分组">
-        <nav class="mb-3 flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground" aria-label="当前配置路径">
+      <div ref="formScroll" class="min-h-0 min-w-0 overflow-y-auto px-3 py-1 md:p-4" :class="directoryOpen && 'max-md:hidden'" aria-label="当前配置分组">
+        <nav v-if="!selectedCategory" class="mb-3 flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground" aria-label="当前配置路径">
           <template v-for="(crumb, index) in breadcrumbs" :key="crumb.id">
             <ChevronRight v-if="index" class="size-3 shrink-0" />
             <button type="button" class="min-h-9 max-w-full truncate rounded px-1 text-left hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent max-md:min-h-11" :title="crumb.title" :disabled="disabled" :aria-current="index === breadcrumbs.length - 1 ? 'location' : undefined" @click="selectScope(crumb.id)">{{ crumb.title }}</button>
           </template>
         </nav>
-        <div v-if="selectedCategory" class="space-y-4">
-          <div class="flex flex-wrap items-center gap-1.5">
+        <div v-if="selectedCategory" class="mb-1">
+          <div class="flex flex-wrap items-center gap-1">
             <h4 class="text-sm font-semibold">{{ selectedCategory.label }}</h4>
             <FieldHelp :label="selectedCategory.label" :text="selectedCategory.help" />
             <OxidnsParameterPicker v-if="categoryPluginChoices.length" :fields="categoryPluginChoices" :label="selectedCategory.label" button-text="添加自定义实例" :disabled="disabled || nonListPlugins" class="ml-auto" @select="addPlugin" />
           </div>
-          <p class="text-xs text-muted-foreground">标准功能自动补齐依赖和执行引用；自定义实例需在监听入口或执行序列表单中配置引用。</p>
-          <div class="divide-y divide-border rounded-md border border-border">
-            <div v-for="item in categoryItems" :key="item.id" class="flex min-w-0 items-center gap-1 px-2">
-              <button type="button" class="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent disabled:opacity-50" :aria-label="`${item.available ? '添加' : '编辑'} ${item.label}`" :disabled="disabled || item.disabled" @click="selectScope(item.id)">
-                <Plus v-if="item.available" class="size-4 shrink-0 text-primary-accent" />
-                <span class="min-w-0 flex-1"><span class="block break-words text-xs font-medium">{{ item.label }}</span><code v-if="item.code" class="mt-0.5 block break-all text-[11px] text-muted-foreground">{{ item.code }}</code></span>
-                <span class="shrink-0 text-[11px] text-muted-foreground">{{ item.available ? item.id.startsWith('add:standard:') ? '添加 / 恢复' : item.id.startsWith('add:plugin:') ? '自定义实例' : '未配置' : '查看' }}</span><ChevronRight v-if="!item.available" class="size-3.5 shrink-0" />
-              </button>
-              <FieldHelp v-if="item.help" :label="`${item.label}功能`" :text="item.help" />
-            </div>
-          </div>
           <p v-if="nonListPlugins && categoryPluginChoices.length" class="text-xs text-warning-accent">plugins 当前不是列表，原值已保留；请在扩展配置中修正类型后添加插件。</p>
+          <p v-if="!editorRows.length" class="py-2 text-xs text-muted-foreground">此分类尚未配置，选择下方功能即可添加。</p>
         </div>
-        <OxidnsSchemaValueEditor v-else-if="selectedScope" :key="selectedScope.id" :node="selectedScope.node" :schema="selectedScope.schema" :label="selectedScope.label" :scope-title="selectedScope.title" :layout="selectedScope.pluginRoot ? 'plugin' : 'default'" :focused="true" :type-locked="selectedId === 'globals'" :removable="Boolean(selectedScope.parentId && !selectedScope.pluginRoot)" :disabled="disabled" @change="selectedScope.global ? commitGlobals() : commit()" @navigate="selectScope" @remove="removeSelectedScope">
-          <template #header>
-            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            <h4 class="min-w-0 flex-1 basis-24 break-all text-sm font-semibold">{{ selectedScope.title }}</h4>
-            <span v-if="usesReverseLookupDefaults" class="text-[11px] font-normal text-muted-foreground">使用默认参数</span><FieldHelp v-if="usesReverseLookupDefaults" label="反向查询缓存默认参数" :text="optionHelp('反查缓存使用空参数 args: {}，仍是合法配置。', '默认容量 65535、TTL 7200 秒，不直接回答 PTR。需要时开启 handle_ptr；插件还需在执行链中引用才参与处理。')" />
-            <FieldHelp :label="`${selectedScope.title}分组`" :text="selectedScope.schema?.help || '扩展分组，所有原生字段和值类型均保留。'" />
-            <a :href="selectedScope.documentation" target="_blank" rel="noopener noreferrer" class="ml-auto inline-flex min-h-9 shrink-0 items-center gap-1 text-xs text-primary-accent underline-offset-4 hover:underline max-md:min-h-11">文档<ExternalLink class="size-3" /></a>
-        <div v-if="selectedPluginIndex >= 0" class="flex shrink-0 items-center gap-0.5">
-          <Button variant="ghost" size="icon" class="oxi-native-icon" :disabled="disabled || selectedPluginIndex === 0" :aria-label="`上移原生插件 ${selectedPluginIndex + 1}`" @click="movePlugin(selectedPluginIndex, -1)"><ArrowUp class="size-3.5" /></Button>
-          <Button variant="ghost" size="icon" class="oxi-native-icon" :disabled="disabled || selectedPluginIndex === (plugins?.value.items.length ?? 0) - 1" :aria-label="`下移原生插件 ${selectedPluginIndex + 1}`" @click="movePlugin(selectedPluginIndex, 1)"><ArrowDown class="size-3.5" /></Button>
-          <Button variant="ghost" size="icon" class="oxi-native-icon text-muted-foreground hover:text-destructive-accent" :disabled="disabled" :aria-label="`删除原生插件 ${selectedPluginIndex + 1}`" @click="removePlugin(selectedPluginIndex)"><Trash2 class="size-3.5" /></Button>
-        </div>
-            <p v-if="selectedPluginIndex >= 0 && !selectedManagedPlugin" class="basis-full text-xs text-muted-foreground">自定义实例需在监听入口或执行序列表单中配置引用，才会参与 DNS 处理。已有手工引用会保留。</p>
+        <div v-if="selectedScope || selectedCategory" class="min-w-0 space-y-2">
+          <section v-for="item in editorRows" :key="item.id" :class="selectedCategory && 'rounded-lg border border-border'" :data-current-scope="item.id === selectedId || undefined">
+            <div v-if="selectedCategory" class="flex items-center rounded-lg px-2" :class="item.id === selectedId && 'rounded-b-none bg-muted/60'">
+              <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent disabled:opacity-50"
+                :aria-label="`编辑 ${item.label}`" :aria-expanded="item.id === 'globals' || item.id === 'plugins' ? undefined : item.id === selectedId"
+                :disabled="disabled" @click="toggleScope(item.id)">
+                <ChevronRight class="size-3.5 shrink-0 text-muted-foreground" :class="item.id === selectedId && 'rotate-90'" />
+                <span class="min-w-0 flex-1 break-all text-[13px] font-medium">{{ item.label }}</span>
+                <code v-if="item.code" class="max-w-[48%] truncate text-[11px] text-muted-foreground" :title="item.code">{{ item.code }}</code>
+              </button>
+              <FieldHelp v-if="item.help" :label="item.label + '功能'" :text="item.help" />
             </div>
-          </template>
-        </OxidnsSchemaValueEditor>
+            <OxidnsSchemaValueEditor v-if="selectedScope && item.id === selectedId" :class="selectedCategory && 'px-2 pb-2 md:px-3 md:pb-3'" :key="selectedScope.id" :node="selectedScope.node" :schema="selectedScope.schema" :label="selectedScope.label" :scope-title="selectedScope.title" :layout="selectedScope.pluginRoot ? 'plugin' : 'default'" :focused="true" :type-locked="selectedId === 'globals'" :removable="Boolean(selectedScope.parentId && !selectedScope.pluginRoot)" :disabled="disabled" @change="selectedScope.global ? commitGlobals() : commit()" @navigate="selectScope" @remove="removeSelectedScope">
+              <template #header>
+                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  <h4 class="min-w-0 flex-1 basis-24 break-all text-sm font-semibold" :class="selectedCategory && 'sr-only'">{{ selectedScope.title }}</h4>
+                  <span v-if="usesReverseLookupDefaults" class="text-[11px] font-normal text-muted-foreground">使用默认参数</span><FieldHelp v-if="usesReverseLookupDefaults" label="反向查询缓存默认参数" :text="optionHelp('反查缓存使用空参数 args: {}，仍是合法配置。', '默认容量 65535、TTL 7200 秒，不直接回答 PTR。需要时开启 handle_ptr；插件还需在执行链中引用才参与处理。')" />
+                  <FieldHelp v-if="!selectedCategory" :label="`${selectedScope.title}分组`" :text="selectedScope.schema?.help || '扩展分组，所有原生字段和值类型均保留。'" />
+                  <a :href="selectedScope.documentation" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-9 min-w-11 shrink-0 items-center gap-1 text-xs text-primary-accent underline-offset-4 hover:underline max-md:min-h-11">文档<ExternalLink class="size-3" /></a>
+                  <div v-if="selectedPluginIndex >= 0" class="ml-auto flex shrink-0 items-center gap-0.5">
+                    <Button variant="ghost" size="icon" class="oxi-native-icon" :disabled="disabled || selectedPluginIndex === 0" :aria-label="`上移原生插件 ${selectedPluginIndex + 1}`" @click="movePlugin(selectedPluginIndex, -1)"><ArrowUp class="size-3.5" /></Button>
+                    <Button variant="ghost" size="icon" class="oxi-native-icon" :disabled="disabled || selectedPluginIndex === (plugins?.value.items.length ?? 0) - 1" :aria-label="`下移原生插件 ${selectedPluginIndex + 1}`" @click="movePlugin(selectedPluginIndex, 1)"><ArrowDown class="size-3.5" /></Button>
+                    <Button variant="ghost" size="icon" class="oxi-native-icon text-muted-foreground hover:text-destructive-accent" :disabled="disabled" :aria-label="`删除原生插件 ${selectedPluginIndex + 1}`" @click="removePlugin(selectedPluginIndex)"><Trash2 class="size-3.5" /></Button>
+                  </div>
+                  <p v-if="selectedPluginIndex >= 0 && !selectedManagedPlugin" class="basis-full text-xs text-muted-foreground">自定义实例需在监听入口或执行序列表单中配置引用，才会参与 DNS 处理。已有手工引用会保留。</p>
+                </div>
+              </template>
+            </OxidnsSchemaValueEditor>
+          </section>
+          <details v-if="availableItems.length" :key="selectedCategory?.id" :open="!editorRows.length" class="group rounded-lg border border-border">
+            <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-3 text-[13px] font-medium text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent focus-visible:outline-none">
+              <ChevronRight class="size-3.5 group-open:rotate-90" />可添加 {{ availableItems.length }}
+            </summary>
+            <p v-if="categoryPluginChoices.length" class="px-3 pb-2 text-xs text-muted-foreground">标准功能自动补齐依赖和执行引用，自定义实例需在监听入口或执行序列表单中配置引用。</p>
+            <div v-for="item in availableItems" :key="item.id" class="flex min-w-0 items-center gap-1 border-t border-border px-2">
+              <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent focus-visible:outline-none disabled:opacity-50" :aria-label="`添加 ${item.label}`" :disabled="disabled || item.disabled" @click="selectScope(item.id)">
+                <Plus class="size-3.5 shrink-0 text-primary-accent" />
+                <span class="min-w-0 flex-1 break-all text-xs font-medium">{{ item.label }}<code class="ml-2 text-[11px] font-normal text-muted-foreground">{{ item.code }}</code></span>
+                <span class="shrink-0 text-[11px] text-muted-foreground">{{ item.id.startsWith('add:standard:') ? '添加 / 恢复' : item.id.startsWith('add:plugin:') ? '自定义实例' : '未配置' }}</span>
+              </button>
+              <FieldHelp v-if="item.help" :label="item.label + '功能'" :text="item.help" />
+            </div>
+          </details>
+        </div>
         <div v-else class="space-y-3">
           <p v-if="nonListPlugins" class="text-xs text-warning-accent">plugins 不是列表，已保留在全局参数中；请修正类型后添加插件。</p>
           <p v-else-if="!plugins?.value.items.length" class="text-xs text-muted-foreground">尚无插件。选择类型添加，或切换 YAML 粘贴完整配置。</p>
@@ -71,13 +89,6 @@
         </div>
       </div>
     </div>
-    <Sheet v-model:open="directoryOpen">
-      <SheetContent side="left" class="z-[60] w-[min(320px,calc(100vw-2rem))] gap-2" aria-describedby="oxi-directory-description">
-        <SheetHeader><SheetTitle>配置目录</SheetTitle><SheetDescription id="oxi-directory-description">选择分组后直接编辑，当前草稿会保留。</SheetDescription></SheetHeader>
-        <OxidnsConfigNavigation :items="navigationItems" :selected-id="selectedId" :disabled="disabled" class="min-h-0 flex-1 overflow-y-auto px-2" @select="selectScope" />
-        <div class="flex flex-wrap gap-2 border-t border-border p-3"><OxidnsParameterPicker :fields="standardChoices" label="移动端标准功能" button-text="添加 / 恢复功能" content-class="z-[70]" :disabled="disabled || nonListPlugins || !reconcile" @select="addStandardFeature" /><OxidnsParameterPicker :fields="pluginChoices" label="移动端原生插件" button-text="添加自定义实例" content-class="z-[70]" :disabled="disabled || nonListPlugins" @select="addPlugin" /></div>
-      </SheetContent>
-    </Sheet>
     <p v-if="syncing" role="status" class="shrink-0 text-sm text-muted-foreground">正在同步配置依赖…</p>
     <p v-else-if="linkedChange && !error" role="status" class="shrink-0 break-words text-sm text-muted-foreground">{{ linkedChange }}</p>
     <div v-if="error" class="flex shrink-0 flex-wrap items-center gap-2">
@@ -97,7 +108,6 @@ import { computed, nextTick, onBeforeUnmount, ref, useSlots, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronRight, ExternalLink, PanelLeft, Plus, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import OxidnsYamlEditor from './OxidnsYamlEditor.vue'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import FieldHelp from '@/components/common/FieldHelp.vue'
 import { optionHelp } from '@/lib/optionCopy'
 import OxidnsCommonEditor, { type OxidnsCommonSection } from './OxidnsCommonEditor.vue'
@@ -112,7 +122,7 @@ import { oxidnsGlobalSchema, oxidnsPluginCatalog, type OxidnsSchema } from '@/li
 import { needsOxidnsReconciliation, type OxidnsNativeChangeResult, type OxidnsNativeReference } from '@/lib/oxidnsNativeChanges'
 
 type EditorView = 'common' | 'full' | 'yaml'
-const props = withDefaults(defineProps<{ modelValue: string; disabled?: boolean; initialView?: EditorView; reconcile?: (before: string, after: string, renames?: Record<string, string>, standardAdd?: string[]) => Promise<OxidnsNativeChangeResult> }>(), { disabled: false, initialView: 'common' })
+const props = withDefaults(defineProps<{ modelValue: string; disabled?: boolean; mobileNavigation?: boolean; initialView?: EditorView; reconcile?: (before: string, after: string, renames?: Record<string, string>, standardAdd?: string[]) => Promise<OxidnsNativeChangeResult> }>(), { disabled: false, initialView: 'common' })
 const emit = defineEmits<{ (event: 'update:modelValue', value: string): void; (event: 'error', message: string): void; (event: 'view', value: EditorView): void; (event: 'pending', value: boolean): void }>()
 const slots = useSlots()
 const tree = ref(valueToConfigNode({}))
@@ -270,11 +280,25 @@ const directory = computed(() => {
   return { scopes, items: categories, additions }
 })
 const navigationItems = computed(() => directory.value.items)
-const selectedCategory = computed(() => oxidnsFeatureCategories.find(category => selectedId.value === `category:${category.id}`))
-const categoryItems = computed(() => navigationItems.value.find(item => item.id === selectedId.value)?.children ?? [])
+const selectedScope = computed(() => directory.value.scopes.get(selectedId.value))
+// Top-level instances share the category view. Nested paths from search and
+// validation still open the exact field, even when its parents are collapsed.
+const selectedCategory = computed(() => oxidnsFeatureCategories.find(category =>
+  (selectedScope.value?.parentId ?? selectedId.value) === `category:${category.id}`))
+const categoryItems = computed(() => navigationItems.value.find(item => item.id === `category:${selectedCategory.value?.id}`)?.children ?? [])
+const availableItems = computed(() => categoryItems.value.filter(item => item.available))
+const editorRows = computed<NavigationItem[]>(() => {
+  if (selectedCategory.value) return categoryItems.value.filter(item => !item.available)
+  const scope = selectedScope.value
+  return scope ? [{ id: scope.id, label: scope.title }] : []
+})
+function toggleScope(id: string) {
+  if (props.disabled) return
+  if (id === 'globals' || id === 'plugins') return selectScope(id)
+  selectedId.value = id === selectedId.value ? `category:${selectedCategory.value?.id}` : id
+}
 const categoryPluginChoices = computed(() => pluginChoices.filter(choice => getOxidnsPluginCategory(choice.key) === selectedCategory.value?.id))
 const isCategory = (id: string) => oxidnsFeatureCategories.some(category => id === `category:${category.id}`)
-const selectedScope = computed(() => directory.value.scopes.get(selectedId.value))
 const selectedManagedPlugin = computed(() => selectedScope.value?.pluginRoot && managedPluginTags.has(scalarField(selectedScope.value.node, 'tag')))
 const usesReverseLookupDefaults = computed(() => {
   const scope = selectedScope.value
@@ -294,6 +318,14 @@ const breadcrumbs = computed(() => {
   }
   return result
 })
+function scrollToScope() {
+  nextTick(() => {
+    const container = formScroll.value
+    if (!container) return
+    const current = container.querySelector('[data-current-scope]')
+    container.scrollTop = current ? container.scrollTop + current.getBoundingClientRect().top - container.getBoundingClientRect().top : 0
+  })
+}
 function selectScope(id: string) {
   if (props.disabled) return
   const addition = directory.value.additions.get(id)
@@ -307,7 +339,7 @@ function selectScope(id: string) {
   mode.value = 'full'
   selectedId.value = id
   directoryOpen.value = false
-  nextTick(() => { if (formScroll.value) formScroll.value.scrollTop = 0 })
+  scrollToScope()
 }
 watch(() => directory.value, current => {
   if (selectedId.value !== 'plugins' && !isCategory(selectedId.value) && !current.scopes.has(selectedId.value)) selectedId.value = 'category:runtime'
@@ -424,6 +456,7 @@ function switchMode(next: EditorView) {
     // Valid YAML already updated the shared tree; avoid recreating IDs just for a view change.
     try { parseConfigDocument(draft.value) } catch { parseDraft(); return }
   } else if (next === 'yaml' && (formDraftError.value || syncError.value)) return
+  directoryOpen.value = false
   mode.value = next
 }
 function showFull(target?: string) {
@@ -432,7 +465,7 @@ function showFull(target?: string) {
     || (scope.pluginRoot && scalarField(scope.node, 'tag') === target))
   selectScope(scope?.id || (target?.startsWith('category:') ? target : 'category:runtime'))
 }
-defineExpose({ showFull, locateIssue })
+defineExpose({ showFull, locateIssue, switchMode })
 watch(mode, value => emit('view', value), { immediate: true })
 function addGlobalFeature(path: string[]) {
   if (props.disabled) return
@@ -456,7 +489,7 @@ function addGlobalFeature(path: string[]) {
   selectedId.value = current.id
   directoryOpen.value = false
   commitGlobals()
-  nextTick(() => { if (formScroll.value) formScroll.value.scrollTop = 0 })
+  scrollToScope()
 }
 function addPlugin(selectedType: string) {
   if (props.disabled || nonListPlugins.value) return
@@ -474,7 +507,7 @@ function addPlugin(selectedType: string) {
   selectedId.value = plugin.id
   directoryOpen.value = false
   commit()
-  nextTick(() => { if (formScroll.value) formScroll.value.scrollTop = 0 })
+  scrollToScope()
 }
 function addStandardFeature(tag: string) {
   if (props.disabled || nonListPlugins.value || !props.reconcile) return
@@ -488,7 +521,7 @@ function addStandardFeature(tag: string) {
   selectedId.value = plugin.id
   directoryOpen.value = false
   commit()
-  nextTick(() => { if (formScroll.value) formScroll.value.scrollTop = 0 })
+  scrollToScope()
 }
 function addPluginArgs(pluginId: string) {
   const plugin = plugins.value?.value.items.find(node => node.id === pluginId)

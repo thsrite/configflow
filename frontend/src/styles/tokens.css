@@ -431,15 +431,63 @@ body {
 
 /* 手机沿用相同控件与操作，只调整信息和按钮的排列。宽数据表仍在自身容器滚动。 */
 @media (width < 640px) {
+  :root {
+    --cf-choice-track: 32px;
+    --cf-choice-selected: 28px;
+  }
+
+  @layer components {
+    .cf-button { position: relative; }
+  }
+
+  /* 按钮的背景画在触区内，保持整个按钮可点、可聚焦，避免扩大热区盖住相邻控件。 */
+  .cf-button {
+    font-size: 13px;
+    column-gap: var(--cf-sp-1);
+  }
+
+  .cf-button.bg-primary { --cf-button-fill: var(--primary); }
+  .cf-button.bg-destructive { --cf-button-fill: var(--destructive); }
+  .cf-button.bg-secondary { --cf-button-fill: var(--secondary); }
+  .cf-button[data-variant='outline'].bg-card { --cf-button-fill: var(--card); }
+
+  .cf-button:is(.bg-primary, .bg-destructive, .bg-secondary, [data-variant='outline']):not([class*="before:"]) {
+    isolation: isolate;
+    background-color: transparent;
+    border-width: 0;
+    box-shadow: none;
+  }
+
+  .cf-button:is(.bg-primary, .bg-destructive, .bg-secondary, [data-variant='outline']):not([class*="before:"])::before {
+    content: '';
+    position: absolute;
+    inset: 4px 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--cf-button-fill, transparent);
+    border-radius: inherit;
+  }
+
+  .cf-button[data-variant='outline']:not([class*="before:"])::before {
+    inset-block: 6px;
+    border: 1px solid;
+    border-color: inherit;
+  }
+
+  .cf-button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
   /* 与分段控件同排的选择框、描边按钮：视觉降到分段底槽的高度，透明区域仍补足 44px 点击区，
      免得右边的控件比左边的分段控件高一截 */
-  .cf-choice-height {
+  .cf-choice-height:not(.cf-button) {
     position: relative;
     height: var(--cf-choice-track);
     min-height: 0;
   }
 
-  .cf-choice-height::before {
+  .cf-choice-height:not(.cf-button)::before {
     content: '';
     position: absolute;
     inset: calc((var(--cf-choice-track) - var(--cf-touch)) / 2) 0;
@@ -487,8 +535,15 @@ body {
 
   .cf-page-header {
     align-items: center;
-    gap: var(--cf-sp-2);
-    margin-bottom: var(--cf-sp-3);
+    gap: var(--cf-sp-1);
+    margin-bottom: var(--cf-sp-1);
+  }
+
+  .cf-page-header h1 {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.25;
   }
 
   .cf-page-header > h1,
@@ -505,14 +560,14 @@ body {
     flex: 0 1 auto;
     width: auto;
     margin-left: auto;
-    gap: var(--cf-sp-1) var(--cf-sp-2);
+    gap: var(--cf-sp-1);
   }
 
   /* 菜单触发器会覆盖 data-slot，但仍是按钮，应与其它操作并列。 */
   .cf-page-actions > button {
     flex: 1 1 auto;
     min-width: var(--cf-touch);
-    padding-inline: var(--cf-sp-3);
+    padding-inline: var(--cf-sp-2);
   }
 
   .cf-page-actions > [role='group'] {
@@ -531,11 +586,11 @@ body {
   }
 
   .cf-section-header {
-    gap: var(--cf-sp-2);
+    gap: var(--cf-sp-1);
   }
 
   .cf-section-header > :first-child {
-    flex-basis: 10rem;
+    flex-basis: 7rem;
   }
 
   .cf-section-actions {
@@ -545,9 +600,12 @@ body {
 
   .cf-toolbar {
     display: flex;
-    gap: var(--cf-sp-2);
-    padding: var(--cf-sp-2);
-    margin-bottom: var(--cf-sp-3);
+    gap: var(--cf-sp-1);
+    padding: 0;
+    margin-bottom: var(--cf-sp-2);
+    border: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   .cf-toolbar-search {
@@ -575,12 +633,61 @@ body {
     overflow-x: auto;
   }
 
-  .cf-monitor-status {
+  .cf-monitor-header {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-    gap: var(--cf-sp-2);
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
   }
+
+  .cf-monitor-header .cf-page-heading {
+    flex-wrap: nowrap;
+    gap: var(--cf-sp-1);
+  }
+
+  .cf-monitor-header .cf-page-actions { display: contents; }
+
+  .cf-monitor-header .cf-button::before {
+    display: none;
+  }
+
+  .cf-monitor-header [role='combobox'] {
+    box-shadow: none;
+  }
+
+  .cf-monitor-header [role='combobox']:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
+  .cf-monitor-status {
+    gap: 2px var(--cf-sp-3);
+    font-size: 12px;
+  }
+
+  /* 同类指标合为一组，空值、解释和趋势线保留在对应数值旁。 */
+  .cf-monitor-metrics {
+    gap: 1px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--border);
+  }
+
+  .cf-monitor-metrics > * {
+    padding: var(--cf-sp-2);
+    border: 0;
+    border-radius: 0;
+    background: var(--card);
+    box-shadow: none;
+    translate: none;
+  }
+
+  .cf-monitor-metrics .font-display {
+    margin-top: var(--cf-sp-1);
+    font: 600 20px/1.15 var(--font-sans);
+  }
+
+  .cf-monitor-metrics .mt-3 { margin-top: var(--cf-sp-1); }
 
   .cf-monitor-status > :last-child {
     margin-left: 0;
@@ -608,8 +715,8 @@ body {
   .cf-mobile-records tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--cf-sp-3);
-    padding: var(--cf-sp-4);
+    gap: var(--cf-sp-2);
+    padding: 10px var(--cf-sp-3);
   }
 
   .cf-mobile-records tbody tr + tr {

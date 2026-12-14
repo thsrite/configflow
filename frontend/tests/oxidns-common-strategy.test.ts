@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mergeCommonChanges } from '@/lib/oxidnsUpstreamStrategy'
 import { values, render, click, input, lastChange } from './helpers/oxidns-common-settings'
@@ -84,5 +84,37 @@ describe('OxiDNS common upstream strategy', () => {
     expect(lastChange(wrapper)).toEqual({ 'edns_filter.enabled': true })
     expect(document.getElementById('oxi-edns_filter.args.policy')?.textContent).toContain('保留全部')
     expect(document.getElementById('oxi-edns_filter.args.restore_request')?.getAttribute('aria-checked')).toBe('true')
+  })
+})
+
+describe('OxiDNS upstreams on phones', () => {
+  it('preserves a bad concurrency draft and its error while the strategy is closed or another source is active', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      media, matches: media === '(width < 640px)', addEventListener() {}, removeEventListener() {},
+    }))
+    try {
+      const wrapper = await render({ values: two })
+      await click('DNS 上游')
+      const strategy = wrapper.get('[aria-controls="oxi-strategy-local"]')
+      expect(strategy.attributes('aria-expanded')).toBe('false')
+      expect(strategy.text()).toContain('并发查询 · 2')
+      await strategy.trigger('click')
+      await input('oxi-local_concurrent', 'x')
+      await strategy.trigger('click')
+      expect(strategy.element.nextElementSibling?.textContent).toContain('请填写整数')
+      await wrapper.get('button[aria-label^="代理 DNS，"]').trigger('click')
+      await wrapper.get('button[aria-label^="直连 DNS，"]').trigger('click')
+      await strategy.trigger('click')
+      expect((wrapper.get('#oxi-local_concurrent').element as HTMLInputElement).value).toBe('x')
+      await input('oxi-local_concurrent', '1')
+      expect(wrapper.emitted('error')?.at(-1)).toEqual([''])
+      await click('负载均衡')
+      await click('按组分配')
+      await strategy.trigger('click')
+      expect(strategy.text()).toContain('负载均衡 · 按组 · 轮询')
+      expect(wrapper.find('button[aria-label="直连第 1 组第 1 项操作"]').exists()).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

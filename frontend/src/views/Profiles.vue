@@ -6,9 +6,7 @@
         <DropdownMenu v-if="isPhone">
           <DropdownMenuTrigger as-child>
             <Button variant="outline" class="border-border/60 bg-background/40" aria-label="导入配置">
-              <Upload class="size-4" />
               导入
-              <ChevronDown class="size-3.5" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -34,7 +32,7 @@
         </template>
         <Button aria-label="新建配置空间" @click="openCreate">
           <Plus class="size-4" />
-          {{ isPhone ? '新建' : '新建配置空间' }}
+          {{ isPhone ? '新建配置' : '新建配置空间' }}
         </Button>
         <input ref="importInput" type="file" accept="application/json,.json" hidden @change="importProfile" />
       </template>
@@ -54,6 +52,79 @@
         </Button>
       </EmptyState>
     </SectionCard>
+
+    <template v-else-if="isPhone">
+      <Toolbar v-model:search="search" placeholder="搜索配置">
+        <template #search-actions>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button variant="outline" aria-label="按设备绑定筛选">
+                <ListFilter class="size-4" />{{ bindingFilter === '全部' ? '筛选' : bindingFilter }}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuRadioGroup v-model="bindingFilter">
+                <DropdownMenuRadioItem v-for="option in ['全部', '已绑定', '未绑定']" :key="option" :value="option" class="min-h-11">{{ option }}</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </template>
+      </Toolbar>
+      <SectionCard :padded="false" class="overflow-hidden">
+        <header class="flex items-center justify-between bg-muted/50 pl-3 pr-1">
+          <strong class="num text-[13px] font-semibold">{{ visibleProfiles.length }} 个配置空间</strong>
+          <Button variant="ghost" size="icon" aria-label="刷新配置空间" :disabled="loading" @click="reloadProfiles">
+            <RefreshCw class="size-4" :class="loading && 'animate-spin'" />
+          </Button>
+        </header>
+        <p v-if="!visibleProfiles.length" class="m-0 p-3 text-sm text-muted-foreground">没有匹配的配置空间</p>
+        <div v-for="profile in visibleProfiles" :key="profile.id" class="border-t border-border">
+          <div class="flex items-center gap-1 pl-3 pr-1">
+            <button
+              type="button"
+              class="min-w-0 flex-1 cursor-pointer rounded-md py-2 text-left hover:text-primary-accent focus-visible:outline-2 focus-visible:outline-ring"
+              :aria-expanded="expandedId === profile.id"
+              :aria-label="`${profile.name} 的配置详情和专属访问令牌`"
+              @click="toggleDetails(profile)"
+            >
+              <span class="flex items-center gap-1 text-sm font-medium">
+                <span class="truncate">{{ profile.name }}</span>
+                <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" :class="expandedId === profile.id && 'rotate-180'" />
+              </span>
+              <span class="block text-xs text-muted-foreground">
+                {{ isDefaultProfile(profile) ? '默认 · ' : '' }}{{ profile.bound_agents?.length ? `绑定 ${profile.bound_agents.length} 台设备` : '未绑定设备' }}
+              </span>
+            </button>
+            <Badge v-if="profile.id === activeProfileId" variant="brand">当前</Badge>
+            <Button v-else variant="ghost" size="sm" class="text-primary-accent" :aria-label="`切换到 ${profile.name}`" :disabled="scopedRequests > 0" @click="switchProfile(profile.id)">切换</Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <Button variant="ghost" size="icon" :aria-label="`${profile.name} 的更多操作`">
+                  <Loader2 v-if="checkingDelete === profile.id" class="size-4 animate-spin" />
+                  <Ellipsis v-else class="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem @select="openEdit(profile)"><Pencil />编辑</DropdownMenuItem>
+                <DropdownMenuItem v-if="!isDefaultProfile(profile)" @select="makeDefault(profile)"><Star />设为默认</DropdownMenuItem>
+                <DropdownMenuItem v-if="profile.bound_agents?.length" @select="openBindings(profile)"><Monitor />查看 / 解绑设备</DropdownMenuItem>
+                <DropdownMenuItem @select="clone(profile)"><Copy />创建副本</DropdownMenuItem>
+                <DropdownMenuItem @select="exportProfile(profile.id)"><Download />导出</DropdownMenuItem>
+                <DropdownMenuItem v-if="!isDefaultProfile(profile) || profiles.length > 1" variant="destructive" :disabled="Boolean(checkingDelete)" @select="remove(profile)"><Trash2 />删除</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          <div v-if="expandedId === profile.id" class="grid gap-2 px-3 pb-3 text-xs">
+            <span class="break-all font-mono text-muted-foreground">{{ profile.id }}</span>
+            <p v-if="profile.description" class="m-0 break-words">{{ profile.description }}</p>
+            <Button v-if="profile.bound_agents?.length" variant="outline" class="h-auto justify-start whitespace-normal text-left text-xs" @click="openBindings(profile)">
+              <span class="min-w-0 break-words">{{ profile.bound_agents.map(agent => agent.name).join('、') }} · 查看 / 解绑</span>
+            </Button>
+            <ProfileAccessToken :profile-id="profile.id" :profile-name="profile.name" />
+          </div>
+        </div>
+      </SectionCard>
+    </template>
 
     <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4 max-md:grid-cols-1 max-sm:gap-2">
       <div
@@ -392,6 +463,10 @@ import {
   CircleCheck,
   Copy,
   Download,
+  Ellipsis,
+  ListFilter,
+  Monitor,
+  RefreshCw,
   FileInput,
   Loader2,
   Maximize2,
@@ -408,6 +483,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import {
@@ -432,6 +509,7 @@ import { Textarea } from '@/components/ui/textarea'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingRows from '@/components/common/LoadingRows.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import Toolbar from '@/components/common/Toolbar.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import ProfileAccessToken from '@/components/ProfileAccessToken.vue'
 import ProfileAgentBindings from '@/components/ProfileAgentBindings.vue'
@@ -443,6 +521,19 @@ import { isDefaultProfile, useProfileStore, type Profile } from '@/stores/profil
 const profileStore = useProfileStore()
 const isPhone = useMediaQuery('(max-width: 639px)')
 const { profiles, loading, scopedRequests, activeProfileId, refreshProfiles, switchProfile } = profileStore
+const search = ref('')
+const bindingFilter = ref('全部')
+const expandedId = ref('')
+const toggleDetails = (profile: Profile) => {
+  expandedId.value = expandedId.value === profile.id ? '' : profile.id
+}
+const visibleProfiles = computed(() => {
+  const keyword = search.value.trim().toLowerCase()
+  return profiles.value.filter(profile => {
+    if (bindingFilter.value !== '全部' && Boolean(profile.bound_agents?.length) !== (bindingFilter.value === '已绑定')) return false
+    return !keyword || [profile.name, profile.id, profile.description].some(value => value?.toLowerCase().includes(keyword))
+  })
+})
 const dialogVisible = ref(false)
 const saving = ref(false)
 const editingId = ref('')
@@ -788,7 +879,6 @@ const submitClientImport = async (dryRun: boolean) => {
   }
 }
 
-onMounted(() => {
-  refreshProfiles().catch(() => notify.error('加载配置空间失败'))
-})
+const reloadProfiles = () => refreshProfiles().catch(() => notify.error('加载配置空间失败'))
+onMounted(reloadProfiles)
 </script>

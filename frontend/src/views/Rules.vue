@@ -5,16 +5,16 @@
       title="策略规则"
     >
       <template #actions>
-        <Button @click="openEditor('values')">
+        <Button class="max-sm:order-last" @click="openEditor('values')">
           <Plus class="size-4" />
           添加规则
         </Button>
         <!-- 手机上命中模拟默认收起，点这里展开 -->
         <Button
           v-if="compact && allRules.length && !reorder.active.value"
-          variant="outline"
+          variant="ghost"
           size="icon"
-          :class="cn('size-11 border-border/60 bg-background/40', simShown && 'border-primary-accent text-primary-accent')"
+          :class="simShown && 'bg-primary-soft text-primary-accent'"
           :aria-pressed="simShown"
           aria-label="命中模拟"
           title="命中模拟"
@@ -25,7 +25,10 @@
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
-            <Button variant="outline" class="border-border/60 bg-background/40">
+            <Button v-if="compact" variant="ghost" size="icon" aria-label="更多">
+              <Ellipsis class="size-4" />
+            </Button>
+            <Button v-else variant="outline" class="border-border/60 bg-background/40">
               更多
               <ChevronDown class="size-4" />
             </Button>
@@ -44,17 +47,21 @@
               查找重复
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem :disabled="!foldableGroups.length || reorder.active.value" @select="toggleAllGroups">
+            <DropdownMenuItem :disabled="!foldableGroups.length || reorder.active.value || filtering" @select="toggleAllGroups">
               <component :is="allGroupsCollapsed ? ChevronsUpDown : ChevronsDownUp" class="size-4" />
               {{ allGroupsCollapsed ? '全部展开分组' : '全部收起分组' }}
             </DropdownMenuItem>
-            <DropdownMenuItem :disabled="reorderUnits.length < 2" @select="enterReorder">
+            <DropdownMenuItem v-if="!compact" :disabled="reorderUnits.length < 2" @select="enterReorder">
               <ArrowUpDown class="size-4" />
               调整顺序
             </DropdownMenuItem>
+            <DropdownMenuItem v-if="compact" :disabled="reorder.active.value" @select="viewMode = viewMode === 'list' ? 'card' : 'list'">
+              <component :is="viewMode === 'list' ? LayoutGrid : List" class="size-4" />
+              {{ viewMode === 'list' ? '卡片视图' : '列表视图' }}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <ViewToggle v-model="viewMode" />
+        <ViewToggle v-if="!compact" v-model="viewMode" />
       </template>
     </PageHeader>
 
@@ -122,6 +129,28 @@
       </form>
     </SectionCard>
 
+    <div v-if="compact && allRules.length && !reorder.active.value" :inert="simRunning">
+      <Toolbar v-model:search="ruleQuery" placeholder="搜索规则或策略">
+        <template #search-actions>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button variant="outline" aria-label="按规则状态筛选"><ListFilter />{{ ruleStatus === '全部' ? '筛选' : ruleStatus }}</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuRadioGroup v-model="ruleStatus">
+                <DropdownMenuRadioItem v-for="status in ['全部', '已启用', '已停用']" :key="status" :value="status" class="min-h-11">{{ status }}</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </template>
+      </Toolbar>
+      <div class="mb-1 flex flex-wrap items-center justify-between">
+        <Segmented v-model="ruleKind" :options="ruleKinds" label="规则来源" />
+        <Button variant="ghost" size="sm" class="text-primary-accent" :disabled="reorderUnits.length < 2" @click="enterReorder">调整顺序</Button>
+      </div>
+      <p v-if="filtering" class="m-0 mb-1 text-xs text-muted-foreground">显示 {{ displayList.length }} / {{ allRules.length }} 项，按原顺序排列</p>
+    </div>
+
     <!-- DNS 状态读取失败时保留 DNS 列，并在列表上方提供重试 -->
     <InfoNote v-if="displayList.length && dnsColumn && dnsError" class="mb-3.5" data-dns-error>
       <p class="flex flex-wrap items-center gap-2">
@@ -138,7 +167,11 @@
       </p>
     </InfoNote>
 
-    <SectionCard v-if="displayList.length === 0" :padded="false">
+    <SectionCard v-if="filtering && !displayList.length" class="flex items-center justify-between text-sm">
+      没有匹配的规则
+      <Button variant="ghost" size="sm" class="text-primary-accent" @click="resetRuleFilters">重置筛选</Button>
+    </SectionCard>
+    <SectionCard v-else-if="displayList.length === 0" :padded="false">
       <EmptyState
         :icon="FileText"
         title="暂无规则"
@@ -419,7 +452,7 @@
       </div>
       </div>
       <Separator />
-      <p class="m-0 px-4 py-2.5 text-xs text-muted-foreground">共 {{ allRules.length }} 项</p>
+      <p class="m-0 px-4 py-2.5 text-xs text-muted-foreground">共 {{ filtering ? displayList.length : allRules.length }} 项</p>
     </SectionCard>
 
     <!-- ===== 卡片视图 ===== -->
@@ -826,6 +859,9 @@ import {
   EyeOff,
   FileText,
   FolderOpen,
+  LayoutGrid,
+  List,
+  ListFilter,
   Loader2,
   Pencil,
   Play,
@@ -848,6 +884,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
@@ -858,6 +896,8 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import InfoNote from '@/components/common/InfoNote.vue'
 import LoadingRows from '@/components/common/LoadingRows.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import Segmented from '@/components/common/Segmented.vue'
+import Toolbar from '@/components/common/Toolbar.vue'
 import ViewToggle from '@/components/common/ViewToggle.vue'
 import RuleEditorDialog from '@/components/rules/RuleEditorDialog.vue'
 import RuleDnsBatchDialog from '@/components/rules/RuleDnsBatchDialog.vue'
@@ -896,6 +936,20 @@ const ruleLibrary = ref<any[]>([])  // 规则仓库
 const viewMode = ref<'list' | 'card'>('list') // 默认表格视图，与匹配顺序一致
 // 手机宽度：列表每条排成两行，行内操作收进菜单，命中模拟默认收起
 const compact = useMediaQuery('(max-width: 639px)')
+const ruleQuery = ref('')
+const ruleKind = ref('all')
+const ruleStatus = ref('全部')
+const ruleKinds = [
+  { value: 'all', label: '全部' },
+  { value: 'ruleset', label: '规则集' },
+  { value: 'rule', label: '自定义' }
+]
+const filtering = computed(() => compact.value && Boolean(ruleQuery.value.trim() || ruleKind.value !== 'all' || ruleStatus.value !== '全部'))
+const resetRuleFilters = () => {
+  ruleQuery.value = ''
+  ruleKind.value = 'all'
+  ruleStatus.value = '全部'
+}
 const simOpen = ref(false)
 const rulesContainer = ref<HTMLElement | null>(null)
 
@@ -1034,6 +1088,7 @@ const simulate = async (sample?: string) => {
   if (sample) simQuery.value = sample
   const query = simQuery.value.trim().replace(/^https?:\/\//, '').split('/')[0]
   if (!query || simRunning.value) return
+  resetRuleFilters()
   simRunning.value = true
   simResult.value = null
   simVia.value = null
@@ -1391,6 +1446,7 @@ const onEditorSaved = async ({ ids, dns }: { ids: string[]; dns?: Record<string,
   await loadAllRules()
   const keys = allRules.value.filter(item => ids.includes(item.id)).map(getItemKey)
   if (!keys.length) return
+  resetRuleFilters()
   revealGroups(ruleGroups.value.filter(group => group.count > 1 && group.items.some((sub: any) => keys.includes(sub.uniqueId))).map(group => group.groupId))
   recentKeys.value = new Set(keys)
   window.clearTimeout(recentTimer)
@@ -1794,9 +1850,18 @@ const deleteDuplicateRule = async (occ: any) => {
 const reorderDisplayItems = ref<any[]>([])
 const reorderWarnings: string[] = []
 
-const displayList = computed(() =>
-  reorder.active.value ? reorderDisplayItems.value : allRulesAndSets.value
-)
+const displayList = computed(() => {
+  if (reorder.active.value) return reorderDisplayItems.value
+  if (!filtering.value) return allRulesAndSets.value
+  // 筛选结果平铺，避免只显示部分组员却修改整组。排序和模拟始终取完整顺序。
+  const query = ruleQuery.value.trim().toLowerCase()
+  return allRules.value.filter(item => {
+    if (ruleKind.value !== 'all' && ruleKind.value !== item.itemType) return false
+    if (ruleStatus.value !== '全部' && (ruleStatus.value === '已启用') !== Boolean(item.enabled)) return false
+    return !query || [item.name, item.value, item.policy, item.rule_type, item.group_name, item.remark]
+      .some(value => String(value ?? '').toLowerCase().includes(query))
+  }).map(item => ({ ...item, uniqueId: getItemKey(item) }))
+})
 
 const reorder = useReorder<any>({
   items: reorderDisplayItems,
@@ -1834,6 +1899,7 @@ const cardList = computed(() => (reorder.active.value
   : displayList.value.flatMap(item => (item.isLastInGroup ? [item, { isGroupEnd: true, uniqueId: `${item.groupId}-end` }] : [item]))))
 
 const enterReorder = () => {
+  resetRuleFilters()
   reorderDisplayItems.value = [...reorderUnits.value]
   reorder.enter()
 }

@@ -1,7 +1,5 @@
 <template>
   <div class="min-w-0 [overflow-wrap:anywhere]">
-    <PageHeader v-if="!agentSettings" title="配置生成" />
-
     <!-- ===== 生成工作台：目标切换 + 编译步骤 + 代码面板 ===== -->
     <GenerateStudio v-if="!agentSettings" :targets="studioTargets" :profile-id="profileId" :loon-file-name="`${loonConfigName}.lcf`" @copy="copyUrl">
       <template #link-token>
@@ -675,7 +673,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/common/PageHeader.vue'
 import OxidnsSettings from '@/components/generate/OxidnsSettings.vue'
 import LinuxGatewaySettings from '@/components/generate/LinuxGatewaySettings.vue'
 import RadioChips from '@/components/common/RadioChips.vue'

@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })))
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('prefers-reduced-motion'), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })))
   vi.mocked(agentApi.summaries).mockResolvedValue(response([agent()]))
   vi.mocked(profileApi.list).mockResolvedValue(response([{ id: 'office', name: '办公室', is_default: true }, { id: 'home', name: '家里' }]))
   vi.mocked(agentApi.pushConfig).mockImplementation(async (_id, deploymentId) => response({ deployment_id: deploymentId, status: 'succeeded' }))
@@ -63,6 +63,21 @@ afterEach(() => {
 })
 
 describe('settings save and publish', () => {
+  it('shows the full target selector beside both independent actions on phones', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })))
+    const draft = vi.fn()
+    const wrapper = await render({ onSaveDraft: draft })
+    const selector = wrapper.get('[aria-label="发布目标设备"]')
+    expect(selector.text()).toContain('办公室')
+    expect(selector.text()).toContain('客厅 DNS')
+    expect(wrapper.getComponent(Select).props('modelValue')).toBe('one')
+    await button(wrapper, '保存草稿').trigger('click')
+    expect(draft).toHaveBeenCalledOnce()
+    expect(agentApi.pushConfig).not.toHaveBeenCalled()
+    await publish(wrapper)
+    expect(agentApi.pushConfig).toHaveBeenCalledOnce()
+  })
+
   it('announces only the exact saved Mihomo deployment after confirmed success', async () => {
     vi.mocked(agentApi.summaries).mockResolvedValue(response([agent({ service_type: 'mihomo' })]))
     const accepted = deferred<any>()

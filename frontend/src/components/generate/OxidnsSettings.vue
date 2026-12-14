@@ -12,28 +12,46 @@
     @update:open="emit('update:open', $event)"
     @save="save"
   >
+    <template #mobile-actions>
+      <DropdownMenu v-if="phone && settings && !loading && !loadError">
+        <DropdownMenuTrigger as-child>
+          <Button variant="ghost" type="button" class="min-h-11 gap-1 text-[13px] has-[>svg]:px-1" :aria-label="'设置内容，当前' + viewLabel">
+            {{ viewLabel }}<ChevronDown class="size-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" class="w-60">
+          <DropdownMenuItem v-for="(label, view) in viewLabels" :key="view" class="min-h-11"
+            :disabled="editorLocked || nativePending || !!editorErrors.native_config" @select="selectView(view)">
+            {{ label }}<Check v-if="label === viewLabel" class="ml-auto" />
+          </DropdownMenuItem>
+          <DropdownMenuItem v-if="settings.legacy_native_config" class="min-h-11" :disabled="saving" @select="downloadLegacy"><Download />旧草稿备份</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <p class="px-2 py-1 text-xs leading-relaxed text-muted-foreground">常用设置、完整参数与 YAML 共用一份草稿。策略规则页的 DNS 修改会直接写入此草稿。</p>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </template>
     <template #footer="{ disabled }">
       <SettingsPublishBar :open="open" :profile-id="profileId" :preferred-agent-id="preferredAgentId" :initial-targets="initialTargets" service-type="oxidns" :disabled="disabled" :save="() => save(false)" @save-draft="save()" />
     </template>
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 md:p-5" @input.capture="markEdited">
-      <p v-if="contextLabel" class="m-0 break-words text-xs text-muted-foreground">{{ contextLabel }}</p>
-      <InfoNote v-if="settings && !loading" class="shrink-0" data-rule-dns-note><p>策略规则页的 DNS 修改会直接写入此草稿。</p></InfoNote>
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 md:p-5 max-sm:gap-1" :class="tab === 'config' && nativeView !== 'yaml' && 'max-sm:p-0'" @input.capture="markEdited">
+      <p v-if="contextLabel" class="m-0 break-words text-xs text-muted-foreground max-sm:px-3 max-sm:pt-1">{{ contextLabel }}</p>
+      <InfoNote v-if="settings && !loading" class="shrink-0 max-sm:hidden" data-rule-dns-note><p>策略规则页的 DNS 修改会直接写入此草稿。</p></InfoNote>
       <LoadingRows v-if="loading" :rows="5" />
       <div v-else-if="loadError" role="alert" class="space-y-3 py-4">
         <p class="text-destructive-accent">{{ loadError }}</p><Button variant="outline" @click="load">重新加载</Button>
       </div>
       <div v-else-if="settings" class="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-        <div v-if="tab === 'files'" class="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div v-if="tab === 'files'" class="flex shrink-0 flex-wrap items-center justify-between gap-2 max-sm:hidden">
           <OxidnsEditorModeToggle v-model="tab" :options="contentTabs" label="OxiDNS 设置内容" :disabled="editorLocked" />
           <div v-if="settings.legacy_native_config" class="flex items-center gap-1">
             <Button variant="ghost" size="sm" class="min-h-11 max-sm:w-11 max-sm:px-0" :disabled="saving" aria-label="旧草稿备份" @click="downloadLegacy"><Download class="size-3.5" /><span class="max-sm:sr-only">旧草稿备份</span></Button>
             <FieldHelp label="旧草稿备份" text="旧版快捷模板和完整配置分别保存。当前已载入原来生效的配置，另一份未生效的完整配置已保留在备份中，可下载查看或复制所需参数。保存后备份仍保留。" />
           </div>
         </div>
-        <OxidnsNativeEditor ref="nativeEditor" v-show="tab === 'config'" :model-value="settings.native_config" :reconcile="reconcileNative" :disabled="editorLocked" @update:model-value="acceptNativeConfig" @pending="nativeSyncPending" @view="nativeView = $event" @error="editorErrors.native_config = $event">
+        <OxidnsNativeEditor ref="nativeEditor" mobile-navigation v-show="tab === 'config'" :model-value="settings.native_config" :reconcile="reconcileNative" :disabled="editorLocked" @update:model-value="acceptNativeConfig" @pending="nativeSyncPending" @view="nativeView = $event" @error="editorErrors.native_config = $event">
           <template #navigation>
-            <OxidnsEditorModeToggle v-model="tab" :options="contentTabs" label="OxiDNS 设置内容" :disabled="editorLocked || nativePending || Boolean(editorErrors.native_config)" />
-            <template v-if="settings.legacy_native_config">
+            <OxidnsEditorModeToggle v-if="!phone" v-model="tab" :options="contentTabs" label="OxiDNS 设置内容" :disabled="editorLocked || nativePending || Boolean(editorErrors.native_config)" />
+            <template v-if="!phone && settings.legacy_native_config">
               <Button variant="ghost" size="icon" class="size-11" :disabled="saving" aria-label="旧草稿备份" @click="downloadLegacy"><Download class="size-3.5" /></Button>
               <FieldHelp label="旧草稿备份" text="旧版快捷模板和完整配置分别保存。当前已载入原来生效的配置，另一份未生效的完整配置已保留在备份中，可下载查看或复制所需参数。保存后备份仍保留。" />
             </template>
@@ -90,7 +108,9 @@
 <script setup lang="ts">
 import { mergeCommonChanges } from '@/lib/oxidnsUpstreamStrategy'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { Check, Download, Loader2 } from '@lucide/vue'
+import { useMediaQuery } from '@vueuse/core'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Check, ChevronDown, Download, Loader2 } from '@lucide/vue'
 import { oxidnsApi, type PublishGuard } from '@/api'
 import { choose, confirm, notify } from '@/lib/feedback'
 import { formatOxidnsIssuePath, readOxidnsValidationResult, type OxidnsValidationIssue } from '@/lib/oxidnsNativeValidation'
@@ -122,7 +142,15 @@ const loadError = ref('')
 const saveError = ref('')
 const contentTabs = [{ value: 'config', label: '配置' }, { value: 'files', label: '附加文件' }]
 const tab = ref('config')
-const nativeView = ref('common')
+const phone = useMediaQuery('(width < 640px)')
+const viewLabels = { common: '常用设置', full: '完整参数', yaml: 'YAML', files: '附加文件' }
+const nativeView = ref<'common' | 'full' | 'yaml'>('common')
+const viewLabel = computed(() => viewLabels[tab.value === 'files' ? 'files' : nativeView.value])
+function selectView(view: keyof typeof viewLabels) {
+  if (editorLocked.value || nativePending.value || editorErrors.native_config) return
+  tab.value = view === 'files' ? 'files' : 'config'
+  if (view !== 'files') nativeEditor.value?.switchMode(view)
+}
 const nativeEditor = ref<InstanceType<typeof OxidnsNativeEditor>>()
 const filesPanel = ref<HTMLElement>()
 const editorErrors = reactive<Record<string, string>>({})
