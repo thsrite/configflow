@@ -25,7 +25,7 @@ export const oxidnsFeatureCategories = [
   {
     id: 'routing',
     label: '分流规则',
-    help: optionHelp('需要决定哪些查询走直连、代理、备用或拦截时使用。', '按顺序组合匹配条件和处理动作，可设置主备切换、固定应答或域名重定向。条件只负责判断，最终处理方式由命中后的动作决定。'),
+    help: optionHelp('需要决定哪些查询走直连、代理、备用或拦截时使用。', '按顺序组合匹配条件和处理动作，可设置主备切换、负载均衡、固定应答或域名重定向。条件只负责判断，最终处理方式由命中后的动作决定。'),
   },
   {
     id: 'resources',
@@ -35,7 +35,7 @@ export const oxidnsFeatureCategories = [
   {
     id: 'features',
     label: '特色功能',
-    help: optionHelp('需要测速选址、查询历史、路由器联动或自动维护。', '集中设置 IP 优选、来源网段信息、查询记录，以及系统和 RouterOS 联动。下载、升级和定时任务也在这里；各项需按实际权限和依赖配置。'),
+    help: optionHelp('需要测速选址、查询历史、路由器联动或自动维护。', '集中设置 IP 优选、EDNS 过滤、来源网段信息、查询记录，以及系统和 RouterOS 联动。下载、升级和定时任务也在这里；各项需按实际权限和依赖配置。'),
   },
   {
     id: 'network',
@@ -66,15 +66,15 @@ const pluginTypesByCategory: Partial<Record<OxidnsFeatureCategoryId, readonly st
   upstreams: ['forward'],
   cache: ['cache', 'reverse_lookup'],
   routing: [
-    'sequence', 'fallback', 'hosts', 'arbitrary', 'response', 'redirect',
+    'sequence', 'fallback', 'load_balance', 'hosts', 'arbitrary', 'response', 'redirect',
     'black_hole', 'drop_resp', 'sleep',
     'qname', 'question', 'qtype', 'qclass', 'client_ip', 'ptr_ip', 'resp_ip',
-    'cname', 'rcode', 'has_resp', 'has_wanted_ans', 'mark', 'env', 'time',
+    'cname', 'rcode', 'has_resp', 'has_cname', 'has_wanted_ans', 'mark', 'env', 'time',
     'random', 'rate_limiter', 'string_exp', 'any_match', '_true', '_false',
   ],
   resources: ['domain_set', 'dynamic_domain_set', 'geosite', 'adguard_rule', 'ip_set', 'geoip'],
   features: [
-    'client_ip_from_ecs', 'ecs_handler', 'forward_edns0opt', 'ttl',
+    'client_ip_from_ecs', 'edns_filter', 'ecs_handler', 'forward_edns0opt', 'ttl',
     'ip_selector', 'prefer_ipv4', 'prefer_ipv6', 'query_summary',
     'query_recorder', 'metrics_collector', 'debug_print', 'learn_domain',
     'http_request', 'script', 'ipset', 'nftset', 'ros_address_list', 'ros_route',

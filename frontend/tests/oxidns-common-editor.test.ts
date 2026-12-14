@@ -62,6 +62,32 @@ describe('one OxiDNS configuration across common, complete and YAML views', () =
     expect(lastError(wrapper)).toBe('')
   })
 
+  it('edits weighted branches without adding v1.7 options to existing plugins', async () => {
+    const plugins = [
+      ...fixture.plugins,
+      {tag: 'static', type: 'hosts', args: {entries: ['full:example.com 192.0.2.1']}},
+      {tag: 'old', type: 'fallback', args: {primary: 'forward_local', secondary: 'forward_remote', threshold: 0}},
+      {tag: 'routes', type: 'ros_route', args: {distance: 100}},
+      {tag: 'filter', type: 'edns_filter', args: {denylist: [0, 65001], restore_request: false}},
+      {tag: 'alias', type: 'has_cname'},
+    ]
+    const wrapper = render({plugins: [...plugins,
+      {tag: 'pool', type: 'load_balance', args: {strategy: 'weighted_random', executors: [{exec: 'forward_local'}, {exec: 'forward_remote', weight: 2}]}},
+    ]})
+    await click(wrapper, '完整参数')
+    const path = `plugins[${plugins.length + 1}].args.executors`
+    wrapper.getComponent(OxidnsConfigNavigation).vm.$emit('select', findNavigation(wrapper, path).id)
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.text()).toContain('执行器标签')
+    const weight = wrapper.get('input[aria-label$="[2].weight 值"]')
+    await weight.setValue('3')
+    await click(wrapper, 'YAML')
+    const doc: any = loadOxidnsYaml((wrapper.get('[aria-label="OxiDNS 完整配置 YAML"]').element as HTMLTextAreaElement).value)
+    expect(doc.plugins.slice(0, -1)).toEqual(plugins)
+    expect(doc.plugins.at(-1).args).toEqual({strategy: 'weighted_random', executors: [{exec: 'forward_local'}, {exec: 'forward_remote', weight: 3}]})
+  })
+
   it('shows every upstream instance, edits its original arguments and retains the selected common section', async () => {
     const wrapper = render(); await click(wrapper, 'DNS 上游')
     expect(wrapper.find('[aria-label="常用 forward_local"]').exists()).toBe(true)

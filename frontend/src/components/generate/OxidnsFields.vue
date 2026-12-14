@@ -82,6 +82,12 @@ const write = (path: string, value: unknown) => {
 }
 function updateNumber(field: OxidnsField, raw: string) {
   numberDrafts[field.path] = raw
+  if (field.clearable && !raw.trim()) {
+    numberErrors[field.path] = ''
+    report(field.path, '')
+    write(field.path, undefined)
+    return
+  }
   const value = Number(raw)
   const message = !raw.trim() || !/^[+-]?\d+$/.test(raw.trim()) || !Number.isSafeInteger(value)
     ? `${field.label}：请填写整数。`

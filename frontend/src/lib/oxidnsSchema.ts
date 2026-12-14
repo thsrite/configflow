@@ -1,5 +1,5 @@
 /**
- * Native configuration catalog, audited against the official OxiDNS 1.6.1 docs
+ * Native configuration catalog, audited against the official OxiDNS 1.7.1 docs
  * and deserializers at the commit below. Defaults are suggestions for newly
  * added fields, never an instruction to overwrite omitted/existing values.
  */
@@ -30,12 +30,12 @@ export interface OxidnsPluginDefinition {
   example?: unknown;
 }
 
-export const oxidnsSchemaVersion = '1.6.1';
+export const oxidnsSchemaVersion = '1.7.1';
 export const oxidnsSchemaSource = {
   repository: 'https://github.com/svenshi/oxidns',
-  commit: 'bd183f69348aa9c78c3b92bddbce28651d2bf66e',
+  commit: 'acc6155beec9c99bb77e3c792a681a84dcb7cb12',
   documentation: 'https://oxidns.org/plugin-reference/overview/',
-  checkedAt: '2026-10-16',
+  checkedAt: '2026-12-14',
 };
 
 type SchemaCopy = string | ReturnType<typeof optionCopy>;
@@ -199,7 +199,7 @@ const namedRules = (label: string, help: string) => strings(label, help);
 const cacheArgs = o('缓存参数', '缓存按响应 TTL 过期，可配置负缓存、过期应答和持久化。', {
   size: n('容量', '最大缓存条目数。', 1024),
   lazy_cache_ttl: n('Lazy cache TTL（秒）', optionCopy('复用过期正响应并后台刷新，关闭需删除参数。', '编辑原生缓存插件，希望使用过期正响应减少查询等待。', '填大于 0 的秒数启用。原生参数要关闭应删除此参数，不能填 0；这与常用设置中的 0 表示关闭不同，不会自动把无效值改写。')),
-  dump_file: s('持久化文件', '缓存快照路径；建议放在 state/ 下保留运行数据。'),
+  dump_file: s('持久化文件', optionCopy('启动和重载先恢复缓存，读取失败时保护原文件。', '希望重启后复用缓存，可填 ./state/cache.dump。', 'v1.7 起先恢复快照再提供服务。读取失败时改用内存缓存，暂停自动保存。修复后请重载或重启。')),
   dump_interval: n('持久化间隔（秒）', '定期保存缓存快照的周期。', 600),
   short_circuit: stop,
   cache_negative: b('负缓存', optionCopy('记住不存在或无记录的查询，减少重复请求。', '希望缓存域名不存在或没有所需记录的查询结果。', '缓存 NXDOMAIN 和 NODATA 负响应，减少反复向上游查询。结果会按负缓存时长保留；域名刚恢复时，可能需等待旧负响应缓存到期。'), true),
@@ -232,8 +232,15 @@ export const oxidnsPluginCatalog: OxidnsPluginDefinition[] = [
   })), [{ exec: 'return' }]),
   plugin('fallback', 'executor', '主备切换', optionCopy('主查询迟迟无结果时，让备用流程参与查询。', '已准备主、备两个执行器，希望减少主路径异常时的等待。', '超过阈值启动备用，也可选择主备同时执行。是否成功只看有无 DNS 响应；若需排除错误响应，必须在分支内另外设置判断条件。'), 'executor/control-flow', o('主备参数', '分支是否成功只看有没有 DNS 响应；若需过滤错误响应，请在分支内增加匹配条件。', {
     primary: required(s('主执行器', '主路径执行器 tag。')), secondary: required(s('备用执行器', '备用路径执行器 tag。')),
-    threshold: n('等待阈值（毫秒）', '超过阈值未得到主响应时启动备用路径。', 0),
+    threshold: n('等待阈值（毫秒）', optionCopy('默认等 500 毫秒，v1.7 起填 0 立即启用。', '希望主路径超时后再由备用执行器接管。', '达到阈值或主路径失败时，备用路径即可接管。v1.6.1 把 0 当作 500 毫秒。升级后要维持原有延迟，请明确填 500。'), 500),
     always_standby: b('备用同时待命', '让备用路径与主路径同时执行，以额外查询换取较低回退延迟。', false), short_circuit: stop,
+  })),
+  plugin('load_balance', 'executor', '负载均衡', optionCopy('每次查询选择一条分支，支持轮询或随机分配。', '使用 v1.7 及以上核心，想让多个执行器分摊查询。', '每次只调用一个分支，失败后不会重选。可搭配 fallback 处理故障。缓存、ECS 请与下游一起放在分支的 sequence 内。'), 'executor/control-flow', o('负载均衡参数', '选择一种分配策略并添加至少一个执行器。', {
+    strategy: e('分配策略', optionCopy('按顺序轮换，或等概率、按权重随机选择。', '需要控制各分支承担的查询比例。', 'round_robin 按顺序轮询，random 等概率随机，weighted_random 按权重随机，短期次数未必符合比例。'), ['round_robin', 'random', 'weighted_random'], 'round_robin'),
+    executors: required(a('候选执行器', '至少添加一个目标，不能重复或循环引用。', o('执行分支', '每项引用一个已定义的执行器。', {
+      exec: required(s('执行器标签', '填写已有执行器的 tag，例如 forward_local。不要加 $、空白或快捷表达式。')),
+      weight: n('权重', '只用于 weighted_random。填写 1–4294967295 的整数，例如两项分别填 3 和 1，选中概率分别为 75% 和 25%。', 1),
+    }))),
   })),
   plugin('forward', 'executor', 'DNS 转发', optionCopy('向所选 DNS 上游查询，可同时询问多个服务器。', '已准备可访问的 DNS 上游，并在处理流程中引用本插件。', '把查询发给一个或多个上游，按并发数和响应选择策略取结果。选择上游名称不等于启用网络代理，连接方式还需按实际网络配置。'), 'executor/resolution', o('转发参数', '多上游竞争时可选择偏向速度、正响应或负响应共识的策略。', {
     upstreams: required(a('上游', '至少配置一个上游。', oxidnsUpstreamSchema)),
@@ -243,7 +250,8 @@ export const oxidnsPluginCatalog: OxidnsPluginDefinition[] = [
   }), { upstreams: [{ addr: '223.5.5.5' }], concurrent: 1 }),
   plugin('cache', 'executor', 'DNS 缓存', optionCopy('复用已有查询结果，减少重复向上游发起请求。', '重复查询较多，希望减少等待和上游请求时添加并引用。', '可缓存正负响应，并设置过期应答、缓存分区和磁盘快照。缓存按响应 TTL 过期；原生 lazy cache 关闭时需删除参数，不能填 0。'), 'executor/resolution', cacheArgs),
   plugin('hosts', 'executor', '静态 Hosts', optionCopy('为指定域名固定返回本地地址，支持双栈。', '需要手动指定网站或局域网设备的域名查询结果。', '按域名规则返回 A / AAAA 地址，可同时使用内联条目和规则文件。新增插件后还需在处理流程引用；其他记录类型可用静态 DNS 记录。'), 'executor/resolution', o('Hosts 参数', '内联条目和文件可以同时提供规则。', {
-    entries: strings('条目', '格式：域名规则 IP1 IP2，例如 full:router.example.com 192.0.2.1。'), files, short_circuit: stop,
+    format: e('Hosts 格式', optionCopy('默认先写域名规则，标准 hosts 先写 IP。', 'v1.7 起支持标准 hosts。内联条目与文件须同格式。', 'oxidns 的同名规则以后写为准。standard 精确匹配主机名和别名，合并同名地址并去重。切换后请同步修改内容。'), ['oxidns', 'standard'], 'oxidns'),
+    entries: strings('条目', 'oxidns 示例为 full:router.example.com 192.0.2.1，standard 示例为 192.0.2.1 router.example.com router。'), files, short_circuit: stop,
   })),
   plugin('arbitrary', 'executor', '静态 DNS 记录', optionCopy('自定义 TXT 等记录，直接返回静态应答。', '需要 MX、TXT、SRV 等无法用 Hosts 表示的记录。', '按 zone record 语法填写本地 DNS 应答，可从条目或文件加载。适合精确配置记录类型和内容，添加后还需在执行链中引用。'), 'executor/resolution', o('静态记录参数', '适合 MX、TXT、SRV 等 Hosts 无法表示的记录。', {
     rules: strings('记录', '每条使用 zone record 语法，例如 example.test. 60 IN TXT "hello"。'), files, short_circuit: stop,
@@ -257,9 +265,16 @@ export const oxidnsPluginCatalog: OxidnsPluginDefinition[] = [
   })),
   plugin('redirect', 'executor', '域名重定向', optionCopy('把指定域名的查询转向另一个域名进行解析。', '希望查询某个域名时，改为获取另一个域名的结果。', '规则命中后改写查询目标，返回时恢复客户端可见的 CNAME 关系。需要填写域名规则和目标域名，并在 DNS 执行链中引用。'), 'executor/resolution', o('重定向参数', '匹配域名后查询另一个域名。', { rules: strings('重定向规则', '格式：域名规则 目标域名，例如 full:old.example new.example。'), files })),
   plugin('client_ip_from_ecs', 'executor', '从 ECS 读取来源', optionCopy('从可信转发设备还原来源 IP，供后续分流使用。', '查询经可信转发设备到达，真实来源写在 ECS 扩展中。', '只接受可信来源提供的 ECS，恢复客户端 IP 供分流和记录。默认只信任本机回环地址；应按实际可信设备填写 IP 或网段。'), 'executor/resolution', strings('可信客户端', '允许提供 ECS 的原始客户端 IP / CIDR；默认仅信任 127.0.0.1 和 ::1。')),
+  plugin('edns_filter', 'executor', 'EDNS 选项过滤', optionCopy('按选项代码过滤后续执行链收到的请求。', '使用 v1.7 及以上核心，需限制发往上游的扩展选项。', '用 $tag 引用。依次应用基础策略、允许列表和拒绝列表。保留 OPT 记录与响应，不影响后续新增的选项。'), 'executor/resolution', o('EDNS 过滤参数', '省略参数时保留所有选项，后续执行链退出时恢复请求。', {
+    policy: e('基础策略', optionCopy('保留全部、删除全部或仅保留已注册的选项。', '需要先按选项的注册状态筛选请求。', 'preserve 保留全部，strip 删除全部，strip_unknown 仅保留内置 IANA 注册表中的选项。允许列表无法恢复已删除的选项。'), ['preserve', 'strip', 'strip_unknown'], 'preserve'),
+    allowlist: a('允许列表', '非空时仅保留列表中的选项，留空不额外限制。', n('选项代码', '填写 0–65535 的整数，例如 ECS 为 8。')),
+    denylist: a('拒绝列表', '最后删除这些选项，同时出现在两个列表中的选项也会删除。', n('选项代码', '填写要删除的选项代码，范围 0–65535。')),
+    restore_request: b('恢复请求', optionCopy('退出时恢复整份请求，保留响应及其他状态。', '只希望本段执行链看到过滤后的请求。', '开启后，无论后续步骤正常结束、出错或取消，都会恢复进入插件前的整份请求，包括撤销后续步骤对请求的其他修改。关闭则保留修改。'), true),
+  })),
   plugin('ecs_handler', 'executor', 'ECS 处理', optionCopy('附带客户端网段信息，帮助上游选择合适结果。', '上游支持 ECS，且希望按来源网段影响 DNS 返回结果。', '可保留已有 ECS、按来源补充，或使用固定地址生成网段信息。按 IPv4 / IPv6 前缀控制范围，不会直接修改客户端的真实 IP。'), 'executor/resolution', o('ECS 参数', '按来源地址或指定地址附加客户端网段。', {
-    forward: b('保留已有 ECS', '保留客户端已发送的 ECS。', false), send: b('自动补充 ECS', '请求缺少 ECS 时根据来源地址生成。', false),
-    preset: s('固定来源地址', '使用此 IP 作为生成 ECS 的来源。'), mask4: n('IPv4 前缀', 'IPv4 ECS 网络前缀长度。', 24), mask6: n('IPv6 前缀', 'IPv6 ECS 网络前缀长度。', 48),
+    forward: b('保留已有 ECS', optionCopy('优先保留客户端提供的 ECS，关闭时先移除。', '需要决定是否信任客户端提供的网段。', 'v1.7 起，关闭后即使删掉了原 ECS，IN 类查询也会继续尝试 preset 和 send。非 IN 查询同样按此开关保留或删除原 ECS，但不会生成新 ECS。'), false),
+    send: b('自动补充 ECS', 'IN 类查询没有保留原 ECS 且未配置 preset 时，按客户端地址生成。', false),
+    preset: s('固定来源地址', 'IN 类查询未保留原 ECS 时优先使用此 IP，无需开启 send。请用 mask4 或 mask6 单独设置前缀。'), mask4: n('IPv4 前缀', 'IPv4 ECS 网络前缀长度。', 24), mask6: n('IPv6 前缀', 'IPv6 ECS 网络前缀长度。', 48),
   })),
   plugin('forward_edns0opt', 'executor', '转发 EDNS0 选项', optionCopy('按需把请求中的 DNS 扩展复制到最终应答。', '明确知道客户端需要哪些 EDNS0 扩展选项时使用。', '填写数字选项代码，将对应扩展从请求复制到最终响应。它不会转发整份请求或替换查询结果；不确定用途时无需添加。'), 'executor/resolution', o('EDNS0 参数', '按数字 option code 选择需要复制的扩展。', { codes: a('选项代码', 'EDNS0 option code 数字列表。', n('代码', '要复制的 EDNS0 option code。')) })),
 
@@ -286,7 +301,7 @@ export const oxidnsPluginCatalog: OxidnsPluginDefinition[] = [
   plugin('query_recorder', 'executor', '查询记录', optionCopy('保存查询历史和处理路径，便于查阅与排错。', '需要逐条追查 DNS 查询，且设备可承担数据库写入。', '将查询、响应和执行路径保存到 SQLite，提供历史与统计 API。建议把数据库放在 state/，避免发布配置时覆盖运行数据。'), 'executor/observability', o('记录参数', '数据库应放在 state/ 下，避免部署覆盖运行数据。', {
     path: required(s('数据库路径', '此记录器独立使用的 SQLite 文件路径。', 'state/query-recorder.sqlite')),
     queue_size: n('写入队列', '查询处理与后台写线程之间的有界队列容量。', 8192), batch_size: n('写入批量', '每批写入数据库的记录数。', 256),
-    flush_interval_ms: n('刷新间隔（毫秒）', '等待不足一批数据时的定期写入周期。', 200), memory_tail: n('内存最近记录', '用于实时流回放的内存记录数量。', 1024),
+    flush_interval_ms: n('刷新间隔（毫秒）', '等待不足一批数据时的定期写入周期。', 200), memory_tail: n('内存最近记录', '用于实时流回放的内存记录数量，至少为 1。', 1024),
     retention_days: n('保留天数', '自动清理超过此时间的查询记录。', 7), cleanup_interval_hours: n('清理间隔（小时）', '执行过期数据清理的周期。', 1), reader_concurrency: n('并发读取数', '限制 WebUI 历史与统计同时运行的数据库读取任务。', 2),
   })),
   plugin('metrics_collector', 'executor', '指标收集', optionCopy('收集请求量和延迟，供监控系统读取统计。', '使用 Prometheus 等监控，需要汇总 DNS 指标。', '收集请求数量、耗时等统计，支持按名称区分不同处理路径。它提供汇总指标，不替代逐条历史；需在目标执行链中引用。'), 'executor/observability', o('指标参数', '为不同链路提供独立指标名称。', { name: s('名称', '输出指标使用的名称标签。', 'default') })),
@@ -297,7 +312,7 @@ export const oxidnsPluginCatalog: OxidnsPluginDefinition[] = [
     questions: e('学习范围', optionCopy('普通查询只需学习首个问题，也可检查全部。', '域名学习已启用，需要决定多问题请求的处理范围。', 'first 只处理第一个 DNS 问题，all 检查全部。常见请求通常只有一个问题，此时没有区别；是否学习还受类型、阶段和响应条件限制。'), ['first', 'all'], 'first'),
     qtypes: strings('查询类型', '只学习指定查询类型，例如 A、AAAA；也接受数字代码。'),
     success_only: b('仅成功响应', 'after 阶段只学习 NOERROR 响应。', true), answer_required: b('要求有应答记录', 'after 阶段只学习包含 answer 的响应。', true),
-    rule_kind: e('规则类型', optionCopy('选择只匹配学到的域名，或覆盖它的子域名。', '启用域名学习，需要决定新增规则覆盖的域名范围。', 'full 只匹配完整域名，domain 还包含其下级子域名。不确定时可先选 full，避免学习一个域名后连带改变更多子域名的分流。'), ['full', 'domain'], 'full'), async: asyncMode, error_mode: errorMode, timeout: timeout('1s'),
+    rule_kind: e('规则类型', optionCopy('选择只学习完整域名，或同时覆盖子域名。', '需要控制学习规则的覆盖范围。', 'full 精确匹配，domain 包含下级子域。v1.7 起，registrable_domain 按公共后缀表学习可注册域及其子域，跳过未知后缀。'), ['full', 'domain', 'registrable_domain'], 'full'), async: asyncMode, error_mode: errorMode, timeout: timeout('1s'),
   })),
 
   plugin('http_request', 'executor', 'HTTP 回调', optionCopy('查询触发外部 HTTP 请求，用于通知或服务联动。', '已有可调用的外部 HTTP 服务，并需要与查询过程联动。', '按配置发送请求，URL、头和请求体可引用域名、来源 IP 等占位符。同步模式会增加查询等待，失败如何处理由对应选项决定。'), 'executor/integrations', o('HTTP 请求参数', 'URL、请求头与请求体可使用 ${qname}、${client_ip} 等运行期占位符。', {
@@ -320,7 +335,10 @@ export const oxidnsPluginCatalog: OxidnsPluginDefinition[] = [
   })),
   plugin('ros_address_list', 'executor', 'RouterOS 地址列表', optionCopy('将应答 IP 同步到路由器的指定地址列表。', 'RouterOS API 可用，账号有权限，且已有使用列表的策略。', '把到达本插件的响应 IP 写入地址列表，维护 TTL 和常驻地址。至少选一个地址族的列表；是否仅处理直连响应，由调用位置决定。'), 'executor/integrations', o('地址列表参数', '至少选择一个地址族的目标列表。', { ...rosShared, address_list4: s('IPv4 地址列表', '接收 A 记录的 address-list 名称。'), address_list6: s('IPv6 地址列表', '接收 AAAA 记录的 address-list 名称。') })),
   plugin('ros_route', 'executor', 'RouterOS 路由', optionCopy('把应答 IP 写成单地址路由，并自动维护租约。', 'RouterOS 已准备路由表和网关，账号有 API 写入权限。', '将到达本插件的应答 IP 写入目标表，维护主机路由租约。不会创建路由表、默认路由或路由规则，处理范围取决于插件调用位置。'), 'executor/integrations', o('路由参数', '路由表和网关需预先存在；插件不创建默认路由或 routing rule。', {
-    ...rosShared, routing_table: required(s('路由表', 'RouterOS 中已有的目标 routing table 名称。')), gateway4: s('IPv4 网关', 'IPv4 路由使用的 RouterOS gateway 表达式。'), gateway6: s('IPv6 网关', 'IPv6 路由使用的 RouterOS gateway 表达式。'), distance: n('路由距离', '写入路由的 distance。', 100), conntrack_guard: b('连接跟踪保护', optionCopy('路由租约到期时，尽量保留仍在使用的连接。', 'RouterOS 主机路由可能在长连接仍活动时到期。', '删除到期主机路由前检查连接跟踪，仍有活跃连接时延后 30 秒再检查。它延后的是路由清理，不会延长 DNS 响应的 TTL。'), false),
+    ...rosShared, routing_table: required(s('路由表', 'RouterOS 中已有的目标 routing table 名称。')), gateway4: s('IPv4 网关', 'IPv4 路由使用的 RouterOS gateway 表达式。'), gateway6: s('IPv6 网关', 'IPv6 路由使用的 RouterOS gateway 表达式。'), distance: n('路由距离', '写入路由的 distance。', 100),
+    scope: n('路由作用域', '填写 1–255，控制其他路由能否用此路由解析下一跳。v1.7 起支持，省略时已有路由保留当前值，新路由采用 RouterOS 默认值。', 30),
+    target_scope: n('目标作用域', '填写 0–255，限制解析网关时可用的路由作用域。v1.7 起支持，省略时已有路由保留当前值，新路由采用 RouterOS 默认值。'),
+    conntrack_guard: b('连接跟踪保护', optionCopy('路由租约到期时，尽量保留仍在使用的连接。', 'RouterOS 主机路由可能在长连接仍活动时到期。', '删除到期主机路由前检查连接跟踪，仍有活跃连接时延后 30 秒再检查。它延后的是路由清理，不会延长 DNS 响应的 TTL。'), false),
   })),
 
   plugin('upgrade', 'executor', '自动升级', optionCopy('按需升级核心和网页界面，也可定时执行。', '希望由 OxiDNS 执行自身升级，且目标设备可下载发布文件。', '替换核心程序和可选 WebUI，支持保留备份或暂不重启。可由定时任务调用；清理备份后会失去对应回滚文件，应按需要设置。'), 'executor/maintenance', o('升级参数', '此执行器执行 apply；可选择保留备份或跳过重启。', {
@@ -352,6 +370,7 @@ export const oxidnsPluginCatalog: OxidnsPluginDefinition[] = [
   plugin('cname', 'matcher', 'CNAME 目标', optionCopy('按查询结果指向的别名目标，决定后续处理。', '已有 DNS 响应，且需要检查其中的 CNAME 指向。', '匹配应答中的 CNAME 目标域名，支持域名规则或集合。它不直接改写查询，也不是匹配最初查询的名称；后续动作由执行链决定。'), 'matcher/response', domainRules),
   plugin('rcode', 'matcher', '响应码', optionCopy('按查询成功、域名不存在等状态决定下一步。', '已经取得 DNS 响应，需要按响应状态区分处理。', '支持 NOERROR、NXDOMAIN 等名称或数字代码。成功状态不一定含有效答案；若关心是否有目标记录，还需结合所需记录条件判断。'), 'matcher/response', namedRules('响应码', '填写 NOERROR、NXDOMAIN 等名称或数字代码。')),
   plugin('has_resp', 'matcher', '已有响应', optionCopy('检查是否已经取得 DNS 应答，避免重复查询。', '执行链前面可能已取得结果，需要决定是否继续处理。', '当前上下文只要存在 DNS 响应就命中，不要求成功状态或答案非空。若只接受有效结果，应再检查响应码或是否包含所需记录。'), 'matcher/response', none),
+  plugin('has_cname', 'matcher', '包含 CNAME', optionCopy('检查响应的应答区中是否存在别名记录。', '使用 v1.7 及以上核心，需单独处理含别名的应答。', '在 matches 中填 has_cname，无需参数。不限制查询类型或响应码。匹配特定目标请用 cname。'), 'matcher/response', none),
   plugin('has_wanted_ans', 'matcher', '包含所需记录', optionCopy('检查应答是否包含当前查询需要的记录。', '已经取得 DNS 响应，希望区分有效答案和空结果。', '应答区包含本次查询类型需要的记录时命中。它比单纯检查已有响应更具体，但不负责重新查询；未命中时的动作由执行链设置。'), 'matcher/response', none),
   plugin('mark', 'matcher', '上下文标记', optionCopy('按前面步骤添加的标记，区分当前查询流程。', '执行链已使用标记动作，需要在后续步骤识别查询状态。', '当前请求的 marks 与配置标记有任意交集时命中。标记仅属于请求上下文，不是 Linux 的 socket 路由标记，也不会自动改变出口。'), 'matcher/context', namedRules('标记', '每项为无符号整数标记，也支持在字符串中用空白或逗号分隔。')),
   plugin('env', 'matcher', '环境变量', optionCopy('根据运行设备的环境变量，启用对应处理分支。', '目标设备已设置环境变量，希望同一配置按环境选择策略。', '所有变量条件都满足才命中。支持检查变量存在或值相等；每项中的空格、逗号会保留，不会被自动拆成多条条件。'), 'matcher/context', strings('环境条件', 'KEY=VALUE 或 KEY:VALUE 检查等值；KEY、KEY=、KEY: 检查存在。每项保留其中的空格和逗号。')),
