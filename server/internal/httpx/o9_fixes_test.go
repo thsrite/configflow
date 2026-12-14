@@ -178,8 +178,13 @@ func TestO9ReverseProxyOriginDoesNotRejectWrites(t *testing.T) {
 }
 
 func TestO9BackendAndEdgeSharePathBodyLimits(t *testing.T) {
+	// Every operation that accepts a full OxiDNS draft can receive the same attachments.
+	paths := []string{"/api/echo", "/api/oxidns/editor/extra"}
+	for _, action := range []string{"settings", "render", "editor", "validate", "template-preview", "common-settings", "common-settings/apply", "native-settings/apply"} {
+		paths = append(paths, "/api/oxidns/"+action, "/api/profiles/<profile_id>/oxidns/"+action)
+	}
 	srv := httpxtest.New(t, httpxtest.Options{Register: httpxtest.Routes(func(r *httpx.Router) {
-		for _, path := range []string{"/api/oxidns/settings", "/api/oxidns/render", "/api/profiles/<profile_id>/oxidns/settings", "/api/profiles/<profile_id>/oxidns/render", "/api/echo"} {
+		for _, path := range paths {
 			r.POST(path, "test."+path, func(c *httpx.Ctx) (*httpx.Response, error) {
 				_, err := c.Data()
 				if err != nil {
@@ -190,7 +195,8 @@ func TestO9BackendAndEdgeSharePathBodyLimits(t *testing.T) {
 		}
 	})})
 	for _, handler := range []http.Handler{httpx.LimitRequestBody(srv.Handler()), &httpx.Edge{API: srv.Handler()}} {
-		for _, path := range []string{"/api/oxidns/settings", "/api/oxidns/render", "/api/profiles/default/oxidns/settings", "/api/profiles/default/oxidns/render", "/api/echo"} {
+		for _, route := range paths {
+			path := strings.Replace(route, "<profile_id>", "default", 1)
 			for _, chunked := range []bool{false, true} {
 				req := httptest.NewRequest("POST", path, strings.NewReader(strings.Repeat("x", httpx.DefaultBodyLimit+1)))
 				if chunked {
@@ -199,7 +205,7 @@ func TestO9BackendAndEdgeSharePathBodyLimits(t *testing.T) {
 				w := httptest.NewRecorder()
 				handler.ServeHTTP(w, req)
 				want := 200
-				if path == "/api/echo" {
+				if path == "/api/echo" || path == "/api/oxidns/editor/extra" {
 					want = 413
 				}
 				if w.Code != want {
