@@ -87,3 +87,20 @@ func TestGeoDownloadFailureLeavesLiveConfigurationUntouched(t *testing.T) {
 		t.Fatalf("failed validation changed live configuration: %s %v", value, err)
 	}
 }
+
+func TestValidationGeoCopyIsIndependent(t *testing.T) {
+	dir := t.TempDir()
+	live, stage := filepath.Join(dir, "live"), filepath.Join(dir, "stage")
+	if err := os.WriteFile(live, []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyValidationGeo(live, stage); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stage, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(live); err != nil || string(data) != "synthetic" {
+		t.Fatalf("校验修改了正式文件: %q %v", data, err)
+	}
+}

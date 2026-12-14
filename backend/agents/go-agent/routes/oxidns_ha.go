@@ -223,6 +223,10 @@ func lockHAJournal(cfg *Config) (func(), error) {
 }
 
 func haPlatform(cfg *Config) error {
+	return checkHAPlatform(cfg, &haEnvironmentInfo{})
+}
+
+func checkHAPlatform(cfg *Config, environment *haEnvironmentInfo) error {
 	if haOS != "linux" {
 		return fmt.Errorf("DNS 高可用仅支持 Linux")
 	}
@@ -230,7 +234,7 @@ func haPlatform(cfg *Config) error {
 		return fmt.Errorf("DNS 高可用只能在 OxiDNS Agent 上配置")
 	}
 	if cfg.ServiceManager == svc.ContainerManager {
-		environment := haEnvironment(cfg)
+		*environment = haEnvironment(cfg)
 		if !environment.Ready {
 			return fmt.Errorf("%s", strings.Join(environment.Blockers, "；"))
 		}
@@ -682,14 +686,21 @@ func reconcileOxiDNSHA(cfg *Config) error {
 	if err != nil || state == nil || !state.Active || state.Pending {
 		return err
 	}
-	if err := haPlatform(cfg); err != nil {
+	var environment haEnvironmentInfo
+	if err := checkHAPlatform(cfg, &environment); err != nil {
 		return err
 	}
-	if err := haContainerOwnership(cfg, state, haEnvironment(cfg)); err != nil {
+	if err := haContainerOwnership(cfg, state, environment); err != nil {
 		return err
 	}
-	if haFilesDrift(cfg, state) == nil && haServiceEnabled(state.Service.Manager) && haServiceRunning(state.Service.Manager) {
-		return nil
+	if haFilesDrift(cfg, state) == nil {
+		if state.Service.Manager == svc.ContainerManager {
+			if environment.serviceState == string(svc.StateRunning) {
+				return nil
+			}
+		} else if haServiceEnabled(state.Service.Manager) && haServiceRunning(state.Service.Manager) {
+			return nil
+		}
 	}
 	release, err := AcquireServiceOperation(cfg)
 	if err != nil {

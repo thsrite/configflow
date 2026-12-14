@@ -90,7 +90,7 @@ func TestHeartbeatCarriesHostOnlyForServersThatReadIt(t *testing.T) {
 	disabled := false
 	cfg := &Config{ServiceManager: "systemd", EnableMetrics: &disabled}
 	decode := func() map[string]any {
-		data, err := cfg.createHeartbeatRequest()
+		data, err := cfg.createHeartbeatRequest("running")
 		if err != nil {
 			t.Fatal(err)
 		}

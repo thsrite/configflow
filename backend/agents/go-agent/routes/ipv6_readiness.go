@@ -402,8 +402,10 @@ func inspectIPv6(cfg *Config, selected string) ipv6Report {
 		return r
 	}
 	r.Interface = network.Upstream
+	var upstream ipv6Interface
 	for _, iface := range network.Interfaces {
 		if iface.Name == r.Interface {
+			upstream = iface
 			r.Addresses = iface.Addresses
 			r.InterfaceIndex = iface.Index
 		}
@@ -467,7 +469,7 @@ func inspectIPv6(cfg *Config, selected string) ipv6Report {
 		check("persistence", "warn", "部分参数未持久化或存在冲突，详见配置来源")
 	}
 	r.CanPrepare = r.Supported && readOK
-	if _, e := loadIPv6Managed(cfg); e != nil {
+	if _, e := loadIPv6ManagedFor(cfg, upstream, desired); e != nil {
 		r.CanPrepare = false
 		r.Reason = e.Error()
 		check("ownership", "fail", r.Reason)

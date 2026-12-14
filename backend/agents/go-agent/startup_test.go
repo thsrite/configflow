@@ -8,6 +8,7 @@ import (
 	"flag"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -265,5 +266,31 @@ func TestServiceValidationReportsActualScope(t *testing.T) {
 				t.Fatalf("incorrect validation result: %v\n%s", err, output)
 			}
 		})
+	}
+}
+
+func TestRegistrationFailureShowsRecoveryHint(t *testing.T) {
+	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"合成注册拒绝原因"}`))
+	}))
+	defer panel.Close()
+	dir := t.TempDir()
+	config := &Config{ServerURL: panel.URL, ServiceType: "mihomo", ServiceManager: "command",
+		StopCommand: "true", StartCommand: "true", StatusCommand: "true", ConfigPath: filepath.Join(dir, "config.yaml")}
+	data, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "agent.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestAgentStartupProcess$", "--", "-config", path)
+	cmd.Env = append(os.Environ(), "CONFIGFLOW_STARTUP_TEST_HELPER=1")
+	out, err := cmd.CombinedOutput()
+	exit, ok := err.(*exec.ExitError)
+	if !ok || exit.ExitCode() != 1 || !strings.Contains(string(out), "合成注册拒绝原因") || !strings.Contains(string(out), "请在面板重新生成安装命令") {
+		t.Fatalf("注册失败输出: %s (%v)", out, err)
 	}
 }

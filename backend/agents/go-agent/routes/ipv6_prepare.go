@@ -79,6 +79,12 @@ func ipv6RegularContent(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 func loadIPv6Managed(cfg *Config) (*ipv6Managed, error) {
+	return loadIPv6ManagedFor(cfg, ipv6Interface{}, nil)
+}
+
+// Only explicit preparation and its preview can match a previous installation.
+// Boot replay has no journal or interface identity to authorize a takeover.
+func loadIPv6ManagedFor(cfg *Config, iface ipv6Interface, desired map[string]string) (*ipv6Managed, error) {
 	path, err := ipv6StatePath(cfg)
 	if err != nil {
 		return nil, err
@@ -93,6 +99,15 @@ func loadIPv6Managed(cfg *Config) (*ipv6Managed, error) {
 	}
 	if data == nil {
 		if content != nil {
+			if desired != nil && iface.MAC != "" {
+				// Compute what a fresh prepare would write without letting the
+				// candidate file supply evidence for its own contents.
+				external := ipv6PersistenceFor(desired, map[string][]byte{ipv6ManagedPath(): nil})
+				missing := ipv6MissingFileValues(desired, external)
+				if len(missing) > 0 && string(content) == ipv6ManagedContent(iface.Name, missing) {
+					return &ipv6Managed{Version: 1, Interface: iface.Name, MAC: iface.MAC, Values: desired, FileValues: missing, Phase: "pending"}, nil
+				}
+			}
 			return nil, fmt.Errorf("IPv6 持久化路径已有未归属本 Agent 的配置，拒绝覆盖：%s", ipv6ManagedPath())
 		}
 		return nil, nil
@@ -211,6 +226,20 @@ func ipv6RestoreFile(path string, before []byte, mode os.FileMode) error {
 	return durableWrite(path, before, mode)
 }
 
+func ipv6MissingFileValues(values map[string]string, persistence ipv6Persistence) map[string]string {
+	fileValues := map[string]string{}
+	persisted := map[string]string{}
+	for _, evidence := range persistence.Evidence {
+		persisted[evidence.Key] = evidence.Value
+	}
+	for key, value := range values {
+		if persisted[ipv6ShortKey(key)] != value {
+			fileValues[key] = value
+		}
+	}
+	return fileValues
+}
+
 func prepareIPv6(cfg *Config, iface string, index int) (changed bool, resultErr error) {
 	if err := gatewayPlatform(cfg); err != nil {
 		return false, err
@@ -222,10 +251,6 @@ func prepareIPv6(cfg *Config, iface string, index int) (changed bool, resultErr 
 	if report.InterfaceIndex != index {
 		return false, fmt.Errorf("上联网卡已变化，请重新检查后再应用")
 	}
-	state, err := loadIPv6Managed(cfg)
-	if err != nil {
-		return false, err
-	}
 	var current ipv6Interface
 	for _, candidate := range report.Interfaces {
 		if candidate.Name == iface {
@@ -235,10 +260,14 @@ func prepareIPv6(cfg *Config, iface string, index int) (changed bool, resultErr 
 	if current.MAC == "" {
 		return false, fmt.Errorf("无法识别上联网卡身份，请手动配置")
 	}
+	values := ipv6Desired(iface, report.RARequired)
+	state, err := loadIPv6ManagedFor(cfg, current, values)
+	if err != nil {
+		return false, err
+	}
 	if state != nil && (state.Interface != iface || state.MAC != current.MAC) {
 		return false, fmt.Errorf("上联网卡与受管记录不一致，保留原配置，请先核对网卡变更")
 	}
-	values := ipv6Desired(iface, report.RARequired)
 	if state != nil {
 		for key, value := range state.Values {
 			values[key] = value
@@ -295,18 +324,9 @@ func prepareIPv6(cfg *Config, iface string, index int) (changed bool, resultErr 
 
 	// Persist only missing or conflicting values. Already correct user-owned
 	// assignments remain in their existing files and retain their source evidence.
-	fileValues := map[string]string{}
+	fileValues := ipv6MissingFileValues(values, report.Persistence)
 	if state != nil {
 		for key, value := range state.FileValues {
-			fileValues[key] = value
-		}
-	}
-	persisted := map[string]string{}
-	for _, evidence := range report.Persistence.Evidence {
-		persisted[evidence.Key] = evidence.Value
-	}
-	for key, value := range values {
-		if persisted[ipv6ShortKey(key)] != value {
 			fileValues[key] = value
 		}
 	}
@@ -333,6 +353,9 @@ func prepareIPv6(cfg *Config, iface string, index int) (changed bool, resultErr 
 	beforeFile, err := ipv6RegularContent(ipv6ManagedPath())
 	if err != nil {
 		return false, err
+	}
+	if beforeState == nil && beforeFile != nil && string(beforeFile) != string(content) {
+		return false, fmt.Errorf("IPv6 持久化路径已有未归属本 Agent 的配置，拒绝覆盖：%s", ipv6ManagedPath())
 	}
 	if state != nil && state.Phase == "active" && string(beforeFile) == string(content) && !runtimeNeedsChange {
 		return false, nil

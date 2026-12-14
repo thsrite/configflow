@@ -504,3 +504,50 @@ func TestIPv6PrepareUnsupportedPlatformDoesNotCreateOperationFiles(t *testing.T)
 		})
 	}
 }
+
+func TestIPv6PrepareAfterAgentReinstall(t *testing.T) {
+	f := newIPv6Fixture(t)
+	f.persist(t, "50-user.conf", "net.ipv6.conf.all.forwarding=1\n")
+	if _, err := prepareIPv6(f.cfg, "eth1", 3); err != nil {
+		t.Fatal(err)
+	}
+	path, err := ipv6StatePath(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(ipv6ManagedPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ipv6ManagedPath(), append(original, '\n'), 0644); err != nil {
+		t.Fatal(err)
+	}
+	writes := f.writes
+	if _, err := prepareIPv6(f.cfg, "eth1", 3); err == nil || !strings.Contains(err.Error(), "未归属") || f.writes != writes {
+		t.Fatalf("不同字节的文件被接管: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("拒绝后留下归属记录: %v", err)
+	}
+	if err := os.WriteFile(ipv6ManagedPath(), original, 0644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(ipv6ManagedPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepareIPv6(f.cfg, "eth1", 3); err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadIPv6Managed(f.cfg)
+	if err != nil || state == nil || state.Phase != "active" || len(state.FileValues) == 0 {
+		t.Fatalf("没有登记持久化文件: %v %v", state, err)
+	}
+	after, err := os.Stat(ipv6ManagedPath())
+	if err != nil || !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) {
+		t.Fatalf("重复写入原文件: %v", err)
+	}
+}

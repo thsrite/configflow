@@ -175,7 +175,7 @@ func TestHeartbeatDoesNotReuseBlackholedConnection(t *testing.T) {
 						_, _ = io.WriteString(w, `{}`)
 					}))
 					cfg := heartbeatTransportConfig(t, server, reuse)
-					if err := cfg.sendHeartbeatRequest([]byte(`{}`)); err != nil {
+					if err := cfg.sendHeartbeatRequest([]byte(`{}`), "running"); err != nil {
 						t.Fatalf("first heartbeat failed: %v", err)
 					}
 					assertHeartbeatProtocol(t, observedProtocol.Load(), protocol.http2)
@@ -185,7 +185,7 @@ func TestHeartbeatDoesNotReuseBlackholedConnection(t *testing.T) {
 					}
 					connections[0].drop.Store(true)
 					started := time.Now()
-					err := cfg.sendHeartbeatRequest([]byte(`{}`))
+					err := cfg.sendHeartbeatRequest([]byte(`{}`), "running")
 					if reuse {
 						var timeout net.Error
 						if !errors.As(err, &timeout) || !timeout.Timeout() {
@@ -278,7 +278,7 @@ func TestHeartbeatRecoversAfterInterruptedResponse(t *testing.T) {
 					var discoveryStopped bool
 					domainDiscovery.cancel = func() { discoveryStopped = true }
 					started := time.Now()
-					err := cfg.sendHeartbeatRequest([]byte(`{}`))
+					err := cfg.sendHeartbeatRequest([]byte(`{}`), "running")
 					if err == nil {
 						t.Fatal("interrupted heartbeat response was reported as successful")
 					}
@@ -305,7 +305,7 @@ func TestHeartbeatRecoversAfterInterruptedResponse(t *testing.T) {
 					if discoveryStopped || lastReportedStatus != "before-heartbeat" {
 						t.Fatal("failed heartbeat updated discovery or reported service status")
 					}
-					if err := cfg.sendHeartbeatRequest([]byte(`{}`)); err != nil {
+					if err := cfg.sendHeartbeatRequest([]byte(`{}`), "running"); err != nil {
 						t.Fatalf("next heartbeat did not recover: %v", err)
 					}
 					if len(listener.connections()) != 2 {
@@ -333,7 +333,7 @@ func TestHeartbeatResponseReadErrorKeepsCausePrivate(t *testing.T) {
 	})}
 	t.Cleanup(func() { heartbeatHTTPClient = previousClient })
 	cfg := &Config{ServerURL: "https://heartbeat.example", AgentID: "test", Token: token}
-	err := cfg.sendHeartbeatRequest([]byte(`{}`))
+	err := cfg.sendHeartbeatRequest([]byte(`{}`), "running")
 	if !errors.Is(err, want) {
 		t.Fatalf("response read error did not preserve its cause: %v", err)
 	}
@@ -357,7 +357,7 @@ func TestHeartbeatAcceptsLegacyEmptyResponse(t *testing.T) {
 					_, _ = io.WriteString(w, response.body)
 				}))
 				cfg := heartbeatTransportConfig(t, server, false)
-				if err := cfg.sendHeartbeatRequest([]byte(`{}`)); err != nil {
+				if err := cfg.sendHeartbeatRequest([]byte(`{}`), "running"); err != nil {
 					t.Fatalf("legacy heartbeat response rejected: %v", err)
 				}
 			})

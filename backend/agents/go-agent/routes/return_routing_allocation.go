@@ -51,7 +51,7 @@ func selectReturnAllocation(state *returnRoutingState, resources *returnResource
 		return returnAllocation{Version: 1, Table: spec.Table, Priority: spec.Priority,
 			Mark: fmt.Sprintf("0x%x", spec.mark), Reused: true}, nil
 	}
-	if len(ownedNftObjects(resources)) != 0 {
+	if objects := ownedNftObjects(resources); len(objects) != 0 && !emptyReturnTable(objects) {
 		return allocation, fmt.Errorf("nft 表 %s 已存在且没有归属记录，拒绝自动接管", managedReturnTable)
 	}
 

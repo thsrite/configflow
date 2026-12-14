@@ -69,25 +69,18 @@ func (instance nativeAIOInstallation) uninstallScript() string {
 // Run cleanup outside the Agent service so stopping it cannot kill cleanup
 // halfway through. The OpenRC child has its own session; systemd gets its own
 // transient unit and therefore its own service control group.
-func (instance nativeAIOInstallation) startUninstall() error {
-	if err := instance.validateDirectory(); err != nil {
-		return err
-	}
-	if instance.Manager == "systemd" {
-		out, err := exec.Command("systemd-run", "--quiet", "--collect", "--unit=configflow-uninstall-"+instance.Unit,
-			"/bin/sh", "-c", instance.uninstallScript()).CombinedOutput()
+func runUninstallScript(manager, unit, script string) error {
+	if manager == "systemd" {
+		out, err := exec.Command("systemd-run", "--quiet", "--collect", "--wait", "--unit=configflow-uninstall-"+unit,
+			"/bin/sh", "-c", script).CombinedOutput()
 		if err != nil {
-			return fmt.Errorf("could not start native AIO uninstall: %w: %s", err, strings.TrimSpace(string(out)))
+			return fmt.Errorf("Agent uninstall failed: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 		return nil
 	}
-	cmd := exec.Command("/bin/sh", "-c", instance.uninstallScript())
+	cmd := exec.Command("/bin/sh", "-c", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go cmd.Wait()
-	return nil
+	return cmd.Run()
 }
 
 // AgentLogPath selects only this installation's native Agent log.

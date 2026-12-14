@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"agent/internal/filecache"
 	"agent/svc"
 
 	"gopkg.in/yaml.v3"
@@ -390,13 +391,21 @@ func validateStagedDeployment(cfg *Config, s *DeploymentState) (result error) {
 	}
 	// Existing independently installed Geo resources remain external to the bundle.
 	// Copy them for native validation so -t never reads a mutable live config tree.
+	validationCopies := map[string]bool{}
 	for _, asset := range mihomoGeoAssetNames(filepath.Dir(cfg.ConfigPath)) {
 		if _, e := os.Stat(filepath.Join(root, asset)); e == nil {
 			continue
 		}
 		src := filepath.Join(filepath.Dir(cfg.ConfigPath), asset)
 		if info, e := os.Lstat(src); e == nil && info.Mode().IsRegular() {
-			if e = durableCopy(src, filepath.Join(root, asset), 0600); e != nil {
+			dst := filepath.Join(root, asset)
+			if managedResources[asset] || listed[asset] {
+				e = durableCopy(src, dst, 0600)
+			} else {
+				e = copyValidationGeo(src, dst)
+				validationCopies[asset] = true
+			}
+			if e != nil {
 				return e
 			}
 		}
@@ -443,6 +452,14 @@ func validateStagedDeployment(cfg *Config, s *DeploymentState) (result error) {
 			continue
 		}
 		if info, e := os.Lstat(filepath.Join(root, asset)); e == nil && info.Mode().IsRegular() {
+			// If the external file disappeared during validation, its stage
+			// copy is now a transaction resource and needs normal durability.
+			if validationCopies[asset] {
+				path := filepath.Join(root, asset)
+				if e := durableCopy(path, path, 0600); e != nil {
+					return e
+				}
+			}
 			h, n, e := hashFile(filepath.Join(root, asset))
 			if e != nil {
 				return e
@@ -452,6 +469,29 @@ func validateStagedDeployment(cfg *Config, s *DeploymentState) (result error) {
 	}
 	return verifyManifestFiles(root, s.Manifest)
 }
+func copyValidationGeo(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(filepath.Dir(dst), ".configflow-copy-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(out.Name())
+	if err = out.Chmod(0600); err == nil {
+		_, err = io.Copy(out, in)
+	}
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(out.Name(), dst)
+}
+
 func resolveStagedReference(cfg *Config, stage, raw string) (string, error) {
 	rel := filepath.Clean(raw)
 	if filepath.IsAbs(raw) {
@@ -535,7 +575,22 @@ func loopbackAddress(raw string) string {
 	}
 	return net.JoinHostPort(host, port)
 }
+
+type healthConfigCache = filecache.Cache[map[string]any]
+
+func parseHealthConfig(data []byte) (map[string]any, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, diagnosticFailure("cannot parse active configuration", err, nil)
+	}
+	return doc, nil
+}
+
 func deploymentProbe(cfg *Config) error {
+	return deploymentProbeWithCache(cfg, &healthConfigCache{})
+}
+
+func deploymentProbeWithCache(cfg *Config, cache *healthConfigCache) error {
 	running, e := serviceRunning(cfg)
 	if e != nil {
 		return e
@@ -543,13 +598,9 @@ func deploymentProbe(cfg *Config) error {
 	if !running {
 		return fmt.Errorf("service is not running")
 	}
-	data, e := os.ReadFile(cfg.ConfigPath)
+	doc, e := cache.Load(cfg.ConfigPath, "", io.ReadAll, parseHealthConfig)
 	if e != nil {
 		return e
-	}
-	var doc map[string]any
-	if e = yaml.Unmarshal(data, &doc); e != nil {
-		return diagnosticFailure("cannot parse active configuration", e, nil)
 	}
 	url := cfg.HealthURL
 	secret := ""
@@ -673,7 +724,7 @@ func mihomoRuntimeProbe(doc map[string]any) error {
 			var response struct {
 				Providers map[string]json.RawMessage `json:"providers"`
 			}
-			e = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&response)
+			e = json.NewDecoder(io.LimitReader(resp.Body, mihomoProviderResponseLimit)).Decode(&response)
 			resp.Body.Close()
 			client.CloseIdleConnections()
 			if e != nil || resp.StatusCode != 200 {
@@ -720,8 +771,9 @@ func checkDeploymentHealth(cfg *Config) error {
 	deadline := time.Now().Add(time.Duration(timeout) * time.Second)
 	consecutive := 0
 	var last error
+	var cache healthConfigCache
 	for {
-		last = deploymentProbe(cfg)
+		last = deploymentProbeWithCache(cfg, &cache)
 		if last == nil {
 			consecutive++
 			if consecutive >= 3 {
