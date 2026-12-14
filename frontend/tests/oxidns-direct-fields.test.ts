@@ -59,6 +59,22 @@ describe('complete parameter form, comparison and search', () => {
     expect(draft.read()).toEqual(sample)
   })
 
+  it('protects the type of an existing rotation or auth group while allowing a new group to be undone', () => {
+    const initial = {
+      log: { rotation: { type: 'daily' } },
+      api: { http: { listen: ':9199', auth: { type: 'basic', username: 'test', password: 'test' } } },
+    }
+    const draft = editor(initial)
+    for (const [path, value] of [['log.rotation.type', 'daily'], ['api.http.auth.type', 'basic']]) {
+      expect(draft.write(path)).toBe(false)
+      expect(draft.read()).toEqual(initial)
+      const empty = editor(sample)
+      expect(empty.write(path, value)).toBe(true)
+      expect(empty.write(path)).toBe(true)
+      expect(empty.read()).toEqual(sample)
+    }
+  })
+
   it('does not replace null, environment placeholders, unknown fields or inactive conditional options', () => {
     const initial = { log: { rotation: null }, runtime: { worker_threads: '${THREADS}' },
       plugins: [{ tag: 'lb', type: 'load_balance', args: { strategy: 'round_robin', executors: [{ exec: 'dns', weight: 4 }] } }] }
