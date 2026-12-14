@@ -62,7 +62,8 @@ func TestScheduledSkipIsRecordedOncePerReason(t *testing.T) {
 		}, trigger: "schedule", written: true, status: "skipped", reason: msgAutoAgents},
 		{name: "collection switched off stays quiet", prepare: func(t *testing.T) { setAgents(t, agent(false)) }, trigger: "schedule", status: "skipped", reason: msgAutoAgents},
 		{name: "a completed round is recorded", prepare: func(t *testing.T) { setAgents(t, agent(true)) }, trigger: "schedule", written: true, status: "success", nextRun: true},
-		{name: "every completed round is recorded", trigger: "schedule", written: true, status: "success", nextRun: true},
+		{name: "repeated empty round stays quiet", trigger: "schedule", status: "success", nextRun: true},
+		{name: "manual empty round is recorded", trigger: "manual", written: true, status: "success", nextRun: true},
 		{name: "skip after success is recorded", prepare: func(t *testing.T) { setAgents(t, agent(false)) }, trigger: "schedule", written: true, status: "skipped", reason: msgAutoAgents},
 		{name: "and then stays quiet", trigger: "schedule", status: "skipped", reason: msgAutoAgents},
 	}
@@ -94,6 +95,13 @@ func TestScheduledSkipIsRecordedOncePerReason(t *testing.T) {
 			rows, err := svc.domainRows(ctx, statuses)
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("rows = %d, %v", len(rows), err)
+			}
+			if tt.status == "success" {
+				old := taskstatus.Snapshot{"domain_discovery:default": []byte(`{"last_status":"success","last_run_at":"2000-01-01T00:00:00"}`)}
+				stale, err := svc.domainRows(ctx, old)
+				if err != nil || len(stale) != 1 || stale[0].NextRunAt != nil {
+					t.Fatalf("expired success schedule: %v %v", stale, err)
+				}
 			}
 			if got := rows[0].NextRunAt != nil; got != tt.nextRun {
 				t.Fatalf("next run shown = %v, want %v", got, tt.nextRun)

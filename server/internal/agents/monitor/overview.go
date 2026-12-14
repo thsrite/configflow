@@ -48,8 +48,7 @@ func readOverviewSnapshot(ctx context.Context, m Registry, a *model.Agent, dashb
 	if jsondecode.Unmarshal(raw, &capabilities) != nil {
 		return nil, invalid
 	}
-	raw, present := fields.Get("metrics")
-	metrics, valid := originalString(raw, present, nil)
+	metrics, valid := fields.StringValue("metrics")
 	if !valid {
 		return nil, invalid
 	}

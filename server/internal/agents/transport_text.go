@@ -91,22 +91,32 @@ func DecodeUTF8Replace(data []byte) string {
 // DecodeJSONBytes supports the historical UTF-8/16/32 JSON storage envelopes.
 // Invalid UTF-8, incomplete code units and out-of-range UTF-32 are rejected.
 func DecodeJSONBytes(data []byte) (string, bool) {
+	decoded, ok := JSONPayload(data)
+	return string(decoded), ok
+}
+
+// JSONPayload decodes the JSON transport envelope. UTF-8 payloads share the input storage.
+func JSONPayload(data []byte) ([]byte, bool) {
 	enc, width, order := unicodeEncoding(data)
-	if width == 1 && !utf8.Valid(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})) {
-		return "", false
+	if width == 1 {
+		data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+		if !utf8.Valid(data) {
+			return nil, false
+		}
+		return data, true
 	}
 	if len(data)%width != 0 {
-		return "", false
+		return nil, false
 	}
 	if width == 4 {
 		for i := 0; i < len(data); i += 4 {
 			if order.Uint32(data[i:]) > utf8.MaxRune {
-				return "", false
+				return nil, false
 			}
 		}
 	}
 	decoded, err := enc.NewDecoder().Bytes(data)
-	return string(decoded), err == nil
+	return decoded, err == nil
 }
 
 // Text decodes an upstream diagnostic using its declared MIME charset, or

@@ -5,6 +5,7 @@ package monitor
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // textSpace recognizes Unicode whitespace and the legacy record separators.
@@ -17,25 +18,30 @@ func trimText(s string) string { return strings.TrimFunc(s, textSpace) }
 func splitMetricLines(s string) []string {
 	var lines []string
 	start := 0
-	runes := []rune(s)
-	for i := 0; i < len(runes); i++ {
-		switch runes[i] {
-		case '\n', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', ' ', ' ':
-		case '\r':
-			lines = append(lines, string(runes[start:i]))
-			if i+1 < len(runes) && runes[i+1] == '\n' {
-				i++
+	for i, r := range s {
+		switch r {
+		case '\n':
+			if i < start {
+				continue
 			}
-			start = i + 1
+		case '\r', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029':
+		case utf8.RuneError:
+			if _, size := utf8.DecodeRuneInString(s[i:]); size == 1 {
+				s = string([]rune(s))
+				return splitMetricLines(s)
+			}
 			continue
 		default:
 			continue
 		}
-		lines = append(lines, string(runes[start:i]))
-		start = i + 1
+		lines = append(lines, s[start:i])
+		start = i + utf8.RuneLen(r)
+		if r == '\r' && start < len(s) && s[start] == '\n' {
+			start++
+		}
 	}
-	if start < len(runes) {
-		lines = append(lines, string(runes[start:]))
+	if start < len(s) {
+		lines = append(lines, s[start:])
 	}
 	return lines
 }

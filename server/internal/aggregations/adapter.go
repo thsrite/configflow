@@ -173,6 +173,9 @@ func (s *Service) publish(ctx context.Context, agg model.Aggregation, config *mo
 		}
 		result.FilePath, result.Content = &path, found.Content
 	}
+	if options.ContentOnly {
+		return result, nil
+	}
 	values, err := s.provider.ParseNodes(found.Content, found.Name, path)
 	if err != nil {
 		return nil, err

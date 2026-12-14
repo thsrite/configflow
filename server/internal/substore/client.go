@@ -610,6 +610,7 @@ func (c *Client) convertProxy(ctx context.Context, proxyString, target string) (
 	tempName := "_cf_tmp_node_convert_" + c.env.RandomHex()
 	var converted *yamlx.Node
 	err = c.runtime.Use(ctx, func(ctx context.Context) error {
+		convert.LogRemoteConversion(ctx)
 		c.createSubscription(ctx, base, tempName, "https://example.com", nil)
 		defer c.deleteSubscription(ctx, base, tempName)
 		// The content parameter carries the node instead of the subscription URL.

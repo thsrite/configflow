@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -73,6 +74,24 @@ type responseCopy struct {
 // Render renders a provider response. ctx outlives the request (the render
 // may finish in the background after the fallback answered).
 type Render func(ctx context.Context) (*httpx.Response, error)
+
+// equalSubscriptionResponse ignores only the timestamp in the generated subscription header.
+func equalSubscriptionResponse(a, b []byte) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	for _, prefix := range []string{"# ConfigFlow Subscription Proxies", "# Subscription: ", "# ID: "} {
+		left, restA, okA := bytes.Cut(a, []byte{'\n'})
+		right, restB, okB := bytes.Cut(b, []byte{'\n'})
+		if !okA || !okB || !bytes.HasPrefix(left, []byte(prefix)) || !bytes.Equal(left, right) {
+			return false
+		}
+		a, b = restA, restB
+	}
+	lineA, tailA, okA := bytes.Cut(a, []byte{'\n'})
+	lineB, tailB, okB := bytes.Cut(b, []byte{'\n'})
+	return okA && okB && bytes.HasPrefix(lineA, []byte("# Generated: ")) && bytes.HasPrefix(lineB, []byte("# Generated: ")) && bytes.HasPrefix(tailA, []byte("# Proxies: ")) && bytes.Equal(tailA, tailB) && !bytes.Contains(tailA, []byte("\n# Generated: "))
+}
 
 func lastGoodPath(kind, itemID string) string {
 	return "providers/served/" + kind + "-" + itemID + ".yaml"
@@ -218,7 +237,11 @@ func runFlight(ctx context.Context, r *repo.Repository, fallback bool, profileID
 		if r == nil {
 			return nil, errors.New("provider: repository is nil")
 		}
-		if _, err := r.WriteProfileText(ctx, profileID, lastGoodPath(kind, itemID), snapshot.body); err != nil {
+		equal := bytes.Equal
+		if kind == "subscription" {
+			equal = equalSubscriptionResponse
+		}
+		if _, err := r.WriteProfileTextIfDifferent(ctx, profileID, lastGoodPath(kind, itemID), snapshot.body, equal); err != nil {
 			return nil, err
 		}
 	}

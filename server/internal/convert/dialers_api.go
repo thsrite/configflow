@@ -414,7 +414,7 @@ func nameOverrideFromNode(node *yamlx.Node) (NameOverride, error) {
 
 // ValidateTopology checks a generated document and its verified provider candidates.
 func ValidateTopology(document *yamlx.Node, opts TopologyOptions) error {
-	if _, err := yamlx.Encode(document); err != nil {
+	if err := yamlx.ValidateGraph(document); err != nil {
 		return err
 	}
 	if root := yamlx.Resolve(document); root == nil || root.Kind != yaml.MappingNode {

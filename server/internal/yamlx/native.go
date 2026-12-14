@@ -126,6 +126,15 @@ func Encode(v any) (n *Node, err error) {
 	return encode(v)
 }
 
+// ValidateGraph checks a node with the same rules as Encode, without copying it.
+func ValidateGraph(n *Node) (err error) {
+	defer nativeRecovery(&err)
+	if n == nil {
+		return nil
+	} // Encode treats a nil root as a YAML null.
+	return validateNode(n)
+}
+
 // encode is Encode without the panic boundary. Only caller-owned node input
 // is copied: a typed value's node is built here and already private.
 func encode(v any) (*Node, error) {

@@ -561,8 +561,10 @@ func prepareSubscription(ctx context.Context, svc *Service, sub model.Subscripti
 	if !identity.Has("name") {
 		return nil, &InputError{Field: "subscription.name"}
 	}
-	if err := snapshot.Validate(proxies, false, &sub.Name); err != nil {
-		return nil, err
+	if !have {
+		if err := snapshot.Validate(proxies, false, &sub.Name); err != nil {
+			return nil, err
+		}
 	}
 	data, err := yamlx.Marshal(yamlx.Map(yamlx.Str("proxies"), yamlx.Seq(proxies...)))
 	if err != nil {

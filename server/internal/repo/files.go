@@ -53,6 +53,10 @@ func writeAtomic(ctx context.Context, path string, content []byte) error {
 
 func writeAtomicUsing(ctx context.Context, path string, content []byte,
 	stage func(string, []byte) (string, error), replace func(string, string) error) error {
+	return writeAtomicCompared(ctx, path, content, stage, replace, bytes.Equal)
+}
+
+func writeAtomicCompared(ctx context.Context, path string, content []byte, stage func(string, []byte) (string, error), replace func(string, string) error, equal func([]byte, []byte) bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -63,6 +67,9 @@ func writeAtomicUsing(ctx context.Context, path string, content []byte,
 	hasPrevious := false
 	if _, err := os.Stat(path); err == nil {
 		if data, err := os.ReadFile(path); err == nil {
+			if equal != nil && equal(data, content) {
+				return ctx.Err()
+			}
 			previous, hasPrevious = data, true
 		}
 	}
@@ -202,12 +209,14 @@ func (r *Repository) writeSharedText(ctx context.Context, relativePath string, c
 	}
 	replaced := false
 	err = withFile(ctx, path, func() error {
+		equal := bytes.Equal
 		if preferTouch {
+			equal = nil
 			if touched, err := touchUnchangedCache(ctx, path, content); err != nil || touched {
 				return err
 			}
 		}
-		if err := writeAtomic(ctx, path, content); err != nil {
+		if err := writeAtomicCompared(ctx, path, content, writeTemp, os.Rename, equal); err != nil {
 			return err
 		}
 		replaced = true
@@ -342,6 +351,11 @@ func (r *Repository) WriteProfileJSON(ctx context.Context, profileID, relativePa
 
 // WriteProfileText is write_profile_text.
 func (r *Repository) WriteProfileText(ctx context.Context, profileID, relativePath string, content []byte) (string, error) {
+	return r.WriteProfileTextIfDifferent(ctx, profileID, relativePath, content, bytes.Equal)
+}
+
+// WriteProfileTextIfDifferent compares the prior content under the profile file lock.
+func (r *Repository) WriteProfileTextIfDifferent(ctx context.Context, profileID, relativePath string, content []byte, equal func([]byte, []byte) bool) (string, error) {
 	ctx = ctxx.Detach(ctx)
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -350,5 +364,5 @@ func (r *Repository) WriteProfileText(ctx context.Context, profileID, relativePa
 	if err != nil {
 		return "", err
 	}
-	return path, r.writeProfileFile(ctx, profileID, path, func() error { return writeAtomic(ctx, path, content) })
+	return path, r.writeProfileFile(ctx, profileID, path, func() error { return writeAtomicCompared(ctx, path, content, writeTemp, os.Rename, equal) })
 }

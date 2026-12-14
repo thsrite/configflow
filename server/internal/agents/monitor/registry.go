@@ -126,10 +126,10 @@ func protocolAnswer(response *agents.Response, limit int, fail func(string, int)
 	case response.BodyError != nil:
 		return fields, fail("AGENT_UNREACHABLE", 0)
 	}
-	text, valid := agents.DecodeJSONBytes(response.Body)
-	normalized, _ := jsonresp.NormalizeNonFinite([]byte(text))
+	text, valid := agents.JSONPayload(response.Body)
+	normalized, _ := jsonresp.NormalizeNonFinite(text)
 	if !valid || jsondecode.Unmarshal(normalized, &fields) != nil {
-		if status == 404 && (!valid || !json.Valid([]byte(text))) {
+		if status == 404 && (!valid || !json.Valid(text)) {
 			return fields, fail("UPGRADE_REQUIRED", 409)
 		}
 		return fields, fail("INVALID_RESPONSE", 0)

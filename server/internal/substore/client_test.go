@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"configflow/internal/convert"
+	"configflow/internal/model"
 	"configflow/internal/testjson"
 	"configflow/internal/yamlx"
 )
@@ -560,5 +562,22 @@ func TestSweepDropsExpiredResultsAndOldFailures(t *testing.T) {
 	fetch(t, c, "s", airport.url()+"&other=1", FetchOptions{})
 	if c.results.len() != 1 {
 		t.Fatalf("%d results after 15 minutes", c.results.len())
+	}
+}
+
+func TestNamedConversionLogsOnlyOnCacheMiss(t *testing.T) {
+	logs := captureLogs(t)
+	h := newHarness(t, harnessOptions{builtin: true, version: "2.40.0"})
+	h.store.download = func(string, string, url.Values, map[string]any) (int, string, http.Header) {
+		return 200, "proxies: [{name: Synthetic, type: http, server: example.com, port: 80}]", http.Header{"Content-Type": {"text/yaml"}}
+	}
+	node := model.Node{Name: "Synthetic", ProxyString: new("vless://synthetic-token@example.com:443")}
+	for range 2 {
+		if result, err := convert.NodeProxy(t.Context(), node, h.service.Client); err != nil || result == nil {
+			t.Fatalf("conversion: %v, %v", result, err)
+		}
+	}
+	if got := strings.Count(logs.text(), "使用 Sub-Store 的转换结果"); got != 1 {
+		t.Fatalf("%d conversion logs; %s", got, logs.text())
 	}
 }

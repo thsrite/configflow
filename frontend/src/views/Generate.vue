@@ -689,7 +689,7 @@ import { defaultEasyTier, easyTierKey, readEasyTier, type EasyTierSettings } fro
 import { isRefreshInterval } from '@/lib/subscriptionRefresh'
 import SettingsPublishBar from '@/components/generate/SettingsPublishBar.vue'
 import { useProfileStore } from '@/stores/profile'
-import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick, type Ref } from 'vue'
+import { defineAsyncComponent, ref, onMounted, onBeforeUnmount, computed, watch, nextTick, type Ref } from 'vue'
 import {
   ChevronDown,
   ChevronUp,
@@ -741,13 +741,14 @@ import { isDnsRuleType } from '@/lib/oxidns'
 import { isBlockRoute, isUpstreamValue } from '@/lib/ruleDns'
 import router from '@/router'
 import { generateApi, customConfigApi, ruleApi, ruleSetApi, proxyGroupApi, serverDomainApi, configTokenApi, profileApi, type PublishGuard } from '@/api'
-import YamlEditor from '@/components/YamlEditor.vue'
 import api from '@/api'
 import type { RuleDnsSnapshot, RuleSet } from '@/types'
 import { activeProfileId } from '@/profileContext'
 import type { AgentSettingsContext } from '@/lib/agentSettings'
 import { loadYaml } from '@/lib/yamlText'
 import Sortable from 'sortablejs'
+
+const YamlEditor = defineAsyncComponent(() => import('@/components/YamlEditor.vue'))
 
 // DNS 条目接口定义
 
