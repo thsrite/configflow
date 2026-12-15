@@ -8,18 +8,18 @@ import (
 // MatcherInfo describes a recorded condition without exposing the deployment
 // YAML, inline domain lists or arbitrary executor arguments.
 type MatcherInfo struct {
-	Kind      string   `json:"kind"`
-	Negated   bool     `json:"negated,omitempty"`
-	RuleNames []string `json:"rule_names,omitempty"`
-	Values    []string `json:"values,omitempty"`
-	Inline    int      `json:"inline,omitempty"`
-	Files     int      `json:"files,omitempty"`
-	Action    string   `json:"action,omitempty"`
+	Kind    string    `json:"kind"`
+	Negated bool      `json:"negated,omitempty"`
+	Rules   []RuleRef `json:"rules,omitempty"`
+	Values  []string  `json:"values,omitempty"`
+	Inline  int       `json:"inline,omitempty"`
+	Files   int       `json:"files,omitempty"`
+	Action  string    `json:"action,omitempty"`
 }
 
 // MatcherDetails reconstructs OxiDNS quick matcher tags from the delivered
 // sequence positions. Even steps without matches occupy a rule index.
-func MatcherDetails(document *Node, wanted map[string]bool, names map[string]string) map[string]MatcherInfo {
+func MatcherDetails(document *Node, wanted map[string]bool, rules map[string]RuleRef) map[string]MatcherInfo {
 	plugins := map[string]*Node{}
 	for _, plugin := range items(get(document, "plugins")) {
 		if tag, ok := tagOf(plugin); ok {
@@ -65,7 +65,7 @@ func MatcherDetails(document *Node, wanted map[string]bool, names map[string]str
 				case "qtype", "qclass", "rcode", "mark", "random":
 					info.Values = values
 				case "qname", "cname", "ptr_ip", "resp_ip", "client_ip", "question":
-					info.describeLists(values, plugins, names)
+					info.describeLists(values, plugins, rules)
 				}
 				result[tag] = info
 			}
@@ -74,11 +74,11 @@ func MatcherDetails(document *Node, wanted map[string]bool, names map[string]str
 	return result
 }
 
-func (m *MatcherInfo) describeLists(values []string, plugins map[string]*Node, names map[string]string) {
+func (m *MatcherInfo) describeLists(values []string, plugins map[string]*Node, rules map[string]RuleRef) {
 	addFile := func(file string) {
 		path := strings.TrimPrefix(file, "./")
-		if name := names[path]; name != "" {
-			m.RuleNames = append(m.RuleNames, name)
+		if rule, ok := rules[path]; ok {
+			m.Rules = append(m.Rules, rule)
 		} else if !ruleFileRE.MatchString(path) {
 			m.Files++
 		}

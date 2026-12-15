@@ -64,8 +64,8 @@ export default { async get(url, { params }) {
     points, bucket_ms: 60000,
     matcher_info: {
       'qs.match.sequence_main.3.0.qtype': { kind: 'qtype', values: ['65', '255'], action: 'black_hole nodata' },
-      'qs.match.sequence_main.4.0.qname': { kind: 'qname', rule_names: ['办公与协作'], action: 'direct' },
-      'qs.match.sequence_main.5.0.qname': { kind: 'qname', rule_names: ['影音服务'], action: 'proxy' },
+      'qs.match.sequence_main.4.0.qname': { kind: 'qname', rules: [{ name: '办公与协作', library_id: 'office' }], action: 'direct' },
+      'qs.match.sequence_main.5.0.qname': { kind: 'qname', rules: [{ name: '影音服务', library_id: 'media' }], action: 'proxy' },
       'qs.match.sequence_main.6.0.ptr_ip': { kind: 'ptr_ip', inline: 3, action: 'goto reverse' },
       'qs.match.sequence_main.7.0.qname': { kind: 'qname', inline: 3, action: 'refused' }
     },
@@ -106,6 +106,11 @@ try {
       assert.ok(area.width >= (await row.boundingBox()).width - 2)
       assert.equal(await card.locator('thead').isVisible(), width >= 640)
       await page.screenshot({ fullPage: true, path: join(output, width + '.png') })
+      const edit = row.getByRole('link', { name: /编辑规则/ })
+      const box = await edit.boundingBox()
+      assert.ok(box.width >= 44 && box.height >= 44)
+      assert.equal(await edit.getAttribute('href'), '/rule-library?rule=office&section=settings')
+      await edit.click({ trial: true })
       const action = row.getByText('直连 DNS')
       await action.scrollIntoViewIfNeeded()
       const cell = await action.boundingBox()

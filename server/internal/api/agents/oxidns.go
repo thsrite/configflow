@@ -153,9 +153,9 @@ func matcherInsights(ctx context.Context, m monitor.Registry, id string, stats *
 	if err != nil {
 		return out
 	}
-	var names map[string]string
+	var rules map[string]oxidns.RuleRef
 	if config, err := repository.Config(ctx, receipt.Manifest.ProfileID, nil); err == nil {
-		names = oxidns.RuleFileNames(config)
+		rules = oxidns.RuleFiles(config)
 	}
 	wanted := map[string]bool{}
 	for _, row := range *stats.Stats {
@@ -163,7 +163,7 @@ func matcherInsights(ctx context.Context, m monitor.Registry, id string, stats *
 			wanted[*row.Tag] = true
 		}
 	}
-	out.MatcherInfo = oxidns.MatcherDetails(document, wanted, names)
+	out.MatcherInfo = oxidns.MatcherDetails(document, wanted, rules)
 	out.PushedAt = agent.PushedAt
 	return out
 }

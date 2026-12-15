@@ -46,10 +46,10 @@ func TestMatcherDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := map[string]string{
-		"rules/rule_0123456789abcdef_domain.txt": "甲",
-		"rules/rule_0000000000000001_domain.txt": "乙",
-		"rules/rule_0123456789abcdef_ip.txt":     "甲",
+	names := map[string]RuleRef{
+		"rules/rule_0123456789abcdef_domain.txt": {Name: "甲"},
+		"rules/rule_0000000000000001_domain.txt": {Name: "乙"},
+		"rules/rule_0123456789abcdef_ip.txt":     {Name: "甲"},
 	}
 	tests := []struct {
 		tag  string
@@ -59,10 +59,10 @@ func TestMatcherDetails(t *testing.T) {
 		{"qs.match.main.1.1.ptr_ip", MatcherInfo{Kind: "ptr_ip", Inline: 1, Action: "goto reverse"}},
 		{"qs.match.main.2.0.qname", MatcherInfo{Kind: "qname", Inline: 3, Action: "refused"}},
 		{"qs.match.main.3.0.has_resp", MatcherInfo{Kind: "has_resp", Negated: true, Action: "$forward_local"}},
-		{"qs.match.main.4.0.qname", MatcherInfo{Kind: "qname", RuleNames: []string{"甲", "乙"}, Action: "proxy"}},
+		{"qs.match.main.4.0.qname", MatcherInfo{Kind: "qname", Rules: []RuleRef{{Name: "甲"}, {Name: "乙"}}, Action: "proxy"}},
 		{"qs.match.main.4.1.qclass", MatcherInfo{Kind: "qclass", Values: []string{"1"}, Action: "proxy"}},
 		{"shared", MatcherInfo{Kind: "has_resp"}},
-		{"named", MatcherInfo{Kind: "resp_ip", RuleNames: []string{"甲"}, Action: "nodata"}},
+		{"named", MatcherInfo{Kind: "resp_ip", Rules: []RuleRef{{Name: "甲"}}, Action: "nodata"}},
 		{"qs.match.main.9.1.qname", MatcherInfo{}},
 		{"qs.match.main.0.0.qname", MatcherInfo{}},
 	}

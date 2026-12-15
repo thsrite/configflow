@@ -56,7 +56,7 @@
       <p v-if="matchers.sample_size" class="num mt-0 mb-2 text-xs" :class="sampleTone(matchers)">{{ coverage(matchers) }}</p>
       <p v-if="!rows.length" class="m-0 py-3 text-sm text-muted-foreground">这个时段没有记录匹配器步骤。</p>
       <template v-else>
-        <p v-if="matchers.pushed_at && Date.parse(matchers.pushed_at) > range.until_ms" class="mt-0 mb-2 text-xs text-warning-accent">配置已变更，名称可能不准</p>
+        <p v-if="changed" class="mt-0 mb-2 text-xs text-warning-accent">配置已变更，样本含旧配置的记录，仅显示匹配器标签。</p>
         <p class="mt-0 mb-2 text-xs text-muted-foreground">点击有命中的行查看记录。一次查询可以检查多次，经过覆盖率按查询去重。</p>
         <div class="sm:max-h-96 sm:overflow-y-auto" role="region" aria-label="匹配器统计" tabindex="0">
           <table class="w-full table-fixed text-left text-[13px] max-sm:block">
@@ -81,8 +81,13 @@
                   <button v-if="row.tag && row.matched" type="button" class="absolute inset-0 min-h-11 w-full cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-accent"
                     :aria-label="'查看命中记录 ' + row.name" @click="drillMatcher(row.tag)" />
                   <span :class="{ 'text-primary-accent': row.tag && row.matched, 'font-mono': row.unknown }">{{ row.name }}</span>
-                  <span v-if="row.library" class="chip ml-1">规则</span>
-                  <span v-else-if="row.unknown" class="chip chip-warn ml-1">未识别</span>
+                  <a v-if="row.editId" :href="'/rule-library?rule=' + encodeURIComponent(row.editId) + '&section=settings'"
+                    target="_blank" rel="noopener" :aria-label="'编辑规则 ' + row.name + '（新标签页）'"
+                    class="relative ml-1 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:underline">
+                    <span class="chip chip-acc">规则</span>
+                  </a>
+                  <span v-else-if="row.library" class="chip ml-1">规则</span>
+                  <span v-else-if="row.unknown && !changed" class="chip chip-warn ml-1">未识别</span>
                 </td>
                 <td class="break-all max-sm:max-w-32 max-sm:text-right"><span v-if="row.action !== '—'" class="text-muted-foreground sm:hidden">→ </span>{{ row.action }}</td>
                 <td v-for="metric in [
@@ -155,7 +160,15 @@ interface Details {
 }
 const details = ref<Details>()
 const matchers = computed(() => details.value?.matchers)
-const rows = computed(() => matchers.value ? matcherRows(matchers.value) : [])
+const changed = computed(() => {
+  const data = matchers.value
+  return !!data?.pushed_at && Date.parse(data.pushed_at) > (data.sample_since_ms ?? range.value.since_ms)
+})
+const rows = computed(() => {
+  const data = matchers.value
+  if (!data) return []
+  return matcherRows(changed.value ? { ...data, matcher_info: undefined } : data)
+})
 const detailLoading = ref(false)
 const detailError = ref('')
 const ratio = (n: number, total: number) => total ? format(n / total * 100, 2) + '%' : '—'

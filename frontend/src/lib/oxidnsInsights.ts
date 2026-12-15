@@ -32,7 +32,7 @@ export interface InsightTimeline extends InsightSample {
 interface MatcherInfo {
   kind: string
   negated?: boolean
-  rule_names?: string[]
+  rules?: { name: string; library_id?: string }[]
   values?: string[]
   inline?: number
   files?: number
@@ -56,11 +56,11 @@ const providerLabels = new Map([
   ['geosite', 'GeoSite'], ['geoip', 'GeoIP'], ['watchdog', 'Agent 探活']
 ])
 
-function conditionName({ kind, values = [], rule_names = [], inline, files, negated }: MatcherInfo) {
+function conditionName({ kind, values = [], rules = [], inline, files, negated }: MatcherInfo) {
   const list = listLabels.get(kind)
   let name: string
   if (list) {
-    const parts = [...rule_names]
+    const parts = rules.map(rule => rule.name)
     if (inline) parts.push(`${list} ${inline} 条`)
     if (files && !values.length) parts.push(`${list} · ${files} 个文件`)
     if (values.length) {
@@ -120,7 +120,9 @@ export function matcherRows(data: MatcherStats) {
     const name = info && conditionName(info)
     return {
       ...row, sequence, order, short, name: name || short, unknown: !name,
-      library: !!info?.rule_names?.length, action: actionName(info?.action)
+      library: !!info?.rules?.length,
+      editId: info?.rules?.length === 1 ? info.rules[0].library_id : undefined,
+      action: actionName(info?.action)
     }
   }).sort((a, b) => sequences.get(a.sequence)! - sequences.get(b.sequence)! ||
     a.order.localeCompare(b.order, 'en', { numeric: true }))

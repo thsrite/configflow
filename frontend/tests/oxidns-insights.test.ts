@@ -86,7 +86,7 @@ describe('OxiDNS insights', () => {
         [tag('4.0.client_ip')]: { kind: 'client_ip', inline: 2, action: '$forward_local' },
         [tag('5.0.qname')]: { kind: 'qname', inline: 3, action: 'refused' },
         [tag('6.0.has_resp')]: { kind: 'has_resp', negated: true, action: 'nxdomain' },
-        [tag('10.0.qname')]: { kind: 'qname', rule_names: ['示例甲', '示例乙'], action: 'proxy' }
+        [tag('10.0.qname')]: { kind: 'qname', rules: [{ name: '示例甲' }, { name: '示例乙' }], action: 'proxy' }
       }
     }
     const rows = matcherRows(data)
@@ -95,26 +95,29 @@ describe('OxiDNS insights', () => {
     expect(rows.filter(row => row.library).map(row => row.name)).toEqual(['示例甲、示例乙'])
   })
 
-  it('warns about a later deployment and keeps the raw tag when opening a renamed rule', async () => {
+  it.each(['2026-01-01T00:00:00Z', '1970-01-01T00:00:02Z'])('hides new rules for older samples, including overlapping deployments at %s', async pushed => {
     const tag = 'qs.match.main.7.0.qname'
     const sample = (name: string, pushed_at: string) => ({
-      ...timeline, pushed_at, matcher_info: { [tag]: { kind: 'qname', rule_names: [name], action: 'direct' } },
+      ...timeline, pushed_at, matcher_info: { [tag]: { kind: 'qname', rules: [{ name, library_id: 'id&1' }], action: 'direct' } },
       stats: [{ tag, checked: 4, matched: 2, query_total: 3 }, { tag: 'qs.match.main.9.1.qname', checked: 1, matched: 0, query_total: 1 }]
     })
-    get.mockResolvedValueOnce({ data: timeline }).mockResolvedValueOnce({ data: sample('示例甲', '2026-01-01T00:00:00Z') })
+    get.mockResolvedValueOnce({ data: timeline }).mockResolvedValueOnce({ data: sample('示例甲', pushed) })
       .mockResolvedValueOnce({ data: timeline }).mockResolvedValueOnce({ data: sample('示例乙', '1970-01-01T00:00:00Z') })
     const wrapper = mount(Insights, { props })
     await flushPromises()
-    expect(wrapper.text()).toContain('配置已变更，名称可能不准')
-    expect(wrapper.text()).toContain('示例甲')
-    expect(wrapper.get('.chip-warn').text()).toBe('未识别')
+    expect(wrapper.text()).toContain('配置已变更')
+    expect(wrapper.text()).toContain('7.0.qname')
+    expect(wrapper.text()).not.toContain('示例甲')
+    expect(wrapper.find('tbody a').exists()).toBe(false)
     expect(wrapper.findAll('tbody button')).toHaveLength(1)
     await wrapper.setProps({ refreshKey: 1 })
     await flushPromises()
     expect(wrapper.text()).not.toContain('配置已变更')
     const row = wrapper.get('tr[title="' + tag + '"]')
     expect(row.text()).toContain('示例乙')
+    expect(wrapper.get('.chip-warn').text()).toBe('未识别')
     expect(row.get('.chip').text()).toBe('规则')
+    expect(row.get('a').attributes('href')).toBe('/rule-library?rule=id%261&section=settings')
     await row.get('button').trigger('click')
     expect(wrapper.emitted('drill')?.[0][0]).toMatchObject({ matcher_tag: tag })
     wrapper.unmount()

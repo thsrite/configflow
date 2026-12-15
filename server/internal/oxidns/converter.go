@@ -35,17 +35,32 @@ func tagForString(prefix, identity string) string { return TagFor(prefix, S(iden
 
 // RuleFileNames returns display names keyed by the generated relative path.
 func RuleFileNames(config *model.Config) map[string]string {
-	p := &Profile{source: config}
 	names := map[string]string{}
+	for path, rule := range RuleFiles(config) {
+		names[path] = rule.Name
+	}
+	return names
+}
+
+// RuleRef identifies the shared rule behind a generated file, if available.
+type RuleRef struct {
+	Name      string `json:"name"`
+	LibraryID string `json:"library_id,omitempty"`
+}
+
+// RuleFiles indexes active rule sets by generated relative path.
+func RuleFiles(config *model.Config) map[string]RuleRef {
+	p := &Profile{source: config}
+	files := map[string]RuleRef{}
 	for _, item := range p.activeItems() {
 		if item.ItemType != "ruleset" || item.Name == "" {
 			continue
 		}
 		for _, part := range rulesetParts(behaviorOf(item)) {
-			names[strings.TrimPrefix(rulePath(item.ID, part), "./")] = item.Name
+			files[strings.TrimPrefix(rulePath(item.ID, part), "./")] = RuleRef{Name: item.Name, LibraryID: item.LibraryRuleID}
 		}
 	}
-	return names
+	return files
 }
 
 // RulePath is the generated resource of one ruleset part, for a stored rule

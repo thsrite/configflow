@@ -253,7 +253,7 @@ func TestMatcherUsesAppliedBundleAndLiveLibraryName(t *testing.T) {
 	for _, name := range []string{"示例分流", "改名后的分流"} {
 		setName(name)
 		r := s.Get(endpoint, admin).WantStatus(200)
-		if !r.Contains(name) || !r.Contains(`"action":"direct"`) || !r.Contains("pushed_at") || r.Contains("private-file") {
+		if !r.Contains(name) || !r.Contains(`"library_id":"source"`) || !r.Contains(`"action":"direct"`) || !r.Contains("pushed_at") || r.Contains("private-file") {
 			t.Fatal(r.Text())
 		}
 	}
