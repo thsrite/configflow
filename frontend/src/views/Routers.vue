@@ -15,11 +15,11 @@
 
     <ListLoadState :loading="loading" :loaded="loaded" :error="listError" @retry="reloadRouters" />
 
-    <div v-if="loaded && embedded && !routers.length" class="py-3">
+    <div v-if="loaded && !listError && embedded && !routers.length" class="py-3">
       <Button class="min-h-11" @click="openCreate"><Plus class="size-4" />添加路由器</Button>
     </div>
 
-    <ul v-else-if="loaded && embedded" aria-label="主路由" class="m-0 list-none divide-y divide-border border-y border-border p-0">
+    <ul v-else-if="loaded && embedded && routers.length" aria-label="主路由" class="m-0 list-none divide-y divide-border border-y border-border p-0">
       <li v-for="router in routers" :key="router.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-x-3">
@@ -62,7 +62,7 @@
       </li>
     </ul>
 
-    <SectionCard v-else-if="loaded && !routers.length" :padded="false">
+    <SectionCard v-else-if="loaded && !listError && !routers.length" :padded="false">
       <EmptyState
         :icon="RouterIcon"
         title="还没有接入路由器"
@@ -75,7 +75,7 @@
       </EmptyState>
     </SectionCard>
 
-    <SectionCard v-else-if="loaded" :padded="false" title="路由器">
+    <SectionCard v-else-if="loaded && routers.length" :padded="false" title="路由器">
       <div class="cf-table-wrap">
         <table class="cf-table cf-mobile-records router-records min-w-[880px]" role="table">
           <thead role="rowgroup">

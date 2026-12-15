@@ -168,11 +168,11 @@
     </InfoNote>
 
     <ListLoadState :loading="rulesLoading" :loaded="rulesLoaded" :error="rulesError" @retry="loadAllRules" />
-    <SectionCard v-if="rulesLoaded && filtering && !displayList.length" class="flex items-center justify-between text-sm">
+    <SectionCard v-if="rulesLoaded && !rulesError && filtering && !displayList.length" class="flex items-center justify-between text-sm">
       没有匹配的规则
       <Button variant="ghost" size="sm" class="text-primary-accent" @click="resetRuleFilters">重置筛选</Button>
     </SectionCard>
-    <SectionCard v-else-if="rulesLoaded && displayList.length === 0" :padded="false">
+    <SectionCard v-else-if="rulesLoaded && !rulesError && displayList.length === 0" :padded="false">
       <EmptyState
         :icon="FileText"
         title="暂无规则"
@@ -186,7 +186,7 @@
     </SectionCard>
 
     <!-- ===== 列表视图 ===== -->
-    <SectionCard v-else-if="rulesLoaded && viewMode === 'list'" :padded="false">
+    <SectionCard v-else-if="rulesLoaded && displayList.length && viewMode === 'list'" :padded="false">
       <div class="max-w-full overflow-x-auto" role="region" aria-label="策略规则列表" tabindex="0">
       <div :class="cn(dnsColumn ? 'min-w-[828px] max-lg:min-w-[668px] xl:min-w-[868px]' : 'min-w-[680px]', 'max-sm:min-w-0')">
       <div
@@ -458,7 +458,7 @@
 
     <!-- ===== 卡片视图 ===== -->
     <div
-      v-else-if="rulesLoaded"
+      v-else-if="rulesLoaded && displayList.length"
       id="sortable-rules"
       ref="rulesContainer"
       class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3 max-md:grid-cols-1"

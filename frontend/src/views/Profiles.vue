@@ -40,7 +40,7 @@
 
     <ListLoadState :loading="loading" :loaded="profilesLoaded" :error="profilesError" @retry="refreshProfiles" />
 
-    <SectionCard v-if="profilesLoaded && !profiles.length" :padded="false">
+    <SectionCard v-if="profilesLoaded && !profilesError && !profiles.length" :padded="false">
       <EmptyState
         :icon="Boxes"
         title="还没有配置空间"
@@ -53,7 +53,7 @@
       </EmptyState>
     </SectionCard>
 
-    <template v-else-if="profilesLoaded && isPhone">
+    <template v-else-if="profilesLoaded && profiles.length && isPhone">
       <Toolbar v-model:search="search" placeholder="搜索配置">
         <template #search-actions>
           <DropdownMenu>
@@ -126,7 +126,7 @@
       </SectionCard>
     </template>
 
-    <div v-else-if="profilesLoaded" class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4 max-md:grid-cols-1 max-sm:gap-2">
+    <div v-else-if="profilesLoaded && profiles.length" class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4 max-md:grid-cols-1 max-sm:gap-2">
       <div
         v-for="(profile, index) in profiles"
         :key="profile.id"
@@ -526,7 +526,7 @@ const { profiles, loading, scopedRequests, activeProfileId, switchProfile } = pr
 const { loaded: profilesLoaded, error: profilesError, run: readProfiles } = useListLoad('加载配置空间失败')
 // 列表由共享 store 写入，进入页面时可能已经读取过。
 profilesLoaded.value = profiles.value.length > 0
-const refreshProfiles = () => readProfiles(profileStore.refreshProfiles, () => {})
+const refreshProfiles = () => readProfiles(profileStore.refreshProfiles)
 const search = ref('')
 const bindingFilter = ref('全部')
 const expandedId = ref('')

@@ -30,7 +30,7 @@
     </Alert>
 
     <ListLoadState :loading="agentsLoading" :loaded="agentsLoaded" :error="agentsError" @retry="loadAgents" />
-    <SectionCard v-if="agentsLoaded && agents.length === 0" :padded="false">
+    <SectionCard v-if="agentsLoaded && !agentsError && agents.length === 0" :padded="false">
       <EmptyState
         :icon="Server"
         title="暂无 Agent"
@@ -43,7 +43,7 @@
       </EmptyState>
     </SectionCard>
 
-    <template v-else-if="agentsLoaded">
+    <template v-else-if="agentsLoaded && agents.length">
       <div v-if="phone" class="flex items-center justify-between gap-1">
         <Segmented v-model="statusFilter" :options="statusOptions" label="设备状态" />
         <span class="text-xs text-muted-foreground">按设备查看</span>
