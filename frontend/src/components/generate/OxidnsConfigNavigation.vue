@@ -2,10 +2,9 @@
 export interface OxidnsNavigationItem {
   id: string
   label: string
+  displayName?: string
   code?: string
   children?: OxidnsNavigationItem[]
-  kind?: 'section' | 'entry'
-  defaultExpanded?: boolean
   available?: boolean
   help?: string
   disabled?: boolean
@@ -14,132 +13,85 @@ export interface OxidnsNavigationItem {
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Search, X } from '@lucide/vue'
+import { ChevronRight, Plus, Search, X } from '@lucide/vue'
+import FieldHelp from '@/components/common/FieldHelp.vue'
 import { Input } from '@/components/ui/input'
-import OxidnsConfigNavigationItem from './OxidnsConfigNavigationItem.vue'
 
 const props = defineProps<{
   items: OxidnsNavigationItem[]
   selectedId: string
-  configuredFirst?: boolean
   disabled?: boolean
 }>()
 const emit = defineEmits<{ select: [id: string] }>()
-
-const search = ref('')
-const expanded = ref(new Set<string>())
-const knownIds = new Set<string>()
-const query = computed(() => search.value.trim().toLocaleLowerCase())
-
-function pathTo(items: OxidnsNavigationItem[], id: string): OxidnsNavigationItem[] {
-  for (const item of items) {
-    if (item.id === id) return [item]
-    const childPath = pathTo(item.children || [], id)
-    if (childPath.length) return [item, ...childPath]
-  }
-  return []
+const search = defineModel<string>('search', { default: '' })
+const query = computed(() => search.value.trim().toLowerCase())
+const limit = ref(20)
+const results = ref<HTMLElement>()
+const categories = ref<HTMLElement>()
+function contains(item: OxidnsNavigationItem): boolean {
+  return item.id === props.selectedId || !!item.children?.some(contains)
 }
-const selectedPath = computed(() => pathTo(props.items, props.selectedId))
-const ancestorIds = computed(() => new Set(selectedPath.value.slice(0, -1).map(item => item.id)))
-const currentPath = computed(() => selectedPath.value.map(item => item.label).join(' / '))
-
-watch(() => props.items, items => {
-  const currentIds = new Set<string>()
-  const next = new Set(expanded.value)
-  function visit(nodes: OxidnsNavigationItem[], depth: number) {
-    for (const item of nodes) {
-      currentIds.add(item.id)
-      if (!knownIds.has(item.id) && depth < 2 && item.children?.length && item.defaultExpanded !== false) next.add(item.id)
-      visit(item.children || [], depth + 1)
+const current = computed(() => props.items.find(contains))
+const matches = computed(() => {
+  const found: { item: OxidnsNavigationItem; path: string }[] = []
+  function visit(items: OxidnsNavigationItem[], parents: string[], blocked = false) {
+    for (const item of items) {
+      if ([item.label, item.displayName, item.code, item.available ? item.help : undefined].some(text => text?.toLowerCase().includes(query.value))) {
+        found.push({ item: blocked ? { ...item, disabled: true } : item, path: [...parents, item.code].filter(Boolean).join(' / ') })
+      }
+      if (item.children) visit(item.children, [...parents, item.label], blocked || item.disabled)
     }
   }
-  visit(items, 0)
-  for (const id of next) if (!currentIds.has(id)) next.delete(id)
-  knownIds.clear()
-  for (const id of currentIds) knownIds.add(id)
-  expanded.value = next
-}, { immediate: true, deep: true })
-
-watch(() => selectedPath.value.map(item => item.id).join('\u0000'), () => {
-  expanded.value = new Set([...expanded.value, ...ancestorIds.value])
-}, { immediate: true })
-
-function filterItems(items: OxidnsNavigationItem[]): OxidnsNavigationItem[] {
-  return items.flatMap(item => {
-    const ownMatch = `${item.label} ${item.code || ''} ${item.help || ''}`.toLocaleLowerCase().includes(query.value)
-    const children = filterItems(item.children || [])
-    if (!ownMatch && !children.length) return []
-    return [{ ...item, children: ownMatch ? item.children : children }]
-  })
-}
-const showAvailable = ref(false)
-function configuredOnly(items: OxidnsNavigationItem[]): OxidnsNavigationItem[] {
-  return items.filter(item => !item.available).map(item =>
-    item.children ? { ...item, children: configuredOnly(item.children) } : item)
-}
-const visibleItems = computed(() => {
-  if (query.value) return filterItems(props.items)
-  return props.configuredFirst && !showAvailable.value ? configuredOnly(props.items) : props.items
+  if (query.value) visit(props.items, [])
+  return found
 })
-
-function toggle(id: string) {
-  if (props.disabled || query.value) return
-  const next = new Set(expanded.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  expanded.value = next
-}
-function select(id: string) {
-  if (!props.disabled) emit('select', id)
+watch(query, () => {
+  limit.value = 20
+  if (results.value) results.value.scrollTop = 0
+})
+watch([() => current.value?.id, () => !!query.value], () => {
+  if (!query.value) categories.value?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}, { flush: 'post' })
+function select(item: OxidnsNavigationItem) {
+  if (props.disabled || item.disabled) return
+  search.value = ''
+  emit('select', item.id)
 }
 </script>
 
 <template>
-  <nav aria-label="OxiDNS 配置目录" class="flex min-h-0 min-w-0 flex-col gap-3">
-    <div class="relative shrink-0">
-      <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-      <Input
-        v-model="search"
-        aria-label="搜索配置目录"
-        placeholder="搜索名称或参数路径…"
-        class="min-h-11 pl-8 pr-9 text-xs md:min-h-9 [@media(pointer:coarse)]:min-h-11"
-        :disabled="disabled"
-      />
-      <button
-        v-if="search"
-        type="button"
-        aria-label="清空目录搜索"
-        class="absolute right-0 top-0 flex size-11 items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary-accent disabled:pointer-events-none disabled:opacity-50 md:size-9 [@media(pointer:coarse)]:size-11"
-        :disabled="disabled"
-        @click="search = ''"
-      >
-        <X class="size-3.5" aria-hidden="true" />
-      </button>
+  <div aria-label="完整参数表单" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border max-sm:rounded-none max-sm:border-x-0">
+    <div class="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1.5">
+      <div class="relative min-w-0 flex-1 md:max-w-lg">
+        <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input v-model="search" class="bg-card pr-11 pl-9" aria-label="搜索全部参数" placeholder="搜索参数、路径或插件" @keydown.esc.stop="search = ''" />
+        <button v-if="search" type="button" aria-label="清空参数搜索" class="absolute top-1/2 right-0 flex size-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="search = ''"><X class="size-4" /></button>
+      </div>
     </div>
-    <button v-if="configuredFirst && !query" type="button" class="min-h-11 shrink-0 rounded-md px-2 text-left text-xs text-primary-accent hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary-accent focus-visible:outline-none disabled:opacity-50 md:min-h-9 pointer-coarse:min-h-11" :disabled="disabled" :aria-pressed="showAvailable" @click="showAvailable = !showAvailable">
-      {{ showAvailable ? '只看已配置' : '显示未配置的功能' }}
-    </button>
-    <p v-if="currentPath" class="px-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]" aria-label="当前配置位置">
-      <span class="sr-only">当前位置：</span>{{ currentPath }}
-    </p>
-    <div class="min-h-0 overflow-y-auto overscroll-contain pr-1">
-      <ul v-if="visibleItems.length" class="space-y-1">
-        <OxidnsConfigNavigationItem
-          v-for="item in visibleItems"
-          :key="item.id"
-          :item="item"
-          :selected-id="selectedId"
-          :ancestor-ids="ancestorIds"
-          :expanded="expanded"
-          :search-active="Boolean(query)"
-          :disabled="disabled"
-          @select="select"
-          @toggle="toggle"
-        />
-      </ul>
-      <p v-else role="status" class="px-2 py-5 text-center text-xs text-muted-foreground">
-        {{ query ? '没有匹配的配置分组' : '暂无配置分组' }}
-      </p>
+    <div v-if="query" ref="results" class="min-h-0 flex-1 overflow-y-auto px-3 py-2 md:px-5" aria-label="参数搜索结果">
+      <slot name="results" :has-groups="!!matches.length" />
+      <h4 v-if="matches.length" class="py-2 text-xs font-medium text-muted-foreground">相关分组与插件</h4>
+      <div v-for="{ item, path } in matches.slice(0, limit)" :key="item.id" class="flex min-w-0 items-center gap-1">
+        <button type="button" :disabled="disabled || item.disabled"
+          class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] wrap-anywhere hover:bg-accent disabled:opacity-50"
+          :aria-label="(item.available ? '添加 ' : '编辑 ') + item.label + (item.code ? '（' + item.code + '）' : '')" @click="select(item)">
+          <span class="min-w-0 flex-1">{{ item.label }}<span class="block text-xs text-muted-foreground">{{ path }}</span></span>
+          <template v-if="item.available"><Plus class="size-4" />添加</template>
+          <ChevronRight v-else class="size-4 text-muted-foreground" />
+        </button>
+        <FieldHelp v-if="item.help" :label="item.label" :text="item.help" />
+      </div>
+      <button v-if="matches.length > limit" class="min-h-11 text-xs text-primary-accent" @click="limit += 20">更多分组（剩余 {{ matches.length - limit }} 项）</button>
+      <p v-if="!matches.length && !$slots.results" role="status" class="py-5 text-center text-xs text-muted-foreground">没有匹配的配置分组</p>
     </div>
-  </nav>
+    <div v-show="!query" class="flex min-h-0 min-w-0 flex-1 max-md:flex-col">
+      <nav ref="categories" aria-label="参数分类" class="flex shrink-0 gap-1 overflow-auto border-border bg-muted/20 max-md:border-b max-md:px-2 md:w-40 md:flex-col md:border-r md:p-2">
+        <button v-for="item in items" :key="item.id" type="button" :disabled="disabled || item.disabled" :aria-current="item.id === current?.id ? 'true' : undefined"
+          class="min-h-11 shrink-0 px-2 text-left text-[13px] whitespace-nowrap hover:text-primary-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:rounded-md md:px-3 md:pointer-fine:min-h-9"
+          :class="item.id === current?.id ? 'font-semibold text-primary-accent max-md:border-b-2 max-md:border-primary-accent md:bg-primary-soft' : 'text-muted-foreground'"
+          @click="select(item)">{{ item.label }}</button>
+      </nav>
+      <slot />
+    </div>
+  </div>
 </template>

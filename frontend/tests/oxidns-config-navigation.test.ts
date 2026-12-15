@@ -5,7 +5,7 @@ import OxidnsConfigNavigation, { type OxidnsNavigationItem } from '@/components/
 function fixture(): OxidnsNavigationItem[] {
   return [
     {
-      id: 'globals', label: '全局参数', kind: 'section', children: [
+      id: 'globals', label: '全局参数', children: [
         {
           id: 'api', label: '管理 API', code: 'api', children: [
             {
@@ -19,67 +19,47 @@ function fixture(): OxidnsNavigationItem[] {
         { id: 'log', label: '日志', code: 'log', children: [{ id: 'rotation', label: '日志轮转', code: 'log.rotation' }] },
       ],
     },
-    { id: 'plugins', label: '插件', kind: 'section', code: 'plugins', children: [{ id: 'forward', label: 'forward_local', code: 'plugins[1]' }] },
+    { id: 'plugins', label: '插件', code: 'plugins', children: [{ id: 'forward', label: 'forward_local', code: 'plugins[1]' }] },
   ]
 }
 const button = (wrapper: ReturnType<typeof mount>, label: string) => wrapper.get(`button[aria-label="${label}"]`)
 
 describe('OxiDNS configuration directory', () => {
-  it('finds deep groups by label or native path while retaining and expanding ancestors', async () => {
-    const wrapper = mount(OxidnsConfigNavigation, { props: { items: fixture(), selectedId: 'globals' } })
-    expect(wrapper.find('[aria-label="编辑 身份认证（api.http.auth）"]').exists()).toBe(false)
+  it('searches by label and path without drilling through nested groups or losing the original selection', async () => {
+    const items = fixture()
+    const before = structuredClone(items)
+    const wrapper = mount(OxidnsConfigNavigation, { props: { items, selectedId: 'rotation' } })
+    const active = () => wrapper.get('[aria-current=true]').text()
+    expect(active()).toBe('全局参数')
     for (const query of ['身份认证', 'API.HTTP.AUTH']) {
       await wrapper.get('input').setValue(query)
-      for (const label of ['全局参数', '管理 API（api）', 'HTTP 服务（api.http）', '身份认证（api.http.auth）']) {
-        expect(button(wrapper, `编辑 ${label}`).exists()).toBe(true)
-      }
-      expect(wrapper.find('[aria-label="编辑 日志（log）"]').exists()).toBe(false)
+      const result = button(wrapper, '编辑 身份认证（api.http.auth）')
+      expect(result.text()).toContain('全局参数 / 管理 API / HTTP 服务 / api.http.auth')
       expect(wrapper.find('[aria-label="编辑 WebUI（api.http.webui）"]').exists()).toBe(false)
     }
     await wrapper.get('input').setValue('找不到')
     expect(wrapper.get('[role="status"]').text()).toBe('没有匹配的配置分组')
-    await button(wrapper, '清空目录搜索').trigger('click')
-    expect(button(wrapper, '编辑 日志（log）').exists()).toBe(true)
+    await button(wrapper, '清空参数搜索').trigger('click')
+    expect(active()).toBe('全局参数')
     expect(wrapper.emitted('select')).toBeUndefined()
-  })
-
-  it('keeps choosing and expanding groups independent without mutating input configuration', async () => {
-    const items = fixture()
-    const before = structuredClone(items)
-    const wrapper = mount(OxidnsConfigNavigation, { props: { items, selectedId: 'globals' } })
-    await button(wrapper, '收起 管理 API（api）').trigger('click')
-    expect(wrapper.find('[aria-label="编辑 HTTP 服务（api.http）"]').exists()).toBe(false)
-    expect(wrapper.emitted('select')).toBeUndefined()
-    await button(wrapper, '编辑 管理 API（api）').trigger('click')
-    expect(wrapper.emitted('select')).toEqual([['api']])
-    expect(wrapper.find('[aria-label="编辑 HTTP 服务（api.http）"]').exists()).toBe(false)
-    await button(wrapper, '展开 管理 API（api）').trigger('click')
-    expect(button(wrapper, '编辑 HTTP 服务（api.http）').exists()).toBe(true)
     expect(items).toEqual(before)
   })
 
-  it('reveals the selected item and its full ancestor path when selection changes', async () => {
-    const wrapper = mount(OxidnsConfigNavigation, { props: { items: fixture(), selectedId: 'globals' } })
-    await button(wrapper, '收起 全局参数').trigger('click')
-    await wrapper.setProps({ selectedId: 'auth' })
-    expect(button(wrapper, '编辑 身份认证（api.http.auth）').attributes('aria-current')).toBe('true')
-    expect(wrapper.get('[aria-label="当前配置位置"]').text()).toBe('当前位置：全局参数 / 管理 API / HTTP 服务 / 身份认证')
-    expect(wrapper.findAll('[data-contains-selection]')).toHaveLength(3)
-    expect(wrapper.find('[role="tree"]').exists()).toBe(false)
-  })
-
-  it('reflects renamed and removed entries and disables navigation when editing is unavailable', async () => {
+  it('switches categories in one click and reflects a renamed instance in search', async () => {
     const items = fixture()
     const wrapper = mount(OxidnsConfigNavigation, { props: { items, selectedId: 'forward' } })
+    expect(wrapper.get('[aria-current=true]').text()).toBe('插件')
+    const groups = wrapper.get('[aria-label="参数分类"]').findAll('button')
+    expect(groups).toHaveLength(2)
+    await groups[0].trigger('click')
+    expect(wrapper.emitted('select')).toEqual([['globals']])
     items[1].children![0].label = 'forward_remote'
-    await wrapper.setProps({ items: structuredClone(items) })
-    expect(button(wrapper, '编辑 forward_remote（plugins[1]）').attributes('aria-current')).toBe('true')
-    await wrapper.setProps({ disabled: true })
-    expect(wrapper.findAll('button').every(node => node.attributes('disabled') !== undefined)).toBe(true)
-    await button(wrapper, '编辑 插件（plugins）').trigger('click')
-    expect(wrapper.emitted('select')).toBeUndefined()
-    await wrapper.setProps({ items: [] })
-    expect(wrapper.text()).toContain('暂无配置分组')
+    await wrapper.setProps({ items: structuredClone(items), selectedId: 'auth' })
+    expect(wrapper.get('[aria-current=true]').text()).toBe('全局参数')
+    await wrapper.get('input').setValue('forward_remote')
+    await button(wrapper, '编辑 forward_remote（plugins[1]）').trigger('click')
+    expect(wrapper.emitted('select')?.at(-1)).toEqual(['forward'])
+    expect(wrapper.get('input').element.value).toBe('')
   })
 
   it('searches and selects a 24-level configuration with a long unbroken tag', async () => {
@@ -98,26 +78,24 @@ describe('OxiDNS configuration directory', () => {
     await button(wrapper, targetLabel).trigger('click')
     expect(wrapper.emitted('select')).toEqual([['deep-target']])
     await wrapper.setProps({ selectedId: 'deep-target' })
-    await button(wrapper, '清空目录搜索').trigger('click')
-    expect(button(wrapper, targetLabel).attributes('aria-current')).toBe('true')
-    expect(wrapper.get('[aria-label="当前配置位置"]').text()).toBe(`当前位置：${[...labels, longTag].join(' / ')}`)
+    expect(wrapper.get('input').element.value).toBe('')
+    expect(wrapper.get('[aria-current=true]').text()).toBe('分组 1')
     expect(items).toEqual(before)
   })
 
   it('shows an unconfigured capability as an add action and emits its identifier without changing the catalog', async () => {
     const items: OxidnsNavigationItem[] = [{
-      id: 'caching', label: '缓存', kind: 'section', code: '1 已配置 · 1 未配置', children: [
+      id: 'caching', label: '缓存', code: '1 已配置 · 1 未配置', children: [
         { id: 'cache-existing', label: 'lazy_cache', code: 'cache' },
         { id: 'add-reverse', label: '反向查询缓存', code: 'reverse_lookup', available: true },
       ],
     }]
     const before = structuredClone(items)
     const wrapper = mount(OxidnsConfigNavigation, { props: { items, selectedId: 'cache-existing' } })
+    await wrapper.get('input').setValue('reverse_lookup')
     const add = button(wrapper, '添加 反向查询缓存（reverse_lookup）')
-    expect(add.text()).toContain('未配置')
-    expect(button(wrapper, '编辑 缓存（1 已配置 · 1 未配置）').text()).toContain('1 已配置 · 1 未配置')
-    expect(button(wrapper, '编辑 lazy_cache（cache）').text()).not.toContain('未配置')
-    expect(add.element.parentElement?.querySelector('svg.lucide-plus')).not.toBeNull()
+    expect(add.text()).toContain('添加')
+    expect(add.element.querySelector('svg.lucide-plus')).not.toBeNull()
     await add.trigger('click')
     expect(wrapper.emitted('select')).toEqual([['add-reverse']])
     expect(items).toEqual(before)
@@ -126,20 +104,16 @@ describe('OxiDNS configuration directory', () => {
 
   it('honors collapsed categories while revealing a matching available capability by its explanation', async () => {
     const items: OxidnsNavigationItem[] = [{
-      id: 'integrations', label: '特色功能', kind: 'section', defaultExpanded: false, children: [
+      id: 'integrations', label: '特色功能', children: [
         { id: 'add-router', label: 'RouterOS 地址列表', available: true, help: '将解析结果同步到路由器地址列表。' },
       ],
     }]
     const wrapper = mount(OxidnsConfigNavigation, { props: { items, selectedId: 'elsewhere' } })
-    expect(button(wrapper, '展开 特色功能').attributes('aria-expanded')).toBe('false')
     expect(wrapper.find('[aria-label="添加 RouterOS 地址列表"]').exists()).toBe(false)
     await wrapper.get('input').setValue('路由器')
     await button(wrapper, '添加 RouterOS 地址列表').trigger('click')
     expect(wrapper.emitted('select')).toEqual([['add-router']])
-    await button(wrapper, '清空目录搜索').trigger('click')
     expect(wrapper.find('[aria-label="添加 RouterOS 地址列表"]').exists()).toBe(false)
-    await button(wrapper, '展开 特色功能').trigger('click')
-    expect(button(wrapper, '添加 RouterOS 地址列表').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -150,7 +124,9 @@ describe('OxiDNS configuration directory', () => {
       { id: 'disabled-category', label: '禁用分类', disabled: true, children: [{ id: 'disabled-child', label: '子功能', available: true }] },
     ]
     const wrapper = mount(OxidnsConfigNavigation, { props: { items, selectedId: 'elsewhere' } })
-    for (const label of ['添加 未开放功能', '编辑 禁用分类', '收起 禁用分类', '添加 子功能']) {
+    expect(wrapper.get('[aria-label="参数分类"]').findAll('button')[2].attributes('disabled')).toBeDefined()
+    await wrapper.get('input').setValue('功能')
+    for (const label of ['添加 未开放功能', '添加 子功能']) {
       expect(button(wrapper, label).attributes('disabled')).toBeDefined()
       await button(wrapper, label).trigger('click')
     }
@@ -169,6 +145,7 @@ describe('OxiDNS configuration directory', () => {
       attachTo: document.body,
     })
     try {
+      await wrapper.get('input').setValue('缓存')
       const help = button(wrapper, '缓存说明')
       expect(help.element.parentElement?.closest('button')).toBeNull()
       await help.trigger('click')
