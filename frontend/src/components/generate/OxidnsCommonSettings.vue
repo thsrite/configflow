@@ -5,7 +5,7 @@
         <TabsList variant="page" class="h-auto min-w-0 flex-1 justify-start gap-0.5 overflow-x-auto rounded-none border-b border-border bg-muted/30 p-2 max-sm:gap-2 max-sm:px-1.5!">
           <TabsTrigger v-for="item in tabs" :key="item.value" :value="item.value" class="h-11 min-h-11 flex-none px-3 text-xs md:flex-1 max-sm:rounded-none max-sm:text-muted-foreground max-sm:data-[state=active]:font-semibold" :disabled="disabled">{{ item.label }}</TabsTrigger>
         </TabsList>
-        <DropdownMenu>
+        <DropdownMenu :modal="true">
           <DropdownMenuTrigger as-child>
             <Button type="button" variant="ghost" size="icon" class="size-11 md:hidden" aria-label="全部设置分类" :disabled="disabled">
               <ChevronDown aria-hidden="true" />

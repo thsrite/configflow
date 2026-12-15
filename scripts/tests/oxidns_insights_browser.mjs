@@ -86,7 +86,7 @@ try {
     server: { host: '127.0.0.1', port: 0, fs: { allow: [directory, frontend] } }, logLevel: 'warn' })
   await server.listen()
   browser = await chromium.launch({ headless: true })
-  for (const width of [1220, 1360, 375]) {
+  for (const width of [1220, 1360, 375, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 950 }, reducedMotion: 'reduce', timezoneId: 'Asia/Shanghai', locale: 'zh-CN' })
     page.setDefaultTimeout(10000)
     page.on('pageerror', error => console.error(error.message))
@@ -95,6 +95,12 @@ try {
     await matcher.waitFor()
     await page.evaluate(() => document.fonts.ready)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    if (width < 640) {
+      const periods = page.getByRole('group', { name: '查询时间范围' })
+      const sizes = await periods.getByRole('button').evaluateAll(els => els.map(e => e.getBoundingClientRect().toJSON()))
+      assert.equal(sizes.length, 5)
+      assert.ok(sizes.every(b => b.width >= 44 && b.height >= 44 && b.y === sizes[0].y), JSON.stringify(sizes))
+    }
     if (width === 1220) await page.locator('main').screenshot({ path: resolve(root, 'doc/img/guide/oxidns-insights.png') })
     if (width !== 1220) {
       const card = page.locator('section').filter({ has: matcher })
@@ -172,7 +178,7 @@ try {
     }
     await matcher.click()
     assert.equal(await page.evaluate(() => window.drill.matcher_tag), 'qs.match.sequence_main.4.0.qname')
-    await page.getByText('指定日期').click()
+    await page.getByRole('button', { name: '指定日期' }).click()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.getByLabel('开始时间').fill('2026-12-07T09:00:12')
     await page.getByLabel('结束时间').fill('2026-12-08T10:00:12')

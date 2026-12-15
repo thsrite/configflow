@@ -5,21 +5,21 @@
     </PageHeader>
     <Tabs keep-visited :model-value="tab" class="min-w-0" @update:model-value="changeTab(String($event))">
       <div class="mb-4 flex items-center gap-2 max-sm:mb-1">
-      <TabsList variant="page" class="min-h-11 min-w-0">
-        <TabsTrigger value="general" class="min-h-11 px-4 max-sm:px-2">常规</TabsTrigger>
-        <TabsTrigger value="tasks" class="min-h-11 px-4 max-sm:px-2">
-          定时任务
-          <span v-if="failedTasks" class="chip chip-bad num ml-1.5 px-1.5" :aria-label="`${failedTasks} 个任务失败`">{{ failedTasks }}</span>
-        </TabsTrigger>
-      </TabsList>
-      <DropdownMenu v-if="tab === 'general'">
-        <DropdownMenuTrigger as-child>
-          <Button variant="ghost" class="ml-auto min-h-11 text-xs">跳转分区<ChevronDown /></Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" @close-auto-focus="focusSection">
-          <DropdownMenuItem v-for="(title, id) in sections" :key="id" class="min-h-11" @select="sectionTarget = id">{{ title }}</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+        <TabsList variant="page" class="min-h-11 min-w-0">
+          <TabsTrigger value="general" class="min-h-11 px-4 max-sm:px-2">常规</TabsTrigger>
+          <TabsTrigger value="tasks" class="min-h-11 px-4 max-sm:px-2">
+            定时任务
+            <span v-if="failedTasks" class="chip chip-bad num ml-1.5 px-1.5" :aria-label="`${failedTasks} 个任务失败`">{{ failedTasks }}</span>
+          </TabsTrigger>
+        </TabsList>
+        <DropdownMenu v-if="tab === 'general'">
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" class="ml-auto min-h-11 text-xs">跳转分区<ChevronDown /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" @close-auto-focus="focusSection">
+            <DropdownMenuItem v-for="(title, id) in sections" :key="id" class="min-h-11" @select="sectionTarget = id">{{ title }}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       <TabsContent value="tasks" class="mt-0 min-w-0">
         <ScheduledTasks />

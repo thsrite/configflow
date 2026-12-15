@@ -83,7 +83,20 @@ try {
     const hostsTab = page.getByRole('tab', { name: 'Hosts', exact: true })
     await hostsTab.waitFor({timeout: 30000})
     assert.ok(await hostsTab.evaluate(el => el.getBoundingClientRect().right <= innerWidth))
-    await hostsTab.click()
+    if (width < 768) {
+      const categories = page.getByRole('button', { name: '全部设置分类' })
+      await categories.click()
+      await page.getByRole('menuitem', { name: '高级', exact: true }).click()
+      const active = page.getByRole('tab', { name: '高级', selected: true })
+      await active.waitFor()
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[role=tab][aria-selected=true][data-value=advanced]') ||
+          [...document.querySelectorAll('[role=tab][aria-selected=true]')].find(e => e.textContent === '高级')
+        return el && el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right + 1
+      })
+      await categories.click()
+      await page.getByRole('menuitem', { name: 'Hosts', exact: true }).click()
+    } else await hostsTab.click()
     const hosts = page.getByRole('region', { name: '自定义 Hosts' })
     await hosts.waitFor()
     assert.equal(await page.locator('#oxi-custom_hosts').inputValue(), '192.0.2.20 printer.example.com printer')
