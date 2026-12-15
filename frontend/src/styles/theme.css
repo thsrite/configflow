@@ -30,6 +30,8 @@
 /* 深色为默认主题 */
 :root,
 :root[data-theme='dark'] {
+  /* 日志终端在浅色与深色下都使用炭黑底。 */
+  --terminal-muted: #969185;
   --background: #191817;
   --foreground: #f0eee6;
 
@@ -91,7 +93,7 @@
   /* 浅色下实心按钮用白字，对比 4.6:1 */
   --primary: #b9583a;
   --primary-foreground: #ffffff;
-  --primary-accent: #b0512f;
+  --primary-accent: #a3492b;
 
   --secondary: #efece3;
   --secondary-foreground: var(--foreground);

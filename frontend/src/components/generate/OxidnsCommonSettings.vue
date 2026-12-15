@@ -1,9 +1,23 @@
 <template>
   <section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border max-sm:text-foreground max-sm:rounded-none max-sm:border-0" aria-label="OxiDNS 常用设置">
     <Tabs v-model="tab" class="flex min-h-0 flex-1 flex-col gap-0">
-      <TabsList variant="page" class="h-auto w-full shrink-0 justify-start gap-0.5 overflow-x-auto rounded-none border-b border-border bg-muted/30 p-2 max-sm:gap-2 max-sm:px-1.5!">
-        <TabsTrigger v-for="item in tabs" :key="item.value" :value="item.value" class="h-11 min-h-11 flex-none px-3 text-xs md:flex-1 max-sm:rounded-none max-sm:text-muted-foreground max-sm:data-[state=active]:font-semibold" :disabled="disabled">{{ item.label }}</TabsTrigger>
-      </TabsList>
+      <div ref="tabBar" class="flex min-w-0 shrink-0 items-center">
+        <TabsList variant="page" class="h-auto min-w-0 flex-1 justify-start gap-0.5 overflow-x-auto rounded-none border-b border-border bg-muted/30 p-2 max-sm:gap-2 max-sm:px-1.5!">
+          <TabsTrigger v-for="item in tabs" :key="item.value" :value="item.value" class="h-11 min-h-11 flex-none px-3 text-xs md:flex-1 max-sm:rounded-none max-sm:text-muted-foreground max-sm:data-[state=active]:font-semibold" :disabled="disabled">{{ item.label }}</TabsTrigger>
+        </TabsList>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button type="button" variant="ghost" size="icon" class="size-11 md:hidden" aria-label="全部设置分类" :disabled="disabled">
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem v-for="item in tabs" :key="item.value" class="min-h-11"
+              :class="{ 'text-primary-accent': tab === item.value }" :aria-current="tab === item.value ? 'true' : undefined"
+              @select="tab = item.value">{{ item.label }}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 md:p-5" :class="tab === 'upstreams' && 'max-sm:pt-0'">
         <TabsContent v-if="visitedTabs.has('core')" force-mount value="core" class="mt-0 space-y-5 data-[state=inactive]:hidden">
           <div class="flex flex-wrap items-center gap-1">
@@ -68,7 +82,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { reactive, ref, watch, computed, nextTick, onUnmounted } from 'vue'
+import { reactive, ref, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import OxidnsUpstreams from './OxidnsUpstreams.vue'
 import { upstreamSources } from '@/lib/oxidnsUpstreamStrategy'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
@@ -78,6 +92,7 @@ import type { OxidnsMatchTarget } from '@/lib/oxidnsMatchActions'
 import OxidnsFields, { type OxidnsFieldCapability } from './OxidnsFields.vue'
 import OxidnsMatchEditor from './OxidnsMatchEditor.vue'
 import FieldHelp from '@/components/common/FieldHelp.vue'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Label } from '@/components/ui/label'
@@ -96,6 +111,13 @@ const tab = ref(props.initialFeature === 'api' ? 'access'
 // mounted so drafts and field errors survive switching away.
 const visitedTabs = reactive(new Set([tab.value]))
 watch(tab, value => visitedTabs.add(value))
+const tabBar = ref<HTMLElement>()
+function revealTab() {
+  const active = tabBar.value?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+  active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
+onMounted(revealTab)
+watch(tab, revealTab, { flush: 'post' })
 const openedFeatures = reactive(new Set(props.initialFeature ? [props.initialFeature] : []))
 const customReason = '当前配置使用自定义结构，请通过完整参数编辑，现有内容会保留。'
 const coreFields = sourceCoreFields

@@ -57,7 +57,7 @@ function onOpenAutoFocus(event: Event) {
           class="absolute top-4 right-4 p-0.5 transition-colors rounded-md hover:bg-secondary"
         >
           <X class="w-4 h-4" />
-          <span class="sr-only">Close</span>
+          <span class="sr-only">关闭</span>
         </DialogClose>
       </DialogContent>
     </DialogOverlay>

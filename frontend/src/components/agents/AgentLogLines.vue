@@ -107,7 +107,7 @@ defineExpose({ scrollToBottom })
   align-items: center;
   gap: 0.625rem;
   padding: 0.5rem 1rem 0.25rem;
-  color: #7c786e;
+  color: var(--terminal-muted);
   font-size: 11px;
 }
 
@@ -146,7 +146,7 @@ defineExpose({ scrollToBottom })
 
 .log-time {
   grid-area: time;
-  color: #7c786e;
+  color: var(--terminal-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -201,7 +201,7 @@ defineExpose({ scrollToBottom })
 }
 
 .lv-TRACE {
-  color: #7c786e;
+  color: var(--terminal-muted);
 }
 
 .lv-DEBUG {

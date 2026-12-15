@@ -40,9 +40,13 @@
       配置的 log-level 是 silent，日志文件不记录内容；实时日志不受影响，默认按 info 显示。
     </p>
     <p v-if="error" role="alert" class="mb-3 break-words text-sm text-destructive-accent">
-      {{ error }}<span v-if="updatedAt"> 当前保留上次读取的日志。</span>
+      {{ missingAgent ? '未找到这台 Agent，请检查设备是否已移除。' : error }}<span v-if="updatedAt"> 当前保留上次读取的日志。</span>
     </p>
 
+    <details v-if="missingAgent" class="mb-3 text-xs text-muted-foreground">
+      <summary class="cursor-pointer">原始错误</summary>
+      <p class="break-words">{{ error }}</p>
+    </details>
     <SectionCard v-if="mode === 'live' && liveUnsupported">
       <EmptyState :icon="FileText" title="需要升级 Agent" :description="liveUnsupported">
         <Button variant="outline" class="min-h-11" as-child><RouterLink to="/agents">前往升级 Agent</RouterLink></Button>
@@ -103,6 +107,7 @@ const sourceId = ref('')
 const legacy = ref(false)
 const text = ref('')
 const error = ref('')
+const missingAgent = computed(() => /^agent not found[.!]?$/i.test(error.value.trim()))
 const loading = ref(false)
 const paused = ref(false)
 const follow = ref(true)

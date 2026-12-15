@@ -236,8 +236,8 @@
               class="absolute inset-0 grid place-content-center gap-2.5 bg-background/70 px-4 text-center text-muted-foreground max-md:relative max-md:min-h-40 max-md:py-4 max-sm:min-h-28 max-sm:gap-1"
             >
               <BrandMark class="mx-auto size-11 text-primary max-sm:hidden" />
-              <b class="font-display text-[24px] font-medium text-foreground/80 max-sm:font-sans max-sm:text-base">{{ error ? '生成失败' : generationBlock ? (selectedAgent ? '等待设备就绪' : '选择配置用途') : '准备就绪' }}</b>
-              <span class="text-[12.5px] [overflow-wrap:anywhere]">{{ error || generationBlock || (isPhone ? '点「生成」预览最终配置。' : `按「生成」开始编译，或 ${metaKey} + Enter`) }}</span>
+              <b class="font-display text-[24px] font-medium text-foreground/80 max-sm:font-sans max-sm:text-base">{{ error ? '生成失败' : generationBlock ? '配置预览' : '准备就绪' }}</b>
+              <span class="text-[12.5px] [overflow-wrap:anywhere]">{{ error || (generationBlock ? `生成后可在这里检查 ${fileName} 的内容。` : isPhone ? '点「生成」预览最终配置。' : `按「生成」开始编译，或 ${metaKey} + Enter`) }}</span>
             </div>
           </div>
         </section>

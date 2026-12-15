@@ -59,6 +59,12 @@
           {{ flowView === 'live' ? 'Mihomo 当前连接的实时速率' : '配置之间的引用关系' }}
         </span>
       </div>
+      <p v-if="phone && flowView !== 'live' && boundAgents.length" class="m-0 flex flex-wrap items-center gap-x-2 px-3 pt-2 text-xs text-muted-foreground">
+        <span>已绑定 {{ boundAgents.length }} 台设备</span>
+        <span v-if="offlineCount" class="text-warning-accent">{{ offlineCount }} 台离线</span>
+        <span v-if="disabledCount">{{ disabledCount }} 台停用</span>
+        <span v-if="!disabledCount && !offlineCount">全部在线</span>
+      </p>
       <LiveFlow v-if="flowView === 'live'" :agents="liveAgents" />
       <FlowMap
         v-else
@@ -360,6 +366,8 @@ watch(flowView, value => {
 })
 
 /** 实时流量只取绑定当前配置空间、在线的 Mihomo Agent */
+const disabledCount = computed(() => boundAgents.value.filter(a => a.enabled === false).length)
+const offlineCount = computed(() => boundAgents.value.length - live.onlineCount.value - disabledCount.value)
 const liveAgents = computed(() =>
   boundAgents.value.filter(a => (a.service_type || 'mihomo') === 'mihomo' && live.isOnline(a))
 )
