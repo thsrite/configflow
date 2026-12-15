@@ -93,6 +93,18 @@ const mountRouter = async (router: Record<string, unknown> | null = ROUTER, agen
 }
 
 describe('routers view', () => {
+  it('keeps a failed router list distinct from an empty list and retries inline', async () => {
+    vi.mocked(routerApi.list).mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = await mountRouter()
+    expect(wrapper.text()).not.toContain('还没有接入路由器')
+    expect(wrapper.get('[role="alert"]').text()).toContain('加载路由器失败')
+    expect(notify.error).not.toHaveBeenCalled()
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain(ROUTER.name)
+    expect(wrapper.text()).not.toContain('加载路由器失败')
+  })
+
   it('allows saving an early setup connection without changing profile settings or contacting the router', async () => {
     vi.mocked(setupApi.get).mockResolvedValue({ data: {} } as never)
     vi.mocked(setupApi.saveRouterDraft).mockImplementation(async () => {

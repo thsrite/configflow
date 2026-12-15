@@ -121,6 +121,22 @@ try {
         const clipped = await tabs.evaluate(el => el.scrollWidth > el.clientWidth + 1)
         if (clipped) errors.push(width + '/' + name + ' clipped tabs')
       }
+      if (width < 640 && name === 'rules') {
+        for (const selector of ['.rule-menu', '.rule-grename button', '.rule-gchev button']) {
+          const button = page.locator(selector).first()
+          await button.scrollIntoViewIfNeeded()
+          const target = await button.evaluate(el => {
+            const rect = el.getBoundingClientRect()
+            const centerX = rect.x + rect.width / 2
+            const centerY = rect.y + rect.height / 2
+            // 命中测试覆盖透明热区及被相邻网格项遮住的边缘。
+            const hit = (x, y) => el.contains(document.elementFromPoint(x, y))
+            const offsets = Array.from({ length: 44 }, (_, index) => index - 21.5)
+            return offsets.every(x => offsets.every(y => hit(centerX + x, centerY + y)))
+          })
+          assert.ok(target, width + 'px ' + selector + ' requires a 44px touch target')
+        }
+      }
       if (name === 'subscription-aggregation' && metrics.title !== '订阅聚合') errors.push('unexpected aggregation redirect')
       if (name === 'dashboard' && metrics.title !== '数据统计') errors.push('unexpected dashboard redirect')
       if (metrics.overflow > 1 || (width < 640 && metrics.small.length)) errors.push(width + '/' + name + ' layout')

@@ -105,6 +105,7 @@
               :aria-label="agent.status === 'online' ? '在线' : '离线'"
               :title="agent.status === 'online' ? '在线' : '离线'"
             />
+            <span v-if="agent.status !== 'online'" class="shrink-0 text-xs text-muted-foreground" aria-hidden="true">离线</span>
             <p class="font-display m-0 min-w-0 flex-1 truncate text-[19px] font-medium" :title="agent.name">{{ agent.name }}</p>
             <Badge variant="outline" :class="cn('chip font-mono', ['mosdns', 'oxidns'].includes(agent.service_type) && 'chip-sky')">{{ serviceTypeLabels[agent.service_type] || agent.service_type }}</Badge>
             <span class="font-mono text-[11px] text-muted-foreground">{{ agent.version || '' }}</span>

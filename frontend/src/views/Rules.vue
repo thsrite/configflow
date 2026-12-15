@@ -1944,7 +1944,7 @@ onActivated(() => {
 .rule-row.is-match .rule-index {
   color: var(--primary-accent);
 }
-/* 手机：每条规则两行。上行序号、匹配值、策略；下行类型、DNS、操作菜单。同一份 DOM，只换排布 */
+/* 手机：上行序号、匹配值、策略，下行类型、DNS，右侧菜单跨两行。 */
 @media (max-width: 639px) {
   .rule-row {
     display: grid;
@@ -1997,7 +1997,11 @@ onActivated(() => {
   /* 占满两行，保证点击区不被相邻行或滚动容器裁切。 */
   .rule-row .rule-menu,
   .rule-group-head .rule-gchev :deep(button),
-  .rule-group-head .rule-grename :deep(button) { width: 44px; height: 44px; flex-shrink: 0; }
+  .rule-group-head .rule-grename :deep(button) { width: 44px; height: 44px; flex-shrink: 0; position: relative; }
+  /* 补齐圆角处的透明点击区。 */
+  .rule-row .rule-menu::before,
+  .rule-group-head .rule-gchev :deep(button)::before,
+  .rule-group-head .rule-grename :deep(button)::before { content: ''; position: absolute; inset: 0; }
   .rule-row .rule-menu,
   .rule-group-head .rule-grename :deep(button) { margin-right: -8px; }
   .rule-group-head .rule-gchev :deep(button) { margin-left: -12px; }

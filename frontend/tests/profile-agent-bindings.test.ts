@@ -55,6 +55,19 @@ afterEach(() => {
 })
 
 describe('profile Agent binding editor', () => {
+  it('keeps cached profiles visible when reloading fails and recovers on retry', async () => {
+    vi.mocked(profileApi.list).mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = mount(Profiles)
+    wrappers.push(wrapper)
+    await flushPromises()
+    expect(wrapper.text()).toContain(home.name)
+    expect(wrapper.get('[role="alert"]').text()).toContain('加载配置空间失败')
+    expect(notify.error).not.toHaveBeenCalled()
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('加载配置空间失败')
+  })
+
   it('lists device names, types and addresses with the exact impact before a target is chosen', async () => {
     const wrapper = await render()
     for (const text of ['外面代理', '外面 DNS', '192.0.2.1:8080', '[2001:db8::1]:8081', 'Mihomo', 'OxiDNS', '发布记录保留', '不会复制到新空间']) {

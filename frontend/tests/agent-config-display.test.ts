@@ -436,6 +436,21 @@ describe('Agent card diagnostics', () => {
 })
 
 describe('Agent page refresh', () => {
+  it('preserves offline agents on failure and clears the alert on retry', async () => {
+    const { wrapper } = await render(agent({ status: 'offline', name: '离线设备' }))
+    expect(wrapper.get('[data-notification-agent]').classes()).not.toContain('opacity-80')
+    vi.mocked(agentApi.getAll).mockRejectedValueOnce(new Error('unavailable'))
+    await wrapper.get('button[aria-label="刷新 Agent"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('离线设备')
+    expect(wrapper.get('[role="alert"]').text()).toContain('加载 Agent 列表失败')
+    vi.mocked(agentApi.getAll).mockResolvedValueOnce({ data: [] } as any)
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('暂无 Agent')
+    expect(wrapper.text()).not.toContain('加载 Agent 列表失败')
+  })
+
   // The full list compares every device's configuration on the server.
   it('leaves the list alone in a background tab and reads it again on return', async () => {
     let hidden = false

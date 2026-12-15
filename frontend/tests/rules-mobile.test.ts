@@ -78,6 +78,18 @@ const clickText = async (text: string) => {
 }
 
 describe('rules on a phone', () => {
+  it('retries failed list reads before showing rules or empty results', async () => {
+    network.rules.getAll.mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = await render()
+    expect(wrapper.text()).not.toContain('暂无规则')
+    expect(wrapper.get('[role="alert"]').text()).toContain('加载规则列表失败')
+    expect(notify.error).not.toHaveBeenCalled()
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(rowValues(wrapper)).toContain('a.test')
+    expect(wrapper.text()).not.toContain('加载规则列表失败')
+  })
+
   it('drops the wide table header and the fixed minimum width', async () => {
     const wrapper = await render()
     const header = wrapper.find('[aria-hidden="true"].uppercase')

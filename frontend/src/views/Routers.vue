@@ -1573,14 +1573,13 @@ const returnLabel = computed(() => {
   return returnTone.value === 'success' ? '已配置' : '未配置'
 })
 
-const load = (isCurrent = () => true) => readRouters(
+const load = () => readRouters(
   () => Promise.allSettled([
     props.setupDraftSession ? setupApi.get(props.setupDraftSession).then(({ data }) => ({ data: { routers: data.router_draft ? [data.router_draft] : [] } })) : routerApi.list(),
     props.setupDraftSession ? Promise.resolve({ data: [] }) : agentApi.getAll(),
     props.profileId ? ruleApi.getAll(props.profileId) : ruleApi.getAll()
   ] as const),
   ([routerResult, agentResult, ruleResult]) => {
-    if (!isCurrent()) return
     if (routerResult.status === 'rejected') throw routerResult.reason
     routers.value = routerResult.value.data.routers || []
     const agentData = agentResult.status === 'fulfilled' ? agentResult.value.data : []
