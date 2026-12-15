@@ -142,6 +142,11 @@ try {
       if (metrics.overflow > 1 || (width < 640 && metrics.small.length)) errors.push(width + '/' + name + ' layout')
       if (width < 640 && ['nodes','rules','generate','system-settings','profiles'].includes(name) && metrics.trigger !== 44) errors.push(width + '/' + name + ' switch')
       if (width <= 375 || width === 430) await page.screenshot({ path: join(output, width + '-' + name + '.png') })
+      if (name === 'system-settings') {
+        await page.getByRole('button', { name: '跳转分区' }).click()
+        await page.getByRole('menuitem', { name: '第三方依赖' }).click()
+        await page.waitForFunction(() => document.activeElement.matches('#settings-dependencies h2'))
+      }
       if (width < 640 && name === 'nodes' && metrics.trigger) {
         const filters = page.getByRole('button', { name: '筛选节点' })
         await filters.click()

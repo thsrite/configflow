@@ -199,7 +199,10 @@ describe('手机配置空间', () => {
     const current = store.activeProfileId.value
     expect(wrapper.text()).toContain('绑定 2 台设备')
     expect(wrapper.find('profile-access-token-stub').exists()).toBe(false)
-    await wrapper.get('[aria-label="外面 的配置详情和专属访问令牌"]').trigger('click')
+    const details = wrapper.findAll('button[aria-expanded]').find(b => b.text().startsWith('外面'))!
+    expect(details.text()).toContain('配置详情和专属访问令牌')
+    expect(details.text()).toContain('绑定 2 台设备')
+    await details.trigger('click')
     expect(wrapper.get('profile-access-token-stub').attributes('profileid')).toBe('outside')
     expect(wrapper.text()).toContain('外面代理、外面 DNS')
     expect(store.activeProfileId.value).toBe(current)

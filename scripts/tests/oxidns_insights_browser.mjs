@@ -17,7 +17,7 @@ const tailwind = (await import(require.resolve('@tailwindcss/vite'))).default
 const { chromium } = await import(process.env.CF_PLAYWRIGHT || join(process.env.HOME, 'cf-test/browser/node_modules/playwright/index.mjs'))
 const directory = await mkdtemp(join(tmpdir(), 'configflow-insights-'))
 await symlink(join(frontend, 'node_modules'), join(directory, 'node_modules'))
-await writeFile(join(directory, 'index.html'), '<!doctype html><html lang="zh-CN" data-motion="off"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/entry.js"></script></html>')
+await writeFile(join(directory, 'index.html'), '<!doctype html><html lang="zh-CN" data-motion="off"><meta charset="utf-8"><title>OxiDNS 查询分析</title><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/entry.js"></script></html>')
 await writeFile(join(directory, 'style.css'), `@import '${frontend}/src/styles/theme.css';\n@import '${frontend}/src/styles/tokens.css';\n@source '${frontend}/src';\n`)
 await writeFile(join(directory, 'entry.js'), `
 import { createApp, h } from 'vue'

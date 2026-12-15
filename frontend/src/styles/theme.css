@@ -545,14 +545,6 @@
     pointer-events: none;
   }
 
-  /* 强调文字渐变 */
-  .text-gradient {
-    background: linear-gradient(100deg, var(--foreground), var(--primary-accent) 55%, var(--accent-2));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-
   /* 数字统一等宽，避免跳动 */
   .num {
     font-variant-numeric: tabular-nums;

@@ -64,7 +64,7 @@ describe('explicit Mihomo DNS follow binding', () => {
   it('requires an explicit source and exact upstream entry, then enables follow without publishing in the browser', async () => {
     const wrapper = render()
     expect(agentApi.getDNSFollow).not.toHaveBeenCalled()
-    await click('跟随 Mihomo DNS')
+    await click('设置跟随 Mihomo DNS')
     expect(agentApi.getDNSFollow).toHaveBeenCalledWith('oxi-1')
     expect(button('开启自动同步并发布').disabled).toBe(true)
     await choose(wrapper, 0, 'mihomo-1')
@@ -83,7 +83,7 @@ describe('explicit Mihomo DNS follow binding', () => {
 
   it('prefills the selected source address and submits manual edits without the Agent management port', async () => {
     const wrapper = render({ host: 'agent-proxy.example', port: 8080 })
-    await click('跟随 Mihomo DNS')
+    await click('设置跟随 Mihomo DNS')
     await choose(wrapper, 0, 'mihomo-1')
     await choose(wrapper, 1, JSON.stringify(['forward_remote', 1]))
     await choose(wrapper, 2, 'network')
@@ -105,7 +105,7 @@ describe('explicit Mihomo DNS follow binding', () => {
       ...sources, { id: 'mihomo-2', name: '另一台 Mihomo', suggested_address: 'mihomo.lan' },
     ] }) } as any)
     const wrapper = render()
-    await click('跟随 Mihomo DNS')
+    await click('设置跟随 Mihomo DNS')
     await choose(wrapper, 2, 'network')
     const field = document.getElementById('dns-follow-address-oxi-1') as HTMLInputElement
     await choose(wrapper, 0, 'mihomo-1')
@@ -129,7 +129,7 @@ describe('explicit Mihomo DNS follow binding', () => {
       ...sources, { id: 'mihomo-2', name: '无建议地址' },
     ] }) } as any)
     const wrapper = render({ host: 'target-agent.example', port: 8080 })
-    await click('跟随 Mihomo DNS')
+    await click('设置跟随 Mihomo DNS')
     await choose(wrapper, 0, 'mihomo-1')
     await choose(wrapper, 1, JSON.stringify(['forward_remote', 0]))
     await choose(wrapper, 2, 'network')
@@ -164,7 +164,7 @@ describe('explicit Mihomo DNS follow binding', () => {
   it('shows backend validation failures and retains the form for correction', async () => {
     vi.mocked(agentApi.setDNSFollow).mockRejectedValue({ response: { data: { message: '请先成功发布一次 OxiDNS 配置。' } } })
     const wrapper = render()
-    await click('跟随 Mihomo DNS')
+    await click('设置跟随 Mihomo DNS')
     await choose(wrapper, 0, 'mihomo-1')
     await choose(wrapper, 1, JSON.stringify(['forward_remote', 0]))
     await submit()
@@ -192,7 +192,7 @@ describe('explicit Mihomo DNS follow binding', () => {
   it('explains empty upstreams instead of selecting another DNS service or making up an endpoint', async () => {
     vi.mocked(agentApi.getDNSFollow).mockResolvedValue({ data: options({ sources: [], upstreams: [] }) } as any)
     render()
-    await click('跟随 Mihomo DNS')
+    await click('设置跟随 Mihomo DNS')
     expect(document.body.textContent).toContain('请先接入一个 Mihomo Agent')
     expect(document.body.textContent).toContain('当前配置没有可绑定的 UDP / TCP 上游')
     expect(button('开启自动同步并发布').disabled).toBe(true)
@@ -297,7 +297,7 @@ describe('DNS follow results and retry', () => {
     wrappers.push(wrapper)
     const row = wrapper.getComponent(AgentStatusRow)
     expect(row.props()).toMatchObject({ label: 'DNS 联动', status: '随 家庭 OxiDNS 联动', tone: 'success' })
-    expect(wrapper.find('[aria-label="跟随 Mihomo DNS"]').exists()).toBe(false)   // no second binding from here
+    expect(wrapper.find('[aria-label="设置跟随 Mihomo DNS"]').exists()).toBe(false)   // no second binding from here
     await wrapper.get('[data-dns-follow-via-peer] button').trigger('click')
     expect(wrapper.text()).toContain('这台不用再设置')
     expect(wrapper.text()).toContain('udp://192.0.2.3:1053')

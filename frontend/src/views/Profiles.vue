@@ -84,7 +84,6 @@
               type="button"
               class="min-w-0 flex-1 cursor-pointer rounded-md py-2 text-left hover:text-primary-accent focus-visible:outline-2 focus-visible:outline-ring"
               :aria-expanded="expandedId === profile.id"
-              :aria-label="`${profile.name} 的配置详情和专属访问令牌`"
               @click="toggleDetails(profile)"
             >
               <span class="flex items-center gap-1 text-sm font-medium">
@@ -94,6 +93,7 @@
               <span class="block text-xs text-muted-foreground">
                 {{ isDefaultProfile(profile) ? '默认 · ' : '' }}{{ profile.bound_agents?.length ? `绑定 ${profile.bound_agents.length} 台设备` : '未绑定设备' }}
               </span>
+              <span class="sr-only">，配置详情和专属访问令牌</span>
             </button>
             <Badge v-if="profile.id === activeProfileId" variant="brand">当前</Badge>
             <Button v-else variant="ghost" size="sm" class="text-primary-accent" :aria-label="`切换到 ${profile.name}`" :disabled="scopedRequests > 0" @click="switchProfile(profile.id)">切换</Button>

@@ -198,7 +198,7 @@ describe('Agent configuration status wording', () => {
     const label = footer.get('button[data-sync-diff]')
     expect(label.attributes('type')).toBe('button')
     expect(label.text()).toContain('有变更，待推送')
-    expect(label.attributes('aria-label')).toContain('查看「Config display test」这次推送会改动的内容')
+    expect(label.attributes('aria-label')).toBe('有变更，待推送 查看差异（Config display test）')
     expect(label.classes()).toContain('max-md:min-h-11')
     await label.trigger('click')
     await flushPromises()

@@ -79,7 +79,8 @@
             </header>
             <div class="-mx-3 flex items-center border-t border-border pl-3 pr-1 text-xs text-muted-foreground">
               <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                :aria-expanded="expanded.has(agent.id)" :aria-label="`设备详情 · ${agent.name}`" @click="toggleDetails(agent.id)">
+                :aria-expanded="expanded.has(agent.id)" @click="toggleDetails(agent.id)">
+                <span class="sr-only">设备详情 · {{ agent.name }}，</span>
                 <span v-if="agent.status !== 'online'" class="truncate">离线<template v-if="agent.last_heartbeat"> · 最后心跳 {{ formatTime(agent.last_heartbeat) }}</template></span>
                 <span v-else-if="agent.enabled === false">已禁用</span>
                 <template v-else-if="agent.system_metrics">
@@ -307,7 +308,7 @@
                 type="button"
                 :class="cn('-mx-1 inline-flex min-w-0 max-w-full cursor-pointer items-center gap-0.5 rounded-sm px-1 text-[12px] transition-colors hover:bg-accent max-md:min-h-11', syncTone(agent))"
                 :title="syncOf(agent).title"
-                :aria-label="`${syncOf(agent).label}，查看「${agent.name}」这次推送会改动的内容`"
+                :aria-label="`${syncOf(agent).label} 查看差异（${agent.name}）`"
                 data-sync-diff
                 @click="pushDiffAgentId = agent.id"
               >

@@ -16,13 +16,13 @@
             v-for="item in throughputItems"
             :key="item.label"
             :to="item.route"
-            :aria-label="item.route ? `上报 Agent ${item.value} 台，查看 Agent 页面` : undefined"
             :class="cn('text-right max-md:text-left max-sm:min-w-0 max-sm:px-2.5 max-sm:py-2.5', item.route && 'group min-h-11 min-w-11 rounded-md transition-colors hover:text-primary-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50')"
           >
             <div class="font-mono text-[10.5px] tracking-[0.12em] text-muted-foreground uppercase max-sm:mb-1 max-sm:font-sans max-sm:text-xs max-sm:tracking-normal max-sm:normal-case group-hover:text-primary-accent group-focus-visible:text-primary-accent">{{ item.label }}</div>
             <div :class="cn('font-display text-[40px] leading-none short:text-[32px] max-md:text-[28px] max-sm:font-sans max-sm:text-[21px] max-sm:font-semibold max-sm:leading-6 max-sm:text-foreground', item.accent && 'text-primary-accent')">
               {{ item.value }}<span class="ml-1 inline-block font-mono text-[12px] tracking-normal text-muted-foreground max-sm:font-sans max-sm:font-normal">{{ item.unit }}</span>
             </div>
+            <span v-if="item.route" class="sr-only">，查看 Agent 页面</span>
           </component>
         </div>
       </DefineRates>

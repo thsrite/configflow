@@ -67,7 +67,7 @@
         variant="outline"
         class="hidden h-auto min-h-11 w-full min-w-0 justify-between gap-3 bg-card px-3 py-2.5 max-[1180px]:flex"
         aria-haspopup="dialog"
-        :aria-label="`切换策略组，当前${selected?.name || '未选择'}`"
+        :aria-label="`切换策略组，当前${selected?.name || '选择策略组'} ${proxyGroups.length} 个策略组`"
         :aria-expanded="groupPickerOpen"
         @click="groupPickerOpen = true"
       >
@@ -2294,7 +2294,7 @@ onUnmounted(() => {
 }
 
 .matched-node {
-  animation: node-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: node-pop 240ms ease-out both;
 }
 
 .matched-node.is-winner {
@@ -2307,7 +2307,7 @@ onUnmounted(() => {
 @keyframes node-pop {
   from {
     opacity: 0;
-    transform: scale(0.8);
+    transform: scale(0.96);
   }
 }
 </style>
