@@ -1,3 +1,7 @@
+import { formatDNSCode, formatDNSType } from '@/types/oxidnsMonitor'
+import { CHOICE_LABELS, forwardLabel, isUpstreamValue, ROUTE_LABELS } from './ruleDns'
+import { oxidnsPluginCatalog } from './oxidnsSchema'
+
 export interface InsightRange { since_ms: number; until_ms: number }
 
 export interface InsightSample {
@@ -25,8 +29,101 @@ export interface InsightTimeline extends InsightSample {
   points: InsightPoint[]
 }
 
+interface MatcherInfo {
+  kind: string
+  negated?: boolean
+  rule_names?: string[]
+  values?: string[]
+  inline?: number
+  files?: number
+  action?: string
+}
+
 export interface MatcherStats extends InsightSample {
   stats: { tag: string | null; checked: number; matched: number; query_total: number }[]
+  matcher_info?: Record<string, MatcherInfo>
+  pushed_at?: string
+}
+
+const conditionLabels = new Map(oxidnsPluginCatalog.filter(p => p.category === 'matcher').map(p => [p.type, p.label]))
+const classes = new Map([['1', 'IN'], ['3', 'CH'], ['4', 'HS'], ['254', 'NONE'], ['255', 'ANY']])
+const listLabels = new Map([
+  ['qname', '域名列表'], ['cname', 'CNAME 列表'], ['ptr_ip', 'PTR 反向查询网段'],
+  ['client_ip', '客户端 IP'], ['resp_ip', '响应 IP'], ['question', '查询问题']
+])
+const providerLabels = new Map([
+  ['adguard_rule', 'AdGuard 过滤'], ['dynamic_domain_set', '动态域名集合'],
+  ['geosite', 'GeoSite'], ['geoip', 'GeoIP'], ['watchdog', 'Agent 探活']
+])
+
+function conditionName({ kind, values = [], rule_names = [], inline, files, negated }: MatcherInfo) {
+  const list = listLabels.get(kind)
+  let name: string
+  if (list) {
+    const parts = [...rule_names]
+    if (inline) parts.push(`${list} ${inline} 条`)
+    if (files && !values.length) parts.push(`${list} · ${files} 个文件`)
+    if (values.length) {
+      const labels = values.map(value => providerLabels.get(value) || value).join(' / ')
+      parts.push(providerLabels.has(values[0]) ? labels : list + ' ' + labels)
+    }
+    name = parts.join('、')
+  } else {
+    const label = conditionLabels.get(kind)
+    if (!label) return ''
+    const codes = values.map(value => {
+      if (kind === 'qtype') return formatDNSType(value.toUpperCase())
+      if (kind === 'qclass') return classes.get(value) || value.toUpperCase()
+      if (kind === 'rcode') return formatDNSCode(value)
+      return value
+    })
+    name = [label, codes.join(' / ')].filter(Boolean).join(' ')
+  }
+  if (negated && kind === 'has_resp') return '尚无响应'
+  return negated && name ? '不匹配 · ' + name : name
+}
+
+const actions = new Map([
+  ...Object.entries(ROUTE_LABELS),
+  ['accept', '接受响应'], ['return', '返回上一级'], ['drop_resp', '丢弃响应'],
+  ['black_hole nodata', '返回空答案'], ['black_hole refused', ROUTE_LABELS.refused],
+  ['black_hole nxdomain', ROUTE_LABELS.nxdomain], ['black_hole null', ROUTE_LABELS.blackhole],
+  ['goto remote_dns', ROUTE_LABELS.proxy], ['goto cf_device_direct', ROUTE_LABELS.direct],
+  ['goto fallback_dns', forwardLabel('forward_fallback')], ['goto adguard_reject', 'AdGuard 拦截'],
+  ['forward', '转发查询']
+])
+
+function actionName(action?: string) {
+  if (!action) return '—'
+  if (isUpstreamValue(action)) return CHOICE_LABELS.upstream
+  if (/^\$forward_(local|remote|fallback)$/.test(action)) return forwardLabel(action.slice(1))
+  const label = actions.get(action)
+  if (label) return label
+  if (/^(jump|goto) /.test(action)) return '跳转 ' + action.split(' ')[1]
+  if (action.startsWith('reject ')) return '拒绝 · ' + formatDNSCode(action.slice(7))
+  if (action.startsWith('$')) return '执行 ' + action.slice(1)
+  return '未识别'
+}
+
+export function matcherRows(data: MatcherStats) {
+  // Sequence tags may contain dots. Keep the original zero-based indices
+  // and group sequences in their first observed order.
+  const sequences = new Map<string, number>()
+  return data.stats.map(row => {
+    const tag = row.tag ?? '无标签'
+    const parsed = /^qs\.match\.(.+)\.(\d+\.\d+)\.([^.]+)$/.exec(tag)
+    const sequence = parsed?.[1] || ''
+    const order = parsed?.[2] || '—'
+    const short = parsed ? order + '.' + parsed[3] : tag
+    if (!sequences.has(sequence)) sequences.set(sequence, sequences.size)
+    const info = data.matcher_info?.[tag]
+    const name = info && conditionName(info)
+    return {
+      ...row, sequence, order, short, name: name || short, unknown: !name,
+      library: !!info?.rule_names?.length, action: actionName(info?.action)
+    }
+  }).sort((a, b) => sequences.get(a.sequence)! - sequences.get(b.sequence)! ||
+    a.order.localeCompare(b.order, 'en', { numeric: true }))
 }
 
 export type BreakdownView = 'top_clients' | 'top_qnames' | 'qtype' | 'rcode'

@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { insightBuckets, type InsightTimeline } from '@/lib/oxidnsInsights'
+import { insightBuckets, matcherRows, type InsightTimeline, type MatcherStats } from '@/lib/oxidnsInsights'
 import Insights from '@/components/agents/OxiDNSInsights.vue'
 
 const get = vi.hoisted(() => vi.fn())
@@ -62,6 +62,61 @@ describe('OxiDNS insights', () => {
     await wrapper.setProps({ refreshKey: 1 })
     await flushPromises()
     expect(get).toHaveBeenCalledTimes(4)
+    wrapper.unmount()
+  })
+
+  it('explains the deployed conditions and orders dotted sequence tags by both indices', () => {
+    const cases: [string, string, string][] = [
+      ['2.0.qtype', '查询类型 HTTPS / ANY', '返回空答案'],
+      ['2.1.qclass', '查询类别 IN', '返回空答案'],
+      ['3.0.ptr_ip', 'PTR 反向查询网段 2001:db8::/32', '跳转 reverse'],
+      ['4.0.client_ip', '客户端 IP 2 条', '直连 DNS'],
+      ['5.0.qname', '域名列表 3 条', '拒绝'],
+      ['6.0.has_resp', '尚无响应', '不存在'],
+      ['9.1.qname', '9.1.qname', '—'],
+      ['10.0.qname', '示例甲、示例乙', '代理 DNS']
+    ]
+    const tag = (suffix: string) => 'qs.match.branch.test.' + suffix
+    const data: MatcherStats = {
+      ...timeline, stats: cases.map(([suffix]) => ({ tag: tag(suffix), checked: 2, matched: 1, query_total: 2 })).reverse(),
+      matcher_info: {
+        [tag('2.0.qtype')]: { kind: 'qtype', values: ['65', '255'], action: 'black_hole nodata' },
+        [tag('2.1.qclass')]: { kind: 'qclass', values: ['1'], action: 'black_hole nodata' },
+        [tag('3.0.ptr_ip')]: { kind: 'ptr_ip', values: ['2001:db8::/32'], action: 'goto reverse' },
+        [tag('4.0.client_ip')]: { kind: 'client_ip', inline: 2, action: '$forward_local' },
+        [tag('5.0.qname')]: { kind: 'qname', inline: 3, action: 'refused' },
+        [tag('6.0.has_resp')]: { kind: 'has_resp', negated: true, action: 'nxdomain' },
+        [tag('10.0.qname')]: { kind: 'qname', rule_names: ['示例甲', '示例乙'], action: 'proxy' }
+      }
+    }
+    const rows = matcherRows(data)
+    expect(rows.map(row => [row.short, row.name, row.action])).toEqual(cases)
+    expect(rows.filter(row => row.unknown).map(row => row.short)).toEqual(['9.1.qname'])
+    expect(rows.filter(row => row.library).map(row => row.name)).toEqual(['示例甲、示例乙'])
+  })
+
+  it('warns about a later deployment and keeps the raw tag when opening a renamed rule', async () => {
+    const tag = 'qs.match.main.7.0.qname'
+    const sample = (name: string, pushed_at: string) => ({
+      ...timeline, pushed_at, matcher_info: { [tag]: { kind: 'qname', rule_names: [name], action: 'direct' } },
+      stats: [{ tag, checked: 4, matched: 2, query_total: 3 }, { tag: 'qs.match.main.9.1.qname', checked: 1, matched: 0, query_total: 1 }]
+    })
+    get.mockResolvedValueOnce({ data: timeline }).mockResolvedValueOnce({ data: sample('示例甲', '2026-01-01T00:00:00Z') })
+      .mockResolvedValueOnce({ data: timeline }).mockResolvedValueOnce({ data: sample('示例乙', '1970-01-01T00:00:00Z') })
+    const wrapper = mount(Insights, { props })
+    await flushPromises()
+    expect(wrapper.text()).toContain('配置已变更，名称可能不准')
+    expect(wrapper.text()).toContain('示例甲')
+    expect(wrapper.get('.chip-warn').text()).toBe('未识别')
+    expect(wrapper.findAll('tbody button')).toHaveLength(1)
+    await wrapper.setProps({ refreshKey: 1 })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('配置已变更')
+    const row = wrapper.get('tr[title="' + tag + '"]')
+    expect(row.text()).toContain('示例乙')
+    expect(row.get('.chip').text()).toBe('规则')
+    await row.get('button').trigger('click')
+    expect(wrapper.emitted('drill')?.[0][0]).toMatchObject({ matcher_tag: tag })
     wrapper.unmount()
   })
 

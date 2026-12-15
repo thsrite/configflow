@@ -9,7 +9,9 @@ package agents_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -19,8 +21,10 @@ import (
 	"configflow/internal/agents"
 	"configflow/internal/agents/monitor"
 	apiagents "configflow/internal/api/agents"
+	"configflow/internal/deploy"
 	"configflow/internal/httpx/httpxtest"
 	"configflow/internal/model"
+	"configflow/internal/oxidns"
 )
 
 const oxidnsToken = "agent-private-token-0123456789abcdef"
@@ -54,6 +58,12 @@ func (a *oxidnsAgent) Do(_ context.Context, r agents.Request) (*agents.Response,
 			"success": true, "recorder": "records", "collected_at_ms": 1000,
 			"source_revision": strings.Repeat("a", 64), "runtime_revision": strings.Repeat("d", 64), "instance_id": "instance",
 			"retention_days": 7, "sample_limit": 10000, "clients": section(), "domains": section(), "blocked": blocked,
+		}
+	case "/api/oxidns/insights":
+		data = map[string]any{
+			"ok": true, "recorder": "log", "sample_size": 1, "sample_limit": 10000,
+			"sample_since_ms": 1100, "sample_until_ms": 1100, "sample_truncated": false,
+			"stats": []any{map[string]any{"kind": "matcher", "tag": "qs.match.main.test.1.0.qname", "matched": 1, "checked": 1, "query_total": 1}},
 		}
 	case "/api/oxidns/clients":
 		data = map[string]any{
@@ -174,4 +184,80 @@ func TestOxidnsResetRouteAuthMethodNoStoreAndUnchangedConfig(t *testing.T) {
 		map[string]any{"success": false, "code": "INVALID_QUERY", "message": "查询条件无效，请检查筛选内容。"})
 	s.Get("/api/agents/oxi/oxidns/overview?recorder=records", admin).WantStatus(200)
 	s.Get("/api/agents/oxi/oxidns/overview?unknown=1", admin).WantStatus(400)
+}
+
+func TestMatcherUsesAppliedBundleAndLiveLibraryName(t *testing.T) {
+	s, fake, admin := oxidnsServer(t, monitor.InsightsAgentVersion)
+	ctx := s.Context()
+	const endpoint = "/api/agents/oxi/oxidns/insights?view=matchers&recorder=log&since_ms=1000&until_ms=2000"
+	if r := s.Get(endpoint, admin).WantStatus(200); !r.Contains("qs.match.main.test") || r.Contains("matcher_info") {
+		t.Fatal(r.Text())
+	}
+	setName := func(name string) {
+		t.Helper()
+		if err := s.Repo.UpdateShared(ctx, func(_ context.Context, shared *model.Shared) error {
+			shared.RuleLibrary = []model.RuleLibraryItem{{ID: "source", Name: name, Behavior: new("domain")}}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setName("示例分流")
+	if _, err := s.Repo.UpdateProfile(ctx, "default", func(_ context.Context, p *model.Profile) error {
+		p.RuleConfigs = []model.RuleConfig{{ID: "reference", ItemType: "ruleset", LibraryRuleID: "source"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	config, err := s.Repo.Config(ctx, "default", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := deploy.SourceFromConfig(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := []byte(fmt.Sprintf(`plugins:
+  - tag: main.test
+    type: sequence
+    args:
+      - exec: $recorder
+      - matches: [qname $rules_domain_27]
+        exec: goto china_dns
+  - tag: rules_domain_27
+    type: domain_set
+    args:
+      files: [./rules/%s_domain.txt]
+  - tag: recorder
+    type: query_recorder
+    args: {file: private-file}
+`, oxidns.TagFor("rule", oxidns.S("reference"))))
+	version := fmt.Sprintf("%x", sha256.Sum256(main))
+	manifest := deploy.Manifest{ProtocolVersion: 1, DeploymentID: "applied", AgentID: "oxi", ProfileID: "default", ServiceType: "oxidns", ConfigPath: "config.yaml",
+		Files: []deploy.File{{Path: "config.yaml", Role: deploy.RoleConfig, Size: int64(len(main)), SHA256: version}}}
+	bundle, err := deploy.Pack(manifest, map[string]deploy.Content{"config.yaml": {Data: main, Role: deploy.RoleConfig}}, version, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := deploy.NewReceipts(s.Repo).Capture(ctx, "oxi", bundle, source, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Repo.UpdateSystem(ctx, func(_ context.Context, system *model.System) error {
+		a := &system.Agents[0]
+		a.ConfigVersion, a.PushedAt = version, new("2026-01-01T00:00:00Z")
+		a.AppliedContent = &model.AppliedContent{ProfileID: "default", ServiceType: "oxidns", DeploymentID: "applied", ConfigVersion: version}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"示例分流", "改名后的分流"} {
+		setName(name)
+		r := s.Get(endpoint, admin).WantStatus(200)
+		if !r.Contains(name) || !r.Contains(`"action":"direct"`) || !r.Contains("pushed_at") || r.Contains("private-file") {
+			t.Fatal(r.Text())
+		}
+	}
+	if fake.count() != 3 {
+		t.Fatalf("unexpected Agent calls: %v", fake.calls)
+	}
 }

@@ -7,13 +7,17 @@ package agents
 // stay separate from deployment and lifecycle actions.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 
 	"configflow/internal/agents/monitor"
 	"configflow/internal/auth"
+	"configflow/internal/deploy"
 	"configflow/internal/httpx"
+	"configflow/internal/oxidns"
+	"configflow/internal/yamlx"
 )
 
 type oxidnsHandler struct {
@@ -112,6 +116,54 @@ func (h *oxidnsHandler) getOxidnsQuery(c *httpx.Ctx) (*httpx.Response, error) {
 
 func (h *oxidnsHandler) getOxidnsInsights(c *httpx.Ctx) (*httpx.Response, error) {
 	return h.monitorResponse(c, func(m monitor.Registry) (any, error) {
-		return monitor.ReadInsights(c.Context(), m, c.Param("agent_id"), c.Args())
+		id := c.Param("agent_id")
+		result, err := monitor.ReadInsights(c.Context(), m, id, c.Args())
+		if err != nil || result.Stats == nil || len(*result.Stats) == 0 {
+			return result, err
+		}
+		return matcherInsights(c.Context(), m, id, result), nil
 	})
+}
+
+type matcherResponse struct {
+	*monitor.Insights
+	MatcherInfo map[string]oxidns.MatcherInfo `json:"matcher_info,omitempty"`
+	PushedAt    *string                       `json:"pushed_at,omitempty"`
+}
+
+// Use the applied bundle, including deployment-only steps such as the DNS
+// watchdog. A missing receipt must not prevent reading the recorder statistics.
+func matcherInsights(ctx context.Context, m monitor.Registry, id string, stats *monitor.Insights) matcherResponse {
+	out := matcherResponse{Insights: stats}
+	agent, err := m.ReadAgent(ctx, id, false)
+	if err != nil || agent == nil || agent.AppliedContent == nil {
+		return out
+	}
+	repository := m.Repository()
+	receipt, err := deploy.NewReceipts(repository).LoadAgent(ctx, agent, true)
+	if err != nil || receipt == nil {
+		return out
+	}
+	path := receipt.Manifest.ConfigPath
+	files, err := receipt.Bundle.Files(path)
+	if err != nil {
+		return out
+	}
+	document, err := yamlx.Parse(files[path])
+	if err != nil {
+		return out
+	}
+	var names map[string]string
+	if config, err := repository.Config(ctx, receipt.Manifest.ProfileID, nil); err == nil {
+		names = oxidns.RuleFileNames(config)
+	}
+	wanted := map[string]bool{}
+	for _, row := range *stats.Stats {
+		if row.Tag != nil {
+			wanted[*row.Tag] = true
+		}
+	}
+	out.MatcherInfo = oxidns.MatcherDetails(document, wanted, names)
+	out.PushedAt = agent.PushedAt
+	return out
 }
