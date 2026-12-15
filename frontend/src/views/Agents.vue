@@ -6,8 +6,8 @@
       class="agents-page-header"
     >
       <template #actions>
-        <Button variant="outline" class="border-border/60 bg-background/40 max-sm:size-11 max-sm:shrink-0 max-sm:gap-0" aria-label="刷新 Agent" title="刷新 Agent" @click="loadAgents">
-          <RefreshCw class="size-4" />
+        <Button variant="outline" class="border-border/60 bg-background/40 max-sm:size-11 max-sm:shrink-0 max-sm:gap-0" aria-label="刷新 Agent" title="刷新 Agent" :disabled="agentsLoading" @click="loadAgents">
+          <RefreshCw class="size-4" :class="agentsLoading && 'animate-spin'" />
           <span class="max-sm:sr-only">刷新</span>
         </Button>
         <Button variant="outline" class="border-border/60 bg-background/40" @click="handleGenerateScript">
@@ -29,7 +29,8 @@
       </AlertDescription>
     </Alert>
 
-    <SectionCard v-if="agents.length === 0" :padded="false">
+    <ListLoadState :loading="agentsLoading" :loaded="agentsLoaded" :error="agentsError" @retry="loadAgents" />
+    <SectionCard v-if="agentsLoaded && agents.length === 0" :padded="false">
       <EmptyState
         :icon="Server"
         title="暂无 Agent"
@@ -42,7 +43,7 @@
       </EmptyState>
     </SectionCard>
 
-    <template v-else>
+    <template v-else-if="agentsLoaded">
       <div v-if="phone" class="flex items-center justify-between gap-1">
         <Segmented v-model="statusFilter" :options="statusOptions" label="设备状态" />
         <span class="text-xs text-muted-foreground">按设备查看</span>
@@ -57,12 +58,8 @@
           v-show="!phone || statusFilter === 'all' || statusFilter === agent.status"
           :data-notification-agent="agent.id"
           :data-collapsed="phone && !expanded.has(agent.id)"
-          class="cf-list-in"
+          class="cf-list-in relative flex flex-col overflow-hidden rounded-[18px] border border-border bg-card/90 p-[18px] shadow-surface max-sm:rounded-xl max-sm:px-3 max-sm:py-0 max-sm:shadow-none"
           :style="listItemStyle(index)"
-          :class="cn(
-            'relative flex flex-col overflow-hidden rounded-[18px] border border-border bg-card/90 p-[18px] shadow-surface max-sm:rounded-xl max-sm:px-3 max-sm:py-0 max-sm:shadow-none',
-            agent.status !== 'online' && !deployments[agent.id] && !upgrades[agent.id] && !agent.dns_follow && agent.oxidns_ha?.enabled !== true && !ruleUpdateRefs[agent.id]?.hasStatus && 'opacity-80'
-          )"
         >
           <template v-if="phone">
             <header class="flex min-h-14 items-center gap-2 pr-9">
@@ -1000,6 +997,8 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import FormField from '@/components/common/FormField.vue'
 import LabeledDivider from '@/components/common/LabeledDivider.vue'
 import LoadingRows from '@/components/common/LoadingRows.vue'
@@ -1857,27 +1856,19 @@ const trafficChartOption = computed(() => {
 })
 
 // 加载 Agent 列表
-let agentsLoadGeneration = 0
-const agentsLoaded = ref(false)
+const { loading: agentsLoading, loaded: agentsLoaded, error: agentsError, run: readAgents } = useListLoad('加载 Agent 列表失败')
 const trafficNow = ref(Date.now())
 const loadAgents = async () => {
   trafficNow.value = Date.now()
-  const generation = ++agentsLoadGeneration
-  try {
-    const { data } = await agentApi.getAll({ history: false })
-    if (generation !== agentsLoadGeneration) return
+  await readAgents(() => agentApi.getAll({ history: false }), ({ data }) => {
     trafficNow.value = Date.now()
     agents.value = data
-    agentsLoaded.value = true
     for (const agent of agents.value) {
       if (agent.latest_upgrade) trackUpgrade(agent.id, agent.latest_upgrade)
       if (agent.latest_deployment && !deploymentBusy(agent.id)) trackDeployment(agent.id, agent.latest_deployment, false)
     }
     followContentChecks()
-  } catch (error) {
-    if (generation !== agentsLoadGeneration) return
-    notify.error('加载 Agent 列表失败')
-  }
+  })
 }
 
 // 核对配置在后台进行，通常几秒就有结果；只等 10 秒一次的刷新，「正在核对配置」会白白多停留很久。
@@ -2948,6 +2939,7 @@ useSettingLink({
 
 onMounted(async () => {
   await Promise.all([loadAgents(), refreshProfiles().catch(() => undefined)])
+  if (!settingsPageActive) return
   startAutoRefresh()
   runPending()
 })

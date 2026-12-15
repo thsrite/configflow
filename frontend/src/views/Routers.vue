@@ -13,13 +13,13 @@
       {{ routerPageHelp }}
     </p>
 
-    <LoadingRows v-if="loading && !routers.length" :rows="3" />
+    <ListLoadState :loading="loading" :loaded="loaded" :error="listError" @retry="reloadRouters" />
 
-    <div v-else-if="embedded && !routers.length" class="py-3">
+    <div v-if="loaded && embedded && !routers.length" class="py-3">
       <Button class="min-h-11" @click="openCreate"><Plus class="size-4" />添加路由器</Button>
     </div>
 
-    <ul v-else-if="embedded" aria-label="主路由" class="m-0 list-none divide-y divide-border border-y border-border p-0">
+    <ul v-else-if="loaded && embedded" aria-label="主路由" class="m-0 list-none divide-y divide-border border-y border-border p-0">
       <li v-for="router in routers" :key="router.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-x-3">
@@ -62,7 +62,7 @@
       </li>
     </ul>
 
-    <SectionCard v-else-if="!routers.length" :padded="false">
+    <SectionCard v-else-if="loaded && !routers.length" :padded="false">
       <EmptyState
         :icon="RouterIcon"
         title="还没有接入路由器"
@@ -75,7 +75,7 @@
       </EmptyState>
     </SectionCard>
 
-    <SectionCard v-else :padded="false" title="路由器">
+    <SectionCard v-else-if="loaded" :padded="false" title="路由器">
       <div class="cf-table-wrap">
         <table class="cf-table cf-mobile-records router-records min-w-[880px]" role="table">
           <thead role="rowgroup">
@@ -960,6 +960,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import LoadingRows from '@/components/common/LoadingRows.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import FormField from '@/components/common/FormField.vue'
@@ -1237,7 +1239,7 @@ interface ReleaseResult {
 const routers = ref<RouterItem[]>([])
 const agents = ref<AgentItem[]>([])
 const ruleSets = ref<{ id: string; name: string; policy: string }[]>([])
-const loading = ref(false)
+const { loading, loaded, error: listError, run: readRouters } = useListLoad('加载路由器失败')
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref('')
@@ -1571,15 +1573,14 @@ const returnLabel = computed(() => {
   return returnTone.value === 'success' ? '已配置' : '未配置'
 })
 
-const load = async (isCurrent = () => true) => {
-  loading.value = true
-  try {
-    const [routerResult, agentResult, ruleResult] = await Promise.allSettled([
-      props.setupDraftSession ? setupApi.get(props.setupDraftSession).then(({ data }) => ({ data: { routers: data.router_draft ? [data.router_draft] : [] } })) : routerApi.list(),
-      props.setupDraftSession ? Promise.resolve({ data: [] }) : agentApi.getAll(),
-      props.profileId ? ruleApi.getAll(props.profileId) : ruleApi.getAll()
-    ])
-    if (!isCurrent()) return false
+const load = (isCurrent = () => true) => readRouters(
+  () => Promise.allSettled([
+    props.setupDraftSession ? setupApi.get(props.setupDraftSession).then(({ data }) => ({ data: { routers: data.router_draft ? [data.router_draft] : [] } })) : routerApi.list(),
+    props.setupDraftSession ? Promise.resolve({ data: [] }) : agentApi.getAll(),
+    props.profileId ? ruleApi.getAll(props.profileId) : ruleApi.getAll()
+  ] as const),
+  ([routerResult, agentResult, ruleResult]) => {
+    if (!isCurrent()) return
     if (routerResult.status === 'rejected') throw routerResult.reason
     routers.value = routerResult.value.data.routers || []
     const agentData = agentResult.status === 'fulfilled' ? agentResult.value.data : []
@@ -1594,14 +1595,8 @@ const load = async (isCurrent = () => true) => {
       notify.error('关联 Agent 或规则集暂时无法读取，仍可管理设备上的静态路由')
     }
     void loadForwarding()
-    return true
-  } catch (error) {
-    if (isCurrent()) notify.error(errorMessage(error, '加载路由器失败'))
-    return false
-  } finally {
-    if (isCurrent()) loading.value = false
   }
-}
+)
 
 // 代理网关的转发提示：独立读取，不阻塞路由器列表，失败时不提示；过期响应按请求令牌丢弃。
 const showForwarding = computed(() => !props.embedded && !props.setupDraftSession)
@@ -1951,12 +1946,13 @@ const handleDeepLink = async (link: RouterDeepLink, loaded: boolean) => {
     deepLinkBusy = false
   }
 }
-onMounted(() => {
+const reloadRouters = () => {
   const link = deepLinkOf()
   void (link ? handleDeepLink(link, false) : load())
-})
+}
+onMounted(reloadRouters)
 watch(() => JSON.stringify(deepLinkOf()), () => {
   const link = deepLinkOf()
-  if (link && !deepLinkBusy && !loading.value) void handleDeepLink(link, true)
+  if (link && !deepLinkBusy && !loading.value) void handleDeepLink(link, loaded.value)
 })
 </script>

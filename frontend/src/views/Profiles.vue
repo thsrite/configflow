@@ -38,9 +38,9 @@
       </template>
     </PageHeader>
 
-    <LoadingRows v-if="loading && !profiles.length" :rows="3" />
+    <ListLoadState :loading="loading" :loaded="profilesLoaded" :error="profilesError" @retry="refreshProfiles" />
 
-    <SectionCard v-else-if="!profiles.length" :padded="false">
+    <SectionCard v-if="profilesLoaded && !profiles.length" :padded="false">
       <EmptyState
         :icon="Boxes"
         title="还没有配置空间"
@@ -53,7 +53,7 @@
       </EmptyState>
     </SectionCard>
 
-    <template v-else-if="isPhone">
+    <template v-else-if="profilesLoaded && isPhone">
       <Toolbar v-model:search="search" placeholder="搜索配置">
         <template #search-actions>
           <DropdownMenu>
@@ -73,7 +73,7 @@
       <SectionCard :padded="false" class="overflow-hidden">
         <header class="flex items-center justify-between bg-muted/50 pl-3 pr-1">
           <strong class="num text-[13px] font-semibold">{{ visibleProfiles.length }} 个配置空间</strong>
-          <Button variant="ghost" size="icon" aria-label="刷新配置空间" :disabled="loading" @click="reloadProfiles">
+          <Button variant="ghost" size="icon" aria-label="刷新配置空间" :disabled="loading" @click="refreshProfiles">
             <RefreshCw class="size-4" :class="loading && 'animate-spin'" />
           </Button>
         </header>
@@ -126,7 +126,7 @@
       </SectionCard>
     </template>
 
-    <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4 max-md:grid-cols-1 max-sm:gap-2">
+    <div v-else-if="profilesLoaded" class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4 max-md:grid-cols-1 max-sm:gap-2">
       <div
         v-for="(profile, index) in profiles"
         :key="profile.id"
@@ -227,7 +227,7 @@
       </div>
     </div>
 
-    <ProfileAgentBindings v-if="bindingProfile" :key="bindingProfile.id" :profile="bindingProfile" :delete-requested="bindingDeleteRequested" @close="bindingProfile = null" @changed="refreshBindings" @continue-delete="continueDelete" />
+    <ProfileAgentBindings v-if="bindingProfile" :key="bindingProfile.id" :profile="bindingProfile" :delete-requested="bindingDeleteRequested" @close="bindingProfile = null" @changed="refreshProfiles" @continue-delete="continueDelete" />
 
     <Dialog v-model:open="dialogVisible">
       <DialogContent class="max-w-[460px]">
@@ -507,6 +507,8 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import LoadingRows from '@/components/common/LoadingRows.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import Toolbar from '@/components/common/Toolbar.vue'
@@ -520,7 +522,11 @@ import { isDefaultProfile, useProfileStore, type Profile } from '@/stores/profil
 
 const profileStore = useProfileStore()
 const isPhone = useMediaQuery('(max-width: 639px)')
-const { profiles, loading, scopedRequests, activeProfileId, refreshProfiles, switchProfile } = profileStore
+const { profiles, loading, scopedRequests, activeProfileId, switchProfile } = profileStore
+const { loaded: profilesLoaded, error: profilesError, run: readProfiles } = useListLoad('加载配置空间失败')
+// 列表由共享 store 写入，进入页面时可能已经读取过。
+profilesLoaded.value = profiles.value.length > 0
+const refreshProfiles = () => readProfiles(profileStore.refreshProfiles, () => {})
 const search = ref('')
 const bindingFilter = ref('全部')
 const expandedId = ref('')
@@ -629,10 +635,6 @@ const bindingDeleteRequested = ref(false)
 const openBindings = (profile: Profile, deleting = false) => {
   bindingDeleteRequested.value = deleting
   bindingProfile.value = profile
-}
-const refreshBindings = async () => {
-  try { await refreshProfiles() }
-  catch { notify.warning('绑定已调整，配置空间列表刷新失败，请稍后刷新页面') }
 }
 const continueDelete = () => {
   const profile = bindingProfile.value
@@ -879,6 +881,5 @@ const submitClientImport = async (dryRun: boolean) => {
   }
 }
 
-const reloadProfiles = () => refreshProfiles().catch(() => notify.error('加载配置空间失败'))
-onMounted(reloadProfiles)
+onMounted(refreshProfiles)
 </script>
