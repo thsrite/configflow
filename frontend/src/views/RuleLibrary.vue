@@ -41,7 +41,8 @@
       </template>
     </PageHeader>
 
-    <SectionCard v-if="ruleLibrary.length === 0" :padded="false">
+    <ListLoadState :loading="listLoading" :loaded="libraryLoaded" :error="listError" @retry="loadRuleLibrary()" />
+    <SectionCard v-if="libraryLoaded && !listError && ruleLibrary.length === 0" :padded="false">
       <EmptyState
         :icon="FolderOpen"
         title="规则库还是空的"
@@ -54,7 +55,7 @@
       </EmptyState>
     </SectionCard>
 
-    <template v-else>
+    <template v-else-if="ruleLibrary.length">
       <Toolbar v-model:search="keyword" placeholder="搜索名称、地址或内容…">
         <template #filters>
           <Select v-model="behaviorFilter" :disabled="reorder.active.value">
@@ -824,6 +825,8 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/compon
 import { Textarea } from '@/components/ui/textarea'
 import DataTableShell from '@/components/common/DataTableShell.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import Toolbar from '@/components/common/Toolbar.vue'
@@ -1019,7 +1022,7 @@ function notifyAdded(added: number, skipped: number, warnings: string[], pinned:
 
 const route = useRoute()
 const libraryPage = ref<HTMLElement | null>(null)
-const libraryLoaded = ref(false)
+const { loading: listLoading, loaded: libraryLoaded, error: listError, run: readList } = useListLoad('加载规则库失败')
 const linkedRuleId = computed(() => typeof route?.query.rule === 'string' ? route.query.rule : '')
 const highlightedRuleId = ref('')
 const ruleLibrary = ref<RuleLibraryItem[]>([])
@@ -1159,18 +1162,14 @@ const addRuleToSetHelperText = computed(() => {
 })
 
 const loadRuleLibrary = async () => {
-  try {
-    const { data } = await api.get('/rule-library')
+  const success = await readList(() => api.get('/rule-library'), ({ data }) => {
     ruleLibrary.value = data
-    libraryLoaded.value = true
     const existingIds = new Set(ruleLibrary.value.map(rule => rule.id))
     for (const id of Object.keys(cacheFailures.value)) {
       if (!existingIds.has(id)) delete cacheFailures.value[id]
     }
-  } catch (error) {
-    notify.error('加载规则库失败')
-  }
-  await loadRefreshFailures()
+  })
+  if (success) await loadRefreshFailures()
 }
 
 // 定时更新与批量下载的结果保存在服务端，刷新页面后仍显示失败原因与是否在用旧缓存。

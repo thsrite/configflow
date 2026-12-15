@@ -6,15 +6,24 @@ export function useListLoad(message: string) {
   const loaded = ref(false)
   const error = ref('')
   let version = 0
-  onScopeDispose(() => { version++ })
+  let disposed = false
+  const invalidate = () => {
+    version++
+    loading.value = false
+  }
+  onScopeDispose(() => {
+    disposed = true
+    invalidate()
+  })
 
-  async function run<T>(read: () => Promise<T>, apply: (data: T) => void): Promise<boolean> {
+  async function run<T>(read: () => Promise<T>, apply?: (data: T) => void): Promise<boolean> {
+    if (disposed) return false
     const current = ++version
     loading.value = true
     try {
       const data = await read()
       if (current !== version) return false
-      apply(data)
+      apply?.(data)
       loaded.value = true
       error.value = ''
       return true
@@ -26,5 +35,5 @@ export function useListLoad(message: string) {
     }
   }
 
-  return { loading, loaded, error, run }
+  return { loading, loaded, error, run, invalidate }
 }

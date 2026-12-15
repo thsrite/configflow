@@ -103,3 +103,13 @@ describe('proxy groups on a phone', () => {
     }
   })
 })
+
+it('retries a failed initial group load on mobile', async () => {
+  vi.mocked(proxyGroupApi.getAll).mockRejectedValueOnce(new Error('offline'))
+  const view = await render()
+  expect(view.text()).not.toContain('还没有策略组')
+  await view.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('Hong Kong')
+  expect(view.find('[role="alert"]').exists()).toBe(false)
+})

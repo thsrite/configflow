@@ -7,7 +7,7 @@
         <Button
           variant="outline"
           class="border-border/60 bg-background/40"
-          :disabled="isRefreshing || reorder.active.value"
+          :disabled="!subscriptionsLoaded || isRefreshing || reorder.active.value"
           @click="handleFetchAll"
         >
           <Loader2 v-if="isRefreshing" class="size-4 animate-spin" />
@@ -61,7 +61,8 @@
       @save="handleSaveOrder"
     />
 
-    <SectionCard v-if="visibleSubscriptions.length === 0" :padded="false">
+    <ListLoadState :loading="listLoading" :loaded="subscriptionsLoaded" :error="listError" @retry="loadSubscriptions()" />
+    <SectionCard v-if="subscriptionsLoaded && !listError && visibleSubscriptions.length === 0" :padded="false">
       <EmptyState :icon="Link2" :title="subscriptions.length ? '没有匹配的订阅' : '还没有订阅来源'" :description="emptyText">
         <Button @click="showAddDialog">
           <Plus class="size-4" />
@@ -72,7 +73,7 @@
 
     <!-- ===== 表格视图（桌面默认） ===== -->
     <DataTableShell
-      v-else-if="effectiveView === 'list'"
+      v-else-if="visibleSubscriptions.length && effectiveView === 'list'"
       :footer="`共 ${visibleSubscriptions.length} 条`"
     >
       <TableHeader>
@@ -177,7 +178,7 @@
 
     <!-- ===== 卡片视图（默认） ===== -->
     <div
-      v-else
+      v-else-if="visibleSubscriptions.length"
       ref="subscriptionsContainer"
       class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3.5 max-md:grid-cols-1 max-md:gap-2"
     >
@@ -334,7 +335,7 @@
             <span v-if="filteredTotal(sub) !== null" class="num" :title="`已按正则筛选，原始 ${filteredTotal(sub)} 个节点`"> / {{ filteredTotal(sub) }}</span> 节点<span class="mx-1.5" aria-hidden="true">·</span>剩余 <b class="num font-medium text-foreground">{{ traffic(sub).left !== null ? formatBytes(traffic(sub).left) : '—' }}</b><span class="mx-1.5" aria-hidden="true">·</span>{{ intervalSummary(sub) }}
           </p>
           <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <span class="mr-0.5">上次拉取 {{ lastFetchText(sub) }}</span>
+            <span class="mr-0.5">{{ lastFetchText(sub) }}</span>
             <span
               v-if="traffic(sub).expireDays !== null"
               :class="cn(PHONE_CHIP, traffic(sub).expireDays! <= 10 && 'chip-warn')"
@@ -376,7 +377,7 @@
 
           <div class="card-actions mt-4 flex items-center gap-2 max-md:mt-2">
             <span class="mr-auto min-w-0 truncate text-[11.5px] text-muted-foreground">
-              上次拉取 · {{ lastFetchText(sub) }}
+              {{ lastFetchText(sub) }}
             </span>
             <Button variant="ghost" size="sm" class="h-[30px]" :aria-label="`编辑 ${sub.name}`" @click="editSubscription(sub)">编辑</Button>
             <Button
@@ -603,6 +604,8 @@ import DragHandle from '@/components/shell/DragHandle.vue'
 import { useReorder } from '@/composables/useReorder'
 import DataTableShell from '@/components/common/DataTableShell.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import SectionCard from '@/components/common/SectionCard.vue'
 import Toolbar from '@/components/common/Toolbar.vue'
 import ViewToggle from '@/components/common/ViewToggle.vue'
@@ -624,8 +627,11 @@ const ringOffset = (sub: Subscription) => {
   const t = traffic(sub)
   return RING * (1 - (t.metered ? t.ratio : 0))
 }
-const lastFetchText = (sub: Subscription) =>
-  relativeTime((sub as any).last_fetch?.at || (sub as any).cached_updated_at)
+const lastFetchText = (sub: Subscription) => {
+  const at = (sub as any).last_fetch?.at || sub.cached_updated_at
+  if (at) return '上次拉取 ' + relativeTime(at)
+  return subscriptionStatus.value[sub.id]?.status === 'idle' ? '尚未拉取' : '暂无拉取时间'
+}
 
 /* ---------- 手机紧凑卡片（< 640px） ---------- */
 const isPhone = useMediaQuery('(max-width: 639px)')
@@ -639,7 +645,7 @@ const intervalSummary = (sub: Subscription) => {
   return seconds === 0 ? '仅手动' : `每 ${formatInterval(seconds)}更新`
 }
 const subscriptions = ref<Subscription[]>([])
-const subscriptionsLoaded = ref(false)
+const { loading: listLoading, loaded: subscriptionsLoaded, error: listError, run: readList } = useListLoad('加载订阅列表失败')
 const subscriptionsContainer = ref<HTMLElement | null>(null)
 const dialogVisible = ref(false)
 const isEdit = ref(false)
@@ -740,11 +746,10 @@ const formatNodeToYaml = (node: any) => {
   return dumpYaml(proxy).trim()
 }
 
-const loadSubscriptions = async (keepStatus = false) => {
-  try {
-    const { data } = await subscriptionApi.getAll()
+const loadSubscriptions = (keepStatus = false) => readList(
+  () => subscriptionApi.getAll(),
+  ({ data }) => {
     subscriptions.value = data
-    subscriptionsLoaded.value = true
     // 初始化订阅状态；刷新时保留刚拿到的失败状态，避免被缓存值覆盖
     subscriptions.value.forEach(sub => {
       if (keepStatus && ['error', 'cache'].includes(subscriptionStatus.value[sub.id]?.status ?? '')) return
@@ -771,10 +776,8 @@ const loadSubscriptions = async (keepStatus = false) => {
         subscriptionStatus.value[sub.id] = { status: 'idle' }
       }
     })
-  } catch (error) {
-    notify.error('加载订阅列表失败')
   }
-}
+)
 
 // 后台获取所有订阅的节点数量
 const fetchAllSubscriptionsInBackground = async () => {
@@ -1160,7 +1163,7 @@ const statusText = (sub: Subscription): string => {
   if (st === 'success') return '正常'
   if (st === 'cache') return '使用缓存'
   if (st === 'error') return '获取失败'
-  return sub.enabled ? '未获取' : '已停用'
+  return sub.enabled ? '尚未拉取' : '已停用'
 }
 
 const copyUrl = async (sub: Subscription) => {
@@ -1261,14 +1264,14 @@ onMounted(async () => {
   syncNarrow()
   window.addEventListener('resize', syncNarrow)
   await loadSubscriptions()
-  if (consumeAction(router, 'pull-all')) fetchAllSubscriptionsInBackground()
+  if (consumeAction(router, 'pull-all') && subscriptionsLoaded.value) fetchAllSubscriptionsInBackground()
 })
 
 // 已在本页时从命令面板触发
 watch(
   () => router?.currentRoute.value.query.run,
   run => {
-    if (run === 'pull-all' && consumeAction(router, 'pull-all')) fetchAllSubscriptionsInBackground()
+    if (run === 'pull-all' && consumeAction(router, 'pull-all') && subscriptionsLoaded.value) fetchAllSubscriptionsInBackground()
   }
 )
 

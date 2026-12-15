@@ -147,3 +147,14 @@ it('排序模式仍显示拖动手柄，不渲染紧凑操作', async () => {
   expect(wrapper!.findAll('[data-reorder-item]')).toHaveLength(2)
   expect(card().find('[aria-label^="拖动 Feed"]').exists()).toBe(true)
 })
+
+it('retries a failed list read and labels subscriptions with no fetch history', async () => {
+  vi.mocked(subscriptionApi.getAll).mockRejectedValueOnce(new Error('offline'))
+  sources = [{ id: 'feed', name: 'Feed', url: 'https://feed.test/sub', type: 'mihomo', enabled: true }]
+  const view = await render()
+  expect(view.text()).not.toContain('还没有订阅来源')
+  await view.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(card().text()).toContain('尚未拉取')
+  expect(view.find('[role="alert"]').exists()).toBe(false)
+})

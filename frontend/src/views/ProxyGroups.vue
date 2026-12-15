@@ -37,7 +37,8 @@
       @saved="applyGroupOrder"
     />
 
-    <SectionCard v-if="!proxyGroups.length" :padded="false">
+    <ListLoadState :loading="listLoading" :loaded="listLoaded" :error="listError" @retry="retryGroups" />
+    <SectionCard v-if="listLoaded && !listError && !proxyGroups.length" :padded="false">
       <EmptyState
         :icon="LayoutGrid"
         title="还没有策略组"
@@ -50,7 +51,7 @@
       </EmptyState>
     </SectionCard>
 
-    <div v-else class="group-workspace grid min-h-0 grid-cols-[280px_minmax(0,1fr)] gap-3.5 max-[1180px]:grid-cols-[minmax(0,1fr)] max-sm:gap-2">
+    <div v-else-if="proxyGroups.length" class="group-workspace grid min-h-0 grid-cols-[280px_minmax(0,1fr)] gap-3.5 max-[1180px]:grid-cols-[minmax(0,1fr)] max-sm:gap-2">
       <!-- 手机：先列出全部策略组，点一个进入详情，详情上方「全部策略组」返回 -->
       <Button
         v-if="compact && mobileDetail"
@@ -708,6 +709,8 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import GroupField from '@/components/common/GroupField.vue'
 import LoadingRows from '@/components/common/LoadingRows.vue'
 import MultiSelect from '@/components/common/MultiSelect.vue'
@@ -723,10 +726,10 @@ import Sortable from 'sortablejs'
 const profileId = getActiveProfileId()
 const profileRequest = { headers: { 'X-ConfigFlow-Profile': profileId } }
 const proxyGroups = ref<ProxyGroup[]>([])
-let groupLoadVersion = 0
+const { loading: listLoading, loaded: listLoaded, error: listError, run: readList, invalidate: invalidateGroups } = useListLoad('加载策略组列表失败')
 const applyBatchHealthUrl = ({ ids, url }: { ids: string[]; url: string }) => {
   // A list request started before this save must not restore stale probe URLs.
-  ++groupLoadVersion
+  invalidateGroups()
   const updatedIds = new Set(ids)
   for (const group of proxyGroups.value) {
     if (updatedIds.has(group.id)) group.url = url
@@ -1457,12 +1460,9 @@ const previewSavedRegexMatches = async (group: ProxyGroup, source: 'subscription
   }
 }
 
-const loadProxyGroups = async () => {
-  const version = ++groupLoadVersion
-  try {
-    const { data } = await proxyGroupApi.getAll(profileId)
-    if (!viewActive || version !== groupLoadVersion) return
-
+const loadProxyGroups = () => readList(
+  () => proxyGroupApi.getAll(profileId),
+  ({ data }) => {
     // 修复缺少 ID 的策略组
     let needsSave = false
     const fixedData = data.map((group: ProxyGroup, index: number) => {
@@ -1486,17 +1486,11 @@ const loadProxyGroups = async () => {
 
     // 如果有修复的数据，保存回后端
     if (needsSave) {
-      try {
-        await api.post('/proxy-groups/reorder', { groups: fixedData }, profileRequest)
-        console.log('已自动修复缺少ID的策略组')
-      } catch (error) {
-        console.error('保存修复后的策略组失败:', error)
-      }
+      void api.post('/proxy-groups/reorder', { groups: fixedData }, profileRequest)
+        .catch(error => console.error('保存修复后的策略组失败:', error))
     }
-  } catch (error) {
-    if (viewActive && version === groupLoadVersion) notify.error('加载策略组列表失败')
   }
-}
+)
 
 const loadResources = async () => {
   try {
@@ -1866,7 +1860,7 @@ watch(orderedProxiesRef, (container, _, onCleanup) => {
 /* ---------- 策略组排序：弹窗保存成功后才更新主列表 ---------- */
 const persistGroupOrder = async (ordered: ProxyGroup[]): Promise<void> => {
   // 只提交 ID，避免排序覆盖来源、正则等配置；沿用进入页面时的配置空间。
-  ++groupLoadVersion
+  invalidateGroups()
   await api.post('/proxy-groups/reorder', {
     ids: ordered.map(group => group.id),
     position: 'top'
@@ -1875,7 +1869,7 @@ const persistGroupOrder = async (ordered: ProxyGroup[]): Promise<void> => {
 
 const applyGroupOrder = (ordered: ProxyGroup[]) => {
   if (!viewActive) return
-  ++groupLoadVersion
+  invalidateGroups()
   const current = new Map(proxyGroups.value.map(group => [group.id, group]))
   const orderedIds = new Set(ordered.map(group => group.id))
   proxyGroups.value = [
@@ -2195,6 +2189,10 @@ watch(proxyGroups, groups => {
   // A deleted selection has no draft destination to protect; don't prompt here.
   if (!groups.some(g => keyOf(g) === selectedKey.value)) void applyGroupSelection(groups[0] || null)
 })
+
+const retryGroups = async () => {
+  if (await loadProxyGroups()) void computeMatchCounts()
+}
 
 onMounted(async () => {
   await Promise.all([loadProxyGroups(), loadResources()])

@@ -31,7 +31,8 @@
       @save="handleSaveOrder"
     />
 
-    <SectionCard v-if="aggregations.length === 0" :padded="false">
+    <ListLoadState :loading="listLoading" :loaded="listLoaded" :error="listError" @retry="loadAggregations()" />
+    <SectionCard v-if="listLoaded && !listError && aggregations.length === 0" :padded="false">
       <EmptyState
         :icon="Share2"
         title="暂无聚合"
@@ -44,7 +45,7 @@
       </EmptyState>
     </SectionCard>
 
-    <SectionCard v-else-if="phone && !reorder.active.value" :padded="false">
+    <SectionCard v-else-if="aggregations.length && phone && !reorder.active.value" :padded="false">
       <div v-for="aggregation in aggregations" :key="aggregation.id" class="border-b border-border last:border-b-0">
         <div class="flex items-center gap-1 pl-3 pr-1">
           <button
@@ -89,7 +90,7 @@
     </SectionCard>
 
     <div
-      v-else
+      v-else-if="aggregations.length"
       ref="cardContainer"
       class="grid grid-cols-[repeat(auto-fill,minmax(360px,1fr))] gap-3 max-md:grid-cols-1"
     >
@@ -452,6 +453,8 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import LoadingRows from '@/components/common/LoadingRows.vue'
 import MultiSelect from '@/components/common/MultiSelect.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -545,9 +548,10 @@ const loadAggregationNodeCount = async (aggregation: Aggregation) => {
   }
 }
 
-const loadAggregations = async () => {
-  try {
-    const response = await api.get('/aggregations')
+const { loading: listLoading, loaded: listLoaded, error: listError, run: readList } = useListLoad('加载聚合失败')
+const loadAggregations = () => readList(
+  () => api.get('/aggregations'),
+  response => {
     aggregations.value = response.data
 
     aggregations.value.forEach(agg => {
@@ -557,11 +561,8 @@ const loadAggregations = async () => {
       // 从本地缓存加载节点数量
       loadAggregationNodeCount(agg)
     })
-  } catch (error) {
-    console.error('Failed to load aggregations:', error)
-    notify.error('加载聚合失败')
   }
-}
+)
 
 const loadSubscriptions = async () => {
   try {
