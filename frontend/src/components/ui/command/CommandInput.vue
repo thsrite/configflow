@@ -6,7 +6,7 @@ import { reactiveOmit } from "@vueuse/core"
 import { ListboxFilter, useForwardProps } from "reka-ui"
 import { cn } from "@/lib/utils"
 import { isTouchPointer } from "@/lib/overlayFocus"
-import { useCommand } from "."
+import { useCommand } from "./context"
 
 defineOptions({
   inheritAttrs: false,
