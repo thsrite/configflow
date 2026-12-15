@@ -2,11 +2,13 @@
 // data; no production API, DNS queries, or Agent changes are made by this check.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdtemp, writeFile, symlink, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 
 const root = process.cwd()
+const output = resolve(root, '.ci-results/oxidns-matcher-names')
+await mkdir(output, { recursive: true })
 const frontend = resolve(root, 'frontend')
 const require = createRequire(join(frontend, 'package.json'))
 const { createServer } = await import(join(frontend, 'node_modules/vite/dist/node/index.js'))
@@ -28,6 +30,8 @@ createApp({ render: () => h('main', { class: 'p-3 sm:p-6' }, [
     autoRefresh: true, notes: { '192.0.2.1': '书房电脑', '192.0.2.2': '平板电脑' }, onDrill: value => { window.drill = value } })
 ]) }).mount('#app')
 `)
+// ruleDns can navigate to the generator. This fixture mounts only the analysis view.
+await writeFile(join(directory, 'router.js'), 'export default {}')
 await writeFile(join(directory, 'api.js'), `
 export default { async get(url, { params }) {
   window.range = params
@@ -58,30 +62,65 @@ export default { async get(url, { params }) {
     ],
     sample_since_ms: params.since_ms + 500, sample_until_ms: params.until_ms - 1500, sample_limit: 10000,
     points, bucket_ms: 60000,
+    matcher_info: {
+      'qs.match.sequence_main.3.0.qtype': { kind: 'qtype', values: ['65', '255'], action: 'black_hole nodata' },
+      'qs.match.sequence_main.4.0.qname': { kind: 'qname', rules: [{ name: '办公与协作', library_id: 'office' }], action: 'direct' },
+      'qs.match.sequence_main.5.0.qname': { kind: 'qname', rules: [{ name: '影音服务', library_id: 'media' }], action: 'proxy' },
+      'qs.match.sequence_main.6.0.ptr_ip': { kind: 'ptr_ip', inline: 3, action: 'goto reverse' },
+      'qs.match.sequence_main.7.0.qname': { kind: 'qname', inline: 3, action: 'refused' }
+    },
     stats: [
-      { tag: 'match_adguard', checked: 5500, matched: 306, query_total: 5500 },
-      { tag: 'match_direct', checked: 4082, matched: 3124, query_total: 3900 },
-      { tag: 'match_proxy', checked: 760, matched: 645, query_total: 760 }
+      { tag: 'qs.match.sequence_main.3.0.qtype', checked: 5500, matched: 306, query_total: 5500 },
+      { tag: 'qs.match.sequence_main.4.0.qname', checked: 4082, matched: 3124, query_total: 3900 },
+      { tag: 'qs.match.sequence_main.5.0.qname', checked: 760, matched: 645, query_total: 760 },
+      { tag: 'qs.match.sequence_main.6.0.ptr_ip', checked: 115, matched: 20, query_total: 115 },
+      { tag: 'qs.match.sequence_main.7.0.qname', checked: 95, matched: 7, query_total: 95 },
+      { tag: 'qs.match.sequence_main.9.1.qname', checked: 88, matched: 0, query_total: 88 }
     ] } }
 } }
 `)
 let server, browser
 try {
   server = await createServer({ configFile: false, root: directory, plugins: [vue(), tailwind()],
-    resolve: { alias: { '@/api': join(directory, 'api.js'), '@': join(frontend, 'src') } },
+    resolve: { alias: { '@/router': join(directory, 'router.js'), '@/api': join(directory, 'api.js'), '@': join(frontend, 'src') } },
     server: { host: '127.0.0.1', port: 0, fs: { allow: [directory, frontend] } }, logLevel: 'warn' })
   await server.listen()
   browser = await chromium.launch({ headless: true })
-  for (const width of [1220, 375]) {
+  for (const width of [1220, 1360, 375]) {
     const page = await browser.newPage({ viewport: { width, height: 950 }, reducedMotion: 'reduce', timezoneId: 'Asia/Shanghai', locale: 'zh-CN' })
     page.setDefaultTimeout(10000)
     page.on('pageerror', error => console.error(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?${width === 375 ? 'dark' : 'light'}`)
-    const matcher = page.getByRole('button', { name: '查看命中记录 match_direct' })
+    const matcher = page.getByRole('button', { name: '查看命中记录 办公与协作' })
     await matcher.waitFor()
     await page.evaluate(() => document.fonts.ready)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     if (width === 1220) await page.locator('main').screenshot({ path: resolve(root, 'doc/img/guide/oxidns-insights.png') })
+    if (width !== 1220) {
+      const card = page.locator('section').filter({ has: matcher })
+      assert.match(await card.innerText(), /办公与协作/)
+      assert.match(await card.innerText(), /未识别/)
+      const row = matcher.locator('xpath=ancestor::tr')
+      const area = await matcher.boundingBox()
+      assert.ok(area.height >= 44 && area.width >= 44)
+      assert.ok(area.width >= (await row.boundingBox()).width - 2)
+      assert.equal(await card.locator('thead').isVisible(), width >= 640)
+      await page.screenshot({ fullPage: true, path: join(output, width + '.png') })
+      const edit = row.getByRole('link', { name: /编辑规则/ })
+      const box = await edit.boundingBox()
+      assert.ok(box.width >= 44 && box.height >= 44)
+      assert.equal(await edit.getAttribute('href'), '/rule-library?rule=office&section=settings')
+      await edit.click({ trial: true })
+      const action = row.getByText('直连 DNS')
+      await action.scrollIntoViewIfNeeded()
+      const cell = await action.boundingBox()
+      await page.mouse.click(cell.x + cell.width / 2, cell.y + cell.height / 2)
+      assert.equal(await page.evaluate(() => window.drill.matcher_tag), 'qs.match.sequence_main.4.0.qname')
+      if (width === 1360) {
+        await page.close()
+        continue
+      }
+    }
     const line = page.locator('[aria-label^="查询趋势，"] path')
     const original = await line.getAttribute('d')
     await page.getByRole('radio', { name: 'P95 延迟' }).click()
@@ -132,7 +171,7 @@ try {
       assert.equal(await page.evaluate(() => window.drill.since_ms === window.range.since_ms), true)
     }
     await matcher.click()
-    assert.equal(await page.evaluate(() => window.drill.matcher_tag), 'match_direct')
+    assert.equal(await page.evaluate(() => window.drill.matcher_tag), 'qs.match.sequence_main.4.0.qname')
     await page.getByText('指定日期').click()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.getByLabel('开始时间').fill('2026-12-07T09:00:12')

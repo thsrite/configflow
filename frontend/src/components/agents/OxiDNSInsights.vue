@@ -52,28 +52,52 @@
         :notes="notes" :range="range" @drill="emit('drill', $event)" />
     </div>
     <OxiDNSInsightLatency v-if="details?.latency" :data="details.latency" :range="range" @drill="emit('drill', $event)" />
-    <SectionCard v-if="matchers" title="Matcher 匹配器" :icon="ListFilter" help="命中率 = 命中次数 ÷ 检查次数。一次查询可能重复检查。经过覆盖率 = 经过此匹配器的不同查询数 ÷ 样本查询总数，包含未命中。没有标签的匹配器无法筛选。">
+    <SectionCard v-if="matchers" title="匹配器" :icon="ListFilter" help="名称和处理方式按这台设备当前已应用的配置解析，规则库名称随改名更新。顺序为执行链内的规则序号和条件序号，均从 0 开始。多个条件需全部匹配才执行该动作。命中率 = 命中次数 ÷ 检查次数。经过覆盖率 = 经过此匹配器的不同查询数 ÷ 样本查询总数，包含未命中。">
       <p v-if="matchers.sample_size" class="num mt-0 mb-2 text-xs" :class="sampleTone(matchers)">{{ coverage(matchers) }}</p>
-      <p v-if="!matchers.stats.length" class="m-0 py-3 text-sm text-muted-foreground">这个时段没有记录匹配器步骤。</p>
+      <p v-if="!rows.length" class="m-0 py-3 text-sm text-muted-foreground">这个时段没有记录匹配器步骤。</p>
       <template v-else>
-        <p class="mt-0 mb-2 text-xs text-muted-foreground">点击标签查看命中记录。一次查询可以检查多次，经过覆盖率按查询去重。</p>
-        <div class="max-h-96 overflow-y-auto" role="region" aria-label="匹配器统计" tabindex="0">
-          <table class="w-full table-fixed text-left text-[13px] max-sm:text-xs">
-            <thead class="sticky top-0 bg-card text-xs text-muted-foreground">
-              <tr><th class="py-2 font-medium">匹配器标签</th><th class="w-[30%] text-right font-medium">命中率<br />命中 / 检查</th>
-                <th class="w-[34%] text-right font-medium">经过覆盖率<br />经过 / 查询</th></tr>
+        <p v-if="changed" class="mt-0 mb-2 text-xs text-warning-accent">配置已变更，样本含旧配置的记录，仅显示匹配器标签。</p>
+        <p class="mt-0 mb-2 text-xs text-muted-foreground">点击有命中的行查看记录。一次查询可以检查多次，经过覆盖率按查询去重。</p>
+        <div class="sm:max-h-96 sm:overflow-y-auto" role="region" aria-label="匹配器统计" tabindex="0">
+          <table class="w-full table-fixed text-left text-[13px] max-sm:block">
+            <thead class="sticky top-0 z-10 bg-card text-xs text-muted-foreground max-sm:hidden">
+              <tr>
+                <th class="w-[10%] py-2 font-medium">顺序</th>
+                <th class="font-medium">匹配规则</th>
+                <th class="w-[19%] font-medium">处理方式</th>
+                <th class="w-[20%] text-right font-medium">命中率<br />命中 / 检查</th>
+                <th class="w-[21%] text-right font-medium">经过覆盖率<br />经过 / 查询</th>
+              </tr>
             </thead>
-            <tbody>
-              <tr v-for="row in matchers.stats" :key="row.tag ?? ''" class="border-t border-border">
-                <td class="break-all font-mono">
-                  <button v-if="row.tag && row.matched" class="min-h-11 w-full text-left text-primary-accent underline-offset-4 hover:underline"
-                    :aria-label="'查看命中记录 ' + row.tag" @click="drillMatcher(row.tag)">{{ row.tag }}</button>
-                  <span v-else>{{ row.tag ?? '无标签' }}</span>
+            <tbody class="max-sm:grid max-sm:gap-2">
+              <tr v-for="row in rows" :key="row.tag ?? ''" :title="row.tag || undefined"
+                class="relative border-border sm:border-t max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-2 max-sm:gap-y-1 max-sm:rounded-lg max-sm:border max-sm:px-3 max-sm:py-2"
+                :class="{ 'sm:hover:bg-accent': row.tag && row.matched }">
+                <td class="break-all font-mono text-xs text-muted-foreground sm:pr-2 max-sm:order-last max-sm:col-span-2" :class="{ 'max-sm:hidden': row.unknown }">
+                  <span class="max-sm:hidden">{{ row.order }}</span>
+                  <span class="sm:hidden">{{ row.short }}</span>
                 </td>
-                <td class="num py-2 text-right">{{ ratio(row.matched, row.checked) }}
-                  <span class="block break-words text-xs text-muted-foreground">{{ format(row.matched) }} / {{ format(row.checked) }}</span></td>
-                <td class="num py-2 text-right">{{ ratio(row.query_total, matchers.sample_size) }}
-                  <span class="block break-words text-xs text-muted-foreground">{{ format(row.query_total) }} / {{ format(matchers.sample_size) }}</span></td>
+                <td class="min-w-0 break-words font-medium sm:py-2 sm:pr-3">
+                  <button v-if="row.tag && row.matched" type="button" class="absolute inset-0 min-h-11 w-full cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-accent"
+                    :aria-label="'查看命中记录 ' + row.name" @click="drillMatcher(row.tag)" />
+                  <span :class="{ 'text-primary-accent': row.tag && row.matched, 'font-mono': row.unknown }">{{ row.name }}</span>
+                  <a v-if="row.editId" :href="'/rule-library?rule=' + encodeURIComponent(row.editId) + '&section=settings'"
+                    target="_blank" rel="noopener" :aria-label="'编辑规则 ' + row.name + '（新标签页）'"
+                    class="relative ml-1 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:underline">
+                    <span class="chip chip-acc">规则</span>
+                  </a>
+                  <span v-else-if="row.library" class="chip ml-1">规则</span>
+                  <span v-else-if="row.unknown && !changed" class="chip chip-warn ml-1">未识别</span>
+                </td>
+                <td class="break-all max-sm:max-w-32 max-sm:text-right"><span v-if="row.action !== '—'" class="text-muted-foreground sm:hidden">→ </span>{{ row.action }}</td>
+                <td v-for="metric in [
+                  { label: '命中率', count: row.matched, total: row.checked },
+                  { label: '经过覆盖率', count: row.query_total, total: matchers.sample_size }
+                ]" :key="metric.label" class="num min-w-0 text-right sm:py-2 max-sm:col-span-2 max-sm:flex max-sm:items-baseline max-sm:gap-2">
+                  <span class="mr-auto shrink-0 text-xs text-muted-foreground sm:hidden">{{ metric.label }}</span>
+                  {{ ratio(metric.count, metric.total) }}
+                  <span class="min-w-0 break-words text-xs text-muted-foreground sm:block">{{ format(metric.count) }} / {{ format(metric.total) }}</span>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -101,7 +125,7 @@ import LoadingRows from '@/components/common/LoadingRows.vue'
 import { useOxiDNSClock } from '@/composables/useOxiDNSClock'
 import { formatMonitorNumber as format, type OxiDNSQueryDrill } from '@/types/oxidnsMonitor'
 import {
-  coverage, dateInput, durationLabel, sampleRange, sampleTone, timeLabel, type Breakdown, type BreakdownView,
+  coverage, dateInput, durationLabel, matcherRows, sampleRange, sampleTone, timeLabel, type Breakdown, type BreakdownView,
   type InsightRange, type InsightSample, type InsightTimeline, type LatencyStats, type MatcherStats
 } from '@/lib/oxidnsInsights'
 import OxiDNSInsightChart from './OxiDNSInsightChart.vue'
@@ -136,6 +160,15 @@ interface Details {
 }
 const details = ref<Details>()
 const matchers = computed(() => details.value?.matchers)
+const changed = computed(() => {
+  const data = matchers.value
+  return !!data?.pushed_at && Date.parse(data.pushed_at) > (data.sample_since_ms ?? range.value.since_ms)
+})
+const rows = computed(() => {
+  const data = matchers.value
+  if (!data) return []
+  return matcherRows(changed.value ? { ...data, matcher_info: undefined } : data)
+})
 const detailLoading = ref(false)
 const detailError = ref('')
 const ratio = (n: number, total: number) => total ? format(n / total * 100, 2) + '%' : '—'
