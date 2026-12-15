@@ -76,6 +76,7 @@ describe('OxiDNS common upstream strategy', () => {
   })
   it('shows Hosts format and core EDNS defaults before the first server response', async () => {
     const wrapper = await render()
+    await click('Hosts')
     expect(document.getElementById('oxi-custom_hosts_format')?.textContent).toContain('域名在前')
     await click('特色功能')
     await wrapper.get('[aria-label="EDNS 选项过滤设置"]').trigger('click')

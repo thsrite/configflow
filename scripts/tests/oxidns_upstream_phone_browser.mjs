@@ -23,6 +23,7 @@ await writeFile(join(directory, 'index.html'), '<!doctype html><html lang="zh-CN
 await writeFile(join(directory, 'style.css'), `@import '${frontend}/src/styles/theme.css';\n@import '${frontend}/src/styles/tokens.css';\n@source '${frontend}/src';\n`)
 const values = {
   worker_threads: 2,
+  custom_hosts_format: 'standard', custom_hosts: '192.0.2.20 printer.example.com printer\n192.0.2.30 nas.example.com nas',
   local_dns: '- addr: 223.5.5.5\n- addr: 119.29.29.29\n- addr: https://doh.pub/dns-query\n  bootstrap: 119.29.29.29:53\n- addr: 180.76.76.76',
   local_strategy: 'round_robin', local_groups: [{ size: 2, concurrent: 2 }, { size: 2, concurrent: 2 }],
   remote_dns: 'https://dns.example.org/long-dns-query-path-to-check-horizontal-scrolling',
@@ -79,6 +80,24 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     page.on('response', response => { if (response.status() >= 400) errors.push(response.url()) })
     await page.goto(`http://127.0.0.1:${port}/?theme=${theme}&accent=${accent}`)
+    const hostsTab = page.getByRole('tab', { name: 'Hosts', exact: true })
+    await hostsTab.waitFor({timeout: 30000})
+    assert.ok(await hostsTab.evaluate(el => el.getBoundingClientRect().right <= innerWidth))
+    await hostsTab.click()
+    const hosts = page.getByRole('region', { name: '自定义 Hosts' })
+    await hosts.waitFor()
+    assert.equal(await page.locator('#oxi-custom_hosts').inputValue(), '192.0.2.20 printer.example.com printer')
+    await page.getByText(/规则检查通过/).first().waitFor()
+    await page.mouse.move(0, 0)
+    await page.screenshot({ path: join(output, width + '-hosts.png') })
+    await hosts.getByRole('button', { name: '添加条目' }).click()
+    await hosts.getByLabel('自定义 Hosts第 3 项', { exact: true }).fill('192.0.2.40 tv.example.com')
+    if (width < 640) {
+      await hosts.getByRole('button', { name: '自定义 Hosts第 3 项操作' }).click()
+      await page.getByRole('menuitem', { name: '删除', exact: true }).click()
+    } else await hosts.getByRole('button', { name: '删除自定义 Hosts第 3 项' }).click()
+    assert.equal(await hosts.locator('input').count(), 2)
+    assert.equal(await hosts.evaluate(el => el.scrollWidth <= el.clientWidth), true)
     await page.getByRole('tab', { name: 'DNS 上游' }).click({ timeout: 30000 })
     const button = name => page.getByRole('button', { name, exact: true })
     const menu = name => page.getByRole('menuitem', { name, exact: true })

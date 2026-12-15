@@ -9,7 +9,7 @@ describe('OxiDNS current common settings', () => {
   it('shows the common settings tabs without a duplicate rule editor or save actions', async () => {
     await render()
     expect([...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent?.trim())).toEqual([
-      '核心设置', 'DNS 上游', '缓存', '特色功能', 'API / 日志', '高级',
+      '核心设置', 'DNS 上游', 'Hosts', '缓存', '特色功能', 'API / 日志', '高级',
     ])
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(document.body.textContent).not.toContain('预览变更')
@@ -72,9 +72,34 @@ describe('OxiDNS current common settings', () => {
     expect(wrapper.emitted('change')).toHaveLength(1)
   })
 
+  it('opens the Hosts tab directly and removes only the selected mapping', async () => {
+    const wrapper = await render({initialFeature: 'custom_hosts', values: {
+      ...values(), custom_hosts: 'full:nas.example 192.0.2.3\nfull:printer.example 192.0.2.5',
+    }})
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('Hosts')
+    await wrapper.get('[aria-label="删除自定义 Hosts第 1 项"]').trigger('click')
+    expect(lastChange(wrapper)).toEqual({custom_hosts: 'full:printer.example 192.0.2.5'})
+    await wrapper.get('[aria-label="删除自定义 Hosts第 1 项"]').trigger('click')
+    expect(lastChange(wrapper)).toEqual({custom_hosts: ''})
+  })
+
+  it('respects custom Hosts file ownership and links to the native instance', async () => {
+    const wrapper = await render({capabilities: {
+      custom_hosts: {editable: false, target: 'custom_hosts', reason: '自定义文件'},
+    }})
+    await click('Hosts')
+    expect(wrapper.find('#oxi-custom_hosts_format').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="自定义 Hosts"]').exists()).toBe(false)
+    await click('完整参数')
+    expect(wrapper.emitted('navigate')?.at(-1)).toEqual(['custom_hosts'])
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
+
   it('uses the active Hosts format for guidance without converting existing entries', async () => {
     const standard = {...values(), custom_hosts: '192.0.2.1 nas.example.com nas', custom_hosts_format: 'standard'}
     const wrapper = await render({values: standard})
+    expect(wrapper.find('#oxi-custom_hosts').exists()).toBe(false)
+    await click('Hosts')
     const entry = wrapper.get('#oxi-custom_hosts')
     expect(entry.attributes('placeholder')).toMatch(/^192\./)
     expect(wrapper.text()).toContain('标准 hosts 格式')
@@ -111,9 +136,10 @@ describe('OxiDNS current common settings', () => {
     expect(original.ros_route.args).toEqual({distance: 100})
   })
 
-  it('edits Hosts from core settings and retains its YAML draft while changing a feature', async () => {
+  it('edits Hosts from its own tab and retains its YAML draft while changing a feature', async () => {
     const original = {...values(), custom_hosts: 'full:nas.example 192.0.2.10 2001:db8::10'}
     const wrapper = await render({values: original})
+    await click('Hosts')
     await input('oxi-custom_hosts', 'full:nas.example 192.0.2.20 2001:db8::20')
     expect(lastChange(wrapper)).toEqual({custom_hosts: 'full:nas.example 192.0.2.20 2001:db8::20'})
     expect(original.custom_hosts).toBe('full:nas.example 192.0.2.10 2001:db8::10')
@@ -131,7 +157,7 @@ describe('OxiDNS current common settings', () => {
     enabled.click(); await flushPromises()
     expect(lastChange(wrapper)).toEqual({'query_recorder.enabled': true})
     expect(document.getElementById('oxi-query_recorder.args.path')).not.toBeNull()
-    await click('核心设置')
+    await click('Hosts')
     expect((yaml.element as HTMLTextAreaElement).value).toBe('- [unfinished')
     expect(wrapper.emitted('error')?.at(-1)?.[0]).toContain('自定义 Hosts')
     await yaml.setValue('- full:nas.example 192.0.2.30 2001:db8::30')
