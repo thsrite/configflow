@@ -121,11 +121,41 @@ try {
         const clipped = await tabs.evaluate(el => el.scrollWidth > el.clientWidth + 1)
         if (clipped) errors.push(width + '/' + name + ' clipped tabs')
       }
+      if (width < 640 && name === 'rules') {
+        for (const selector of ['.rule-menu', '.rule-grename button', '.rule-gchev button']) {
+          const button = page.locator(selector).first()
+          await button.scrollIntoViewIfNeeded()
+          const target = await button.evaluate(el => {
+            const rect = el.getBoundingClientRect()
+            const centerX = rect.x + rect.width / 2
+            const centerY = rect.y + rect.height / 2
+            // 命中测试覆盖透明热区及被相邻网格项遮住的边缘。
+            const hit = (x, y) => el.contains(document.elementFromPoint(x, y))
+            const offsets = Array.from({ length: 44 }, (_, index) => index - 21.5)
+            return offsets.every(x => offsets.every(y => hit(centerX + x, centerY + y)))
+          })
+          assert.ok(target, width + 'px ' + selector + ' requires a 44px touch target')
+        }
+      }
       if (name === 'subscription-aggregation' && metrics.title !== '订阅聚合') errors.push('unexpected aggregation redirect')
       if (name === 'dashboard' && metrics.title !== '数据统计') errors.push('unexpected dashboard redirect')
       if (metrics.overflow > 1 || (width < 640 && metrics.small.length)) errors.push(width + '/' + name + ' layout')
       if (width < 640 && ['nodes','rules','generate','system-settings','profiles'].includes(name) && metrics.trigger !== 44) errors.push(width + '/' + name + ' switch')
       if (width <= 375 || width === 430) await page.screenshot({ path: join(output, width + '-' + name + '.png') })
+      if (name === 'nodes') {
+        const switcher = page.getByRole('combobox', { name: '当前配置空间' }).first()
+        await switcher.press('ArrowDown')
+        await page.getByRole('listbox').waitFor()
+        assert.ok(await page.locator('main').evaluate(el => el.closest('[inert]') !== null))
+        await page.keyboard.press('Escape')
+        await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === '当前配置空间')
+        assert.ok(await page.locator('main').evaluate(el => !el.closest('[inert]')))
+      }
+      if (name === 'system-settings') {
+        await page.getByRole('button', { name: '跳转分区' }).click()
+        await page.getByRole('menuitem', { name: '第三方依赖' }).click()
+        await page.waitForFunction(() => document.activeElement.matches('#settings-dependencies h2'))
+      }
       if (width < 640 && name === 'nodes' && metrics.trigger) {
         const filters = page.getByRole('button', { name: '筛选节点' })
         await filters.click()

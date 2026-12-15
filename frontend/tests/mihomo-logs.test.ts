@@ -69,6 +69,14 @@ afterEach(() => {
 })
 
 describe('Mihomo logs', () => {
+  it('explains missing devices and keeps the diagnostic in collapsed details', async () => {
+    vi.mocked(agentApi.getLogSources).mockRejectedValueOnce(new Error('Agent not found'))
+    const wrapper = await render()
+    expect(wrapper.get('[role="alert"]').text()).toContain('未找到这台 Agent')
+    expect(wrapper.get('details').text()).toContain('Agent not found')
+    expect(wrapper.get('details').attributes('open')).toBeUndefined()
+  })
+
   it('reads only a core source and searches the bounded snapshot as literal text', async () => {
     vi.mocked(agentApi.getLogSources).mockResolvedValue(sources([
       { id: 'agent', label: 'Agent 自身日志', kind: 'file' },

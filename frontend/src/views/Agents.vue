@@ -6,8 +6,8 @@
       class="agents-page-header"
     >
       <template #actions>
-        <Button variant="outline" class="border-border/60 bg-background/40 max-sm:size-11 max-sm:shrink-0 max-sm:gap-0" aria-label="刷新 Agent" title="刷新 Agent" @click="loadAgents">
-          <RefreshCw class="size-4" />
+        <Button variant="outline" class="border-border/60 bg-background/40 max-sm:size-11 max-sm:shrink-0 max-sm:gap-0" aria-label="刷新 Agent" title="刷新 Agent" :disabled="agentsLoading" @click="loadAgents">
+          <RefreshCw class="size-4" :class="agentsLoading && 'animate-spin'" />
           <span class="max-sm:sr-only">刷新</span>
         </Button>
         <Button variant="outline" class="border-border/60 bg-background/40" @click="handleGenerateScript">
@@ -29,7 +29,8 @@
       </AlertDescription>
     </Alert>
 
-    <SectionCard v-if="agents.length === 0" :padded="false">
+    <ListLoadState :loading="agentsLoading" :loaded="agentsLoaded" :error="agentsError" @retry="loadAgents" />
+    <SectionCard v-if="agentsLoaded && !agentsError && agents.length === 0" :padded="false">
       <EmptyState
         :icon="Server"
         title="暂无 Agent"
@@ -42,7 +43,7 @@
       </EmptyState>
     </SectionCard>
 
-    <template v-else>
+    <template v-else-if="agentsLoaded && agents.length">
       <div v-if="phone" class="flex items-center justify-between gap-1">
         <Segmented v-model="statusFilter" :options="statusOptions" label="设备状态" />
         <span class="text-xs text-muted-foreground">按设备查看</span>
@@ -57,12 +58,8 @@
           v-show="!phone || statusFilter === 'all' || statusFilter === agent.status"
           :data-notification-agent="agent.id"
           :data-collapsed="phone && !expanded.has(agent.id)"
-          class="cf-list-in"
+          class="cf-list-in relative flex flex-col overflow-hidden rounded-[18px] border border-border bg-card/90 p-[18px] shadow-surface max-sm:rounded-xl max-sm:px-3 max-sm:py-0 max-sm:shadow-none"
           :style="listItemStyle(index)"
-          :class="cn(
-            'relative flex flex-col overflow-hidden rounded-[18px] border border-border bg-card/90 p-[18px] shadow-surface max-sm:rounded-xl max-sm:px-3 max-sm:py-0 max-sm:shadow-none',
-            agent.status !== 'online' && !deployments[agent.id] && !upgrades[agent.id] && !agent.dns_follow && agent.oxidns_ha?.enabled !== true && !ruleUpdateRefs[agent.id]?.hasStatus && 'opacity-80'
-          )"
         >
           <template v-if="phone">
             <header class="flex min-h-14 items-center gap-2 pr-9">
@@ -82,7 +79,8 @@
             </header>
             <div class="-mx-3 flex items-center border-t border-border pl-3 pr-1 text-xs text-muted-foreground">
               <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                :aria-expanded="expanded.has(agent.id)" :aria-label="`设备详情 · ${agent.name}`" @click="toggleDetails(agent.id)">
+                :aria-expanded="expanded.has(agent.id)" @click="toggleDetails(agent.id)">
+                <span class="sr-only">设备详情 · {{ agent.name }}，</span>
                 <span v-if="agent.status !== 'online'" class="truncate">离线<template v-if="agent.last_heartbeat"> · 最后心跳 {{ formatTime(agent.last_heartbeat) }}</template></span>
                 <span v-else-if="agent.enabled === false">已禁用</span>
                 <template v-else-if="agent.system_metrics">
@@ -108,6 +106,7 @@
               :aria-label="agent.status === 'online' ? '在线' : '离线'"
               :title="agent.status === 'online' ? '在线' : '离线'"
             />
+            <span v-if="agent.status !== 'online'" class="shrink-0 text-xs text-muted-foreground" aria-hidden="true">离线</span>
             <p class="font-display m-0 min-w-0 flex-1 truncate text-[19px] font-medium" :title="agent.name">{{ agent.name }}</p>
             <Badge variant="outline" :class="cn('chip font-mono', ['mosdns', 'oxidns'].includes(agent.service_type) && 'chip-sky')">{{ serviceTypeLabels[agent.service_type] || agent.service_type }}</Badge>
             <span class="font-mono text-[11px] text-muted-foreground">{{ agent.version || '' }}</span>
@@ -309,7 +308,7 @@
                 type="button"
                 :class="cn('-mx-1 inline-flex min-w-0 max-w-full cursor-pointer items-center gap-0.5 rounded-sm px-1 text-[12px] transition-colors hover:bg-accent max-md:min-h-11', syncTone(agent))"
                 :title="syncOf(agent).title"
-                :aria-label="`${syncOf(agent).label}，查看「${agent.name}」这次推送会改动的内容`"
+                :aria-label="`${syncOf(agent).label} 查看差异（${agent.name}）`"
                 data-sync-diff
                 @click="pushDiffAgentId = agent.id"
               >
@@ -1000,6 +999,8 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import FormField from '@/components/common/FormField.vue'
 import LabeledDivider from '@/components/common/LabeledDivider.vue'
 import LoadingRows from '@/components/common/LoadingRows.vue'
@@ -1857,27 +1858,19 @@ const trafficChartOption = computed(() => {
 })
 
 // 加载 Agent 列表
-let agentsLoadGeneration = 0
-const agentsLoaded = ref(false)
+const { loading: agentsLoading, loaded: agentsLoaded, error: agentsError, run: readAgents } = useListLoad('加载 Agent 列表失败')
 const trafficNow = ref(Date.now())
 const loadAgents = async () => {
   trafficNow.value = Date.now()
-  const generation = ++agentsLoadGeneration
-  try {
-    const { data } = await agentApi.getAll({ history: false })
-    if (generation !== agentsLoadGeneration) return
+  await readAgents(() => agentApi.getAll({ history: false }), ({ data }) => {
     trafficNow.value = Date.now()
     agents.value = data
-    agentsLoaded.value = true
     for (const agent of agents.value) {
       if (agent.latest_upgrade) trackUpgrade(agent.id, agent.latest_upgrade)
       if (agent.latest_deployment && !deploymentBusy(agent.id)) trackDeployment(agent.id, agent.latest_deployment, false)
     }
     followContentChecks()
-  } catch (error) {
-    if (generation !== agentsLoadGeneration) return
-    notify.error('加载 Agent 列表失败')
-  }
+  })
 }
 
 // 核对配置在后台进行，通常几秒就有结果；只等 10 秒一次的刷新，「正在核对配置」会白白多停留很久。
@@ -2948,6 +2941,7 @@ useSettingLink({
 
 onMounted(async () => {
   await Promise.all([loadAgents(), refreshProfiles().catch(() => undefined)])
+  if (!settingsPageActive) return
   startAutoRefresh()
   runPending()
 })

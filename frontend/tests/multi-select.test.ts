@@ -44,6 +44,17 @@ async function search(term: string) {
 }
 
 describe('MultiSelect bulk actions', () => {
+  it('keeps a stable accessible name after selections and names its option list', async () => {
+    await open()
+    const trigger = document.querySelector('[role="combobox"]')!
+    expect(trigger.getAttribute('aria-label')).toBe('请选择')
+    expect(document.querySelector('[role="listbox"]')?.getAttribute('aria-label')).toBe('请选择')
+    buttonByText('全选 3 项')!.click()
+    await flushPromises()
+    expect(trigger.getAttribute('aria-label')).toBe('请选择')
+    expect(trigger.textContent).toContain('香港 01')
+  })
+
   it('selects every option and clears the selection', async () => {
     const selected = await open()
     buttonByText('全选 3 项')!.click()

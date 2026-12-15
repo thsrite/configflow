@@ -527,7 +527,7 @@ onUnmounted(() => {
 }
 
 .ts {
-  color: #7c786e;
+  color: var(--terminal-muted);
 }
 
 .md {

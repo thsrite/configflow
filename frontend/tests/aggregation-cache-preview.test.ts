@@ -100,3 +100,12 @@ it('keeps mobile membership details separate from fetching a preview', async () 
   await flushPromises()
   expect(document.body.textContent).toContain('Aggregate node')
 })
+
+it('retries the aggregation list instead of suggesting creation while offline', async () => {
+  vi.mocked(api.get).mockRejectedValueOnce(new Error('offline'))
+  await openPage()
+  expect(wrapper!.text()).not.toContain('暂无聚合')
+  await click('重试')
+  expect(wrapper!.text()).toContain('Aggregate')
+  expect(wrapper!.find('[role="alert"]').exists()).toBe(false)
+})

@@ -198,7 +198,7 @@ describe('Agent configuration status wording', () => {
     const label = footer.get('button[data-sync-diff]')
     expect(label.attributes('type')).toBe('button')
     expect(label.text()).toContain('有变更，待推送')
-    expect(label.attributes('aria-label')).toContain('查看「Config display test」这次推送会改动的内容')
+    expect(label.attributes('aria-label')).toBe('有变更，待推送 查看差异（Config display test）')
     expect(label.classes()).toContain('max-md:min-h-11')
     await label.trigger('click')
     await flushPromises()
@@ -436,6 +436,21 @@ describe('Agent card diagnostics', () => {
 })
 
 describe('Agent page refresh', () => {
+  it('preserves offline agents on failure and clears the alert on retry', async () => {
+    const { wrapper } = await render(agent({ status: 'offline', name: '离线设备' }))
+    expect(wrapper.get('[data-notification-agent]').classes()).not.toContain('opacity-80')
+    vi.mocked(agentApi.getAll).mockRejectedValueOnce(new Error('unavailable'))
+    await wrapper.get('button[aria-label="刷新 Agent"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('离线设备')
+    expect(wrapper.get('[role="alert"]').text()).toContain('加载 Agent 列表失败')
+    vi.mocked(agentApi.getAll).mockResolvedValueOnce({ data: [] } as any)
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('暂无 Agent')
+    expect(wrapper.text()).not.toContain('加载 Agent 列表失败')
+  })
+
   // The full list compares every device's configuration on the server.
   it('leaves the list alone in a background tab and reads it again on return', async () => {
     let hidden = false

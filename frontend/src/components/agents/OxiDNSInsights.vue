@@ -6,12 +6,12 @@
           <SelectTrigger aria-label="分析数据来源" class="min-h-11 max-w-48"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem v-for="tag in recorders" :key="tag" :value="tag">{{ tag }}</SelectItem></SelectContent>
         </Select>
-        <div class="flex flex-wrap items-center gap-1">
-          <Button v-for="span in presets" :key="span" variant="ghost" size="sm" class="min-h-11 px-2 text-xs"
+        <div class="flex flex-wrap items-center gap-1 max-sm:gap-0" role="group" aria-label="查询时间范围">
+          <Button v-for="span in presets" :key="span" variant="ghost" size="sm" class="min-h-11 px-2 text-xs max-sm:px-1"
             :class="{ 'bg-primary-soft text-primary-accent': live && duration === span }"
             :aria-pressed="live && duration === span" @click="recent(span)">{{ durationLabel(span) }}</Button>
-          <Button variant="outline" size="sm" class="min-h-11 text-xs" :aria-expanded="editing" @click="toggleDates">
-            <CalendarDays />指定日期
+          <Button variant="outline" size="sm" class="min-h-11 text-xs max-sm:size-11 max-sm:p-0" title="指定日期" :aria-expanded="editing" @click="toggleDates">
+            <CalendarDays aria-hidden="true" /><span class="max-sm:sr-only">指定日期</span>
           </Button>
         </div>
       </template>

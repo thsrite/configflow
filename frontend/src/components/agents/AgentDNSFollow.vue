@@ -164,7 +164,7 @@ defineExpose({ showSettings: () => { if (!action.value) open.value = true } })
     </AgentStatusRow>
     <AgentStatusRow v-else label="DNS 联动" status="未开启" tone="neutral">
       <template #actions>
-        <Button variant="ghost" size="sm" class="min-h-11 text-xs" aria-label="跟随 Mihomo DNS" @click="open = true">设置</Button>
+        <Button variant="ghost" size="sm" class="min-h-11 text-xs" aria-label="设置跟随 Mihomo DNS" @click="open = true">设置</Button>
       </template>
     </AgentStatusRow>
 

@@ -3,9 +3,9 @@ import type { ListboxRootEmits, ListboxRootProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
 import { reactiveOmit } from "@vueuse/core"
 import { ListboxRoot, useFilter, useForwardPropsEmits } from "reka-ui"
-import { reactive, ref, watch } from "vue"
+import { reactive, ref, watchEffect } from "vue"
 import { cn } from "@/lib/utils"
-import { provideCommandContext } from "."
+import { provideCommandContext } from "./context"
 
 const props = withDefaults(defineProps<ListboxRootProps & { class?: HTMLAttributes["class"] }>(), {
   modelValue: "",
@@ -66,9 +66,9 @@ function filterItems() {
   filterState.filtered.count = itemCount
 }
 
-watch(() => filterState.search, () => {
-  filterItems()
-})
+// A search can replace the frequent group with new pages. Refilter when
+// options register too, so a pasted query cannot select a hidden result.
+watchEffect(filterItems)
 
 provideCommandContext({
   allItems,

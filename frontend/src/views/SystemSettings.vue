@@ -4,20 +4,30 @@
       <template #actions><Button as-child variant="outline" class="min-h-11"><RouterLink to="/setup">首次使用向导</RouterLink></Button></template>
     </PageHeader>
     <Tabs keep-visited :model-value="tab" class="min-w-0" @update:model-value="changeTab(String($event))">
-      <TabsList variant="page" class="mb-4 min-h-11 max-sm:mb-1">
-        <TabsTrigger value="general" class="min-h-11 px-4 max-sm:px-2">常规</TabsTrigger>
-        <TabsTrigger value="tasks" class="min-h-11 px-4 max-sm:px-2">
-          定时任务
-          <span v-if="failedTasks" class="chip chip-bad num ml-1.5 px-1.5" :aria-label="`${failedTasks} 个任务失败`">{{ failedTasks }}</span>
-        </TabsTrigger>
-      </TabsList>
+      <div class="mb-4 flex items-center gap-2 max-sm:mb-1">
+        <TabsList variant="page" class="min-h-11 min-w-0">
+          <TabsTrigger value="general" class="min-h-11 px-4 max-sm:px-2">常规</TabsTrigger>
+          <TabsTrigger value="tasks" class="min-h-11 px-4 max-sm:px-2">
+            定时任务
+            <span v-if="failedTasks" class="chip chip-bad num ml-1.5 px-1.5" :aria-label="`${failedTasks} 个任务失败`">{{ failedTasks }}</span>
+          </TabsTrigger>
+        </TabsList>
+        <DropdownMenu v-if="tab === 'general'">
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" class="ml-auto min-h-11 text-xs">跳转分区<ChevronDown /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" @close-auto-focus="focusSection">
+            <DropdownMenuItem v-for="(title, id) in sections" :key="id" class="min-h-11" @select="sectionTarget = id">{{ title }}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       <TabsContent value="tasks" class="mt-0 min-w-0">
         <ScheduledTasks />
       </TabsContent>
       <TabsContent value="general" class="mt-0 min-w-0">
     <!-- ===== 服务配置 / 配置管理 ===== -->
     <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1 ultra:grid-cols-3">
-      <SectionCard title="服务配置" :icon="Settings" class="min-w-0">
+      <SectionCard title="服务配置" id="settings-service" :icon="Settings" class="min-w-0">
         <div class="flex flex-col gap-4 max-sm:gap-1 max-sm:divide-y max-sm:divide-border max-sm:[&>.cf-form-field]:gap-0 max-sm:[&>.cf-form-field]:pb-1">
           <FormField
             label="服务域名"
@@ -145,7 +155,7 @@
         </div>
       </SectionCard>
 
-      <SectionCard title="备份与恢复" :icon="Archive" class="min-w-0">
+      <SectionCard title="备份与恢复" id="settings-backup" :icon="Archive" class="min-w-0">
         <div class="flex flex-col gap-4 max-sm:gap-1 max-sm:divide-y max-sm:divide-border max-sm:[&>.cf-form-field]:gap-0 max-sm:[&>.cf-form-field]:pb-1">
           <div class="grid grid-cols-2 gap-2 max-sm:[&_button]:min-h-11 max-sm:[&_button]:gap-1.5 max-sm:[&_button]:px-2 [&_button]:h-auto [&_button]:min-h-9 [&_button]:min-w-0 [&_button]:whitespace-normal">
             <Button variant="outline" class="border-border/60 bg-background/40" @click="exportConfig">
@@ -203,11 +213,11 @@
           </div>
         </div>
       </SectionCard>
-      <LoginSecurityCard />
+      <LoginSecurityCard id="settings-security" />
 
       <!-- ===== 第三方依赖 ===== -->
       <!-- 足够宽时与上面两张卡片并排成三栏，否则占满下方一整行 -->
-      <DependenciesCard
+      <DependenciesCard id="settings-dependencies"
         class="col-span-full ultra:col-span-1"
         :dependencies="dependencies"
         :checking="checkingDependencies"
@@ -344,7 +354,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSettingLink, focusSetting } from '@/lib/settingLink'
 import { isAxiosError } from 'axios'
-import { Archive, CloudUpload, Copy, Download, Eye, EyeOff, Loader2, RefreshCw, RotateCcw, Settings, ShieldCheck, Trash2, Upload } from '@lucide/vue'
+import { Archive, ChevronDown, CloudUpload, Copy, Download, Eye, EyeOff, Loader2, RefreshCw, RotateCcw, Settings, ShieldCheck, Trash2, Upload } from '@lucide/vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import FormField from '@/components/common/FormField.vue'
@@ -352,6 +362,7 @@ import DependenciesCard from '@/components/settings/DependenciesCard.vue'
 import ScheduledTasks from '@/components/settings/ScheduledTasks.vue'
 import WebPortSettings from '@/components/settings/WebPortSettings.vue'
 import LoginSecurityCard from '@/components/auth/LoginSecurityCard.vue'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { useRuleProxyVisibility } from '@/composables/useRuleProxyVisibility'
@@ -370,6 +381,17 @@ import type { DependencyStatus } from '@/api'
 // 「常规 / 定时任务」标签与地址栏 ?tab= 同步，可直接分享或从其他页面跳转。
 const route = useRoute()
 const router = useRouter()
+const sections = { service: '服务配置', backup: '备份与恢复', security: '登录与安全', dependencies: '第三方依赖' }
+let sectionTarget: keyof typeof sections | undefined
+function focusSection(event: Event) {
+  if (!sectionTarget) return
+  const heading = document.querySelector<HTMLElement>(`#settings-${sectionTarget} h2`)
+  sectionTarget = undefined
+  if (!heading) return
+  event.preventDefault()
+  void focusSetting(heading)
+}
+
 const tab = ref(route.query.tab === 'tasks' ? 'tasks' : 'general')
 watch(() => route.query.tab, value => { tab.value = value === 'tasks' ? 'tasks' : 'general' })
 const changeTab = (value: string) => {

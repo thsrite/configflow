@@ -124,6 +124,8 @@ describe('Generation destination', () => {
     const wrapper = await render()
     expect(button(wrapper, '生成').attributes('disabled')).toBeDefined()
     expect(wrapper.get('#generate-destination').text()).toContain('请选择')
+    expect(wrapper.text().split('请先选择目标设备或手动导出，再生成配置。')).toHaveLength(2)
+    expect(wrapper.text()).toContain('生成后可在这里检查 config.yaml 的内容。')
     await choose(wrapper, 'office')
     await button(wrapper, '生成').trigger('click')
     await flushPromises()

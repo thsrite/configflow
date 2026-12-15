@@ -225,6 +225,35 @@ describe('rule library navigation', () => {
     expect(wrapper.get('[data-id="library-two"]').attributes('data-highlighted')).toBeUndefined()
   })
 
+  it('opens a valid edit link with labeled selectors and consumes its query', async () => {
+    const warning = vi.spyOn(notify, 'warning').mockImplementation(() => 0)
+    const { wrapper, router } = await renderRuleRoutes('/rule-library?rule=library-one&section=settings')
+    expect(wrapper.find('[aria-label="筛选规则集类型"]').exists()).toBe(true)
+    expect(document.querySelector<HTMLLabelElement>('label[for="lib-behavior"]')!.control?.getAttribute('role')).toBe('combobox')
+    expect(document.querySelector('#lib-content')?.hasAttribute('data-notification-focus')).toBe(true)
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(warning).not.toHaveBeenCalled()
+  })
+
+  it('only reports a deleted editing target once per navigation', async () => {
+    const warning = vi.spyOn(notify, 'warning').mockImplementation(() => 0)
+    const url = '/rule-library?rule=deleted-rule&section=settings'
+    const { router } = await renderRuleRoutes(url)
+    expect(warning).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    await router.push(url)
+    await flushPromises()
+    expect(warning).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not confuse denied access with a deleted editing target', async () => {
+    network.get.mockRejectedValueOnce({ response: { status: 403 } })
+    const warning = vi.spyOn(notify, 'warning').mockImplementation(() => 0)
+    await renderRuleRoutes('/rule-library?rule=library-one&section=settings')
+    expect(warning).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
   it('reports a missing target after loading without selecting a different source', async () => {
     const warning = vi.spyOn(notify, 'warning').mockImplementation(() => 0)
     const { wrapper } = await renderRuleRoutes('/rule-library?rule=deleted-rule')
@@ -237,10 +266,15 @@ describe('rule library navigation', () => {
     network.get.mockRejectedValueOnce(new Error('offline'))
     const warning = vi.spyOn(notify, 'warning').mockImplementation(() => 0)
     const error = vi.spyOn(notify, 'error').mockImplementation(() => 0)
-    await renderRuleRoutes('/rule-library?rule=library-one')
-    expect(error).toHaveBeenCalledWith('加载规则库失败')
+    const { wrapper } = await renderRuleRoutes('/rule-library?rule=library-one')
+    expect(error).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('加载规则库失败')
+    expect(wrapper.text()).not.toContain('规则库还是空的')
     expect(warning).not.toHaveBeenCalled()
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-id="library-one"]').attributes('data-highlighted')).toBeDefined()
   })
 })
 

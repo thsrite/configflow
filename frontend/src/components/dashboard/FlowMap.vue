@@ -39,7 +39,6 @@
               lit && !lit.has(node.id) && 'opacity-30',
               node.muted && 'opacity-60'
             )"
-            :aria-label="node.to ? `${node.title}，查看详情` : undefined"
             @pointerenter="setFocus(node.id)"
             @focus="setFocus(node.id)"
             @blur="setFocus(null)"
@@ -68,6 +67,7 @@
                 />
               </span>
             </slot>
+            <span v-if="node.to" class="sr-only">，查看详情</span>
           </component>
         </div>
       </div>

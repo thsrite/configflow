@@ -10,13 +10,13 @@
     <router-link
       to="/dashboard"
       :class="cn('group flex min-h-11 min-w-0 items-center gap-2 text-foreground no-underline', collapsed ? 'w-11 justify-center' : 'flex-1 pl-1')"
-      aria-label="ConfigFlow 首页"
+      :aria-label="collapsed ? 'ConfigFlow 首页' : undefined"
     >
       <BrandMark class="size-7 shrink-0 text-primary" :busy="busy" />
       <span v-if="!collapsed" class="min-w-0 leading-none">
         <span class="font-display block text-[19px] font-semibold tracking-[-0.01em]">ConfigFlow</span>
         <span class="mt-1 block font-mono text-[9.5px] tracking-[0.16em] text-muted-foreground uppercase">
-          Proxy · Flow
+          Proxy · Flow<span class="sr-only"> 首页</span>
         </span>
       </span>
     </router-link>
@@ -33,7 +33,7 @@
       </button>
     </div>
 
-    <ProfileSwitcher variant="rail" :collapsed="collapsed" class="mb-3 shrink-0" />
+    <ProfileSwitcher @menu-open="emit('profileMenuOpen', $event)" variant="rail" :collapsed="collapsed" class="mb-3 shrink-0" />
 
     <TooltipProvider :delay-duration="200">
     <nav ref="navigation" :id="navId" class="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1 [scrollbar-width:none]" aria-label="主导航">
@@ -142,6 +142,7 @@ import { iconOf } from '@/lib/icons'
 import { useNavHighlight } from '@/composables/useNavHighlight'
 import { cn } from '@/lib/utils'
 
+const emit = defineEmits<{ profileMenuOpen: [open: boolean] }>()
 const props = defineProps<{
   activePath: string
   profileName: string

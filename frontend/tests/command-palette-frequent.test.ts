@@ -50,6 +50,14 @@ describe('command palette suggestions', () => {
     expect(text).not.toContain('共享资源')
   })
 
+  it('names the search results and keeps separators out of the listbox', async () => {
+    const { wrapper } = await render()
+    await openPalette(wrapper)
+    const results = document.querySelector('[role="listbox"][aria-label="页面和操作"]')!
+    expect(results.querySelector('[role="option"]')).not.toBeNull()
+    expect(results.querySelector('[role="separator"]')).toBeNull()
+  })
+
   it('ranks pages by how often they are opened on this device', async () => {
     const { wrapper, router } = await render()
     // 节点库 4 次、上游路由 3 次、数据统计 1 次
@@ -69,6 +77,10 @@ describe('command palette suggestions', () => {
     await flushPromises()
     const text = document.querySelector('[role="dialog"]')!.textContent!
     expect(text).toContain('上游路由')
+    expect(text).not.toContain('没有找到匹配项')
+    const options = [...document.querySelectorAll('[role="listbox"] [role="option"]')]
+    expect(options.map(el => el.textContent?.trim())).toEqual(['上游路由/routers'])
+    expect(options[0]!.closest('[hidden]')).toBeNull()
     expect(document.querySelector('[data-frequent-pages]')).toBeNull()
   })
 

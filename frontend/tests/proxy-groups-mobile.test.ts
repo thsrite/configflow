@@ -82,6 +82,17 @@ describe('proxy groups on a phone', () => {
     expect(view.findAll('[role="list"][aria-label="策略组"] [role="listitem"]').map(item => item.attributes('data-name'))).toEqual(['Hong Kong', 'Japan', 'Fallback'])
   })
 
+  it('identifies a disabled group without dimming the editable name or repeating a type code', async () => {
+    groups[1]!.enabled = false
+    const view = await render()
+    const button = view.get('[data-name="Japan"] button[title="Japan"]')
+    expect(button.text()).toContain('手动选择')
+    expect(button.text()).toContain('已停用')
+    expect(button.text()).not.toContain('SEL')
+    expect(button.classes().some(c => c.startsWith('opacity-'))).toBe(false)
+    expect(view.get('[data-name="Hong Kong"]').text()).not.toContain('已停用')
+  })
+
   it('opens a group detail with a way back to the list', async () => {
     const view = await render()
     await view.get('[data-name="Japan"] button[title="Japan"]').trigger('click')
@@ -102,4 +113,14 @@ describe('proxy groups on a phone', () => {
       expect(button.get('span').classes()).toContain('max-sm:sr-only')
     }
   })
+})
+
+it('retries a failed initial group load on mobile', async () => {
+  vi.mocked(proxyGroupApi.getAll).mockRejectedValueOnce(new Error('offline'))
+  const view = await render()
+  expect(view.text()).not.toContain('还没有策略组')
+  await view.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('Hong Kong')
+  expect(view.find('[role="alert"]').exists()).toBe(false)
 })

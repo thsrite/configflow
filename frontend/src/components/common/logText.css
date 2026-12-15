@@ -17,7 +17,7 @@
 .log-tk-src,
 .log-tk-kw,
 .log-tk-arrow {
-  color: #7c786e;
+  color: var(--terminal-muted);
 }
 
 .log-tk-dst {

@@ -1,7 +1,7 @@
 <template>
-  <CommandDialog v-model:open="open">
-    <CommandInput placeholder="搜索页面或操作…" @update:model-value="onQuery" />
-    <CommandList>
+  <CommandDialog v-model:open="open" title="快速跳转" description="搜索页面或操作，使用方向键选择，按回车打开。">
+    <CommandInput aria-label="搜索页面或操作" placeholder="搜索页面或操作…" @update:model-value="onQuery" />
+    <CommandList aria-label="页面和操作">
       <CommandEmpty>没有找到匹配项，试试其他关键词。</CommandEmpty>
       <!-- 没输入时只列常用页面；开始输入后搜索全部页面 -->
       <CommandGroup v-if="!searching" heading="常用页面" data-frequent-pages>
@@ -28,8 +28,7 @@
           <CommandShortcut class="font-mono">{{ item.path }}</CommandShortcut>
         </CommandItem>
       </CommandGroup>
-      <CommandSeparator />
-      <CommandGroup :heading="searching ? '动作' : '常用操作'">
+      <CommandGroup class="border-t border-border" :heading="searching ? '动作' : '常用操作'">
         <CommandItem
           v-for="action in ACTIONS"
           :key="action.id"
@@ -63,7 +62,6 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandSeparator,
   CommandShortcut
 } from '@/components/ui/command'
 import { MOBILE_TAB_PATHS, NAV_GROUPS, type NavGroup, type NavItem } from '@/navigation'

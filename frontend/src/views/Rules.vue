@@ -167,11 +167,12 @@
       </p>
     </InfoNote>
 
-    <SectionCard v-if="filtering && !displayList.length" class="flex items-center justify-between text-sm">
+    <ListLoadState :loading="rulesLoading" :loaded="rulesLoaded" :error="rulesError" @retry="loadAllRules" />
+    <SectionCard v-if="rulesLoaded && !rulesError && filtering && !displayList.length" class="flex items-center justify-between text-sm">
       没有匹配的规则
       <Button variant="ghost" size="sm" class="text-primary-accent" @click="resetRuleFilters">重置筛选</Button>
     </SectionCard>
-    <SectionCard v-else-if="displayList.length === 0" :padded="false">
+    <SectionCard v-else-if="rulesLoaded && !rulesError && displayList.length === 0" :padded="false">
       <EmptyState
         :icon="FileText"
         title="暂无规则"
@@ -185,7 +186,7 @@
     </SectionCard>
 
     <!-- ===== 列表视图 ===== -->
-    <SectionCard v-else-if="viewMode === 'list'" :padded="false">
+    <SectionCard v-else-if="rulesLoaded && displayList.length && viewMode === 'list'" :padded="false">
       <div class="max-w-full overflow-x-auto" role="region" aria-label="策略规则列表" tabindex="0">
       <div :class="cn(dnsColumn ? 'min-w-[828px] max-lg:min-w-[668px] xl:min-w-[868px]' : 'min-w-[680px]', 'max-sm:min-w-0')">
       <div
@@ -457,7 +458,7 @@
 
     <!-- ===== 卡片视图 ===== -->
     <div
-      v-else
+      v-else-if="rulesLoaded && displayList.length"
       id="sortable-rules"
       ref="rulesContainer"
       class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3 max-md:grid-cols-1"
@@ -893,6 +894,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import InfoNote from '@/components/common/InfoNote.vue'
 import LoadingRows from '@/components/common/LoadingRows.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
@@ -1210,7 +1213,7 @@ const readCollapsed = () => {
 }
 const collapsedGroups = ref<Set<string>>(readCollapsed())
 const revealedGroups = ref<Set<string>>(new Set())
-const rulesLoaded = ref(false)
+const { loading: rulesLoading, loaded: rulesLoaded, error: rulesError, run: readRules } = useListLoad('加载规则列表失败')
 const isCollapsed = (groupId: string) => collapsedGroups.value.has(groupId) && !revealedGroups.value.has(groupId)
 
 const saveCollapsed = (ids: Iterable<string>) => {
@@ -1354,15 +1357,9 @@ watch(() => ruleGroups.value, (groups) => {
     .map(group => group.groupId))
 })
 
-const loadAllRules = async () => {
-  try {
-    const { data } = await ruleApi.getAll(profileId)
-    allRules.value = data
-    rulesLoaded.value = true
-  } catch (error) {
-    notify.error('加载规则列表失败')
-  }
-}
+const loadAllRules = () => readRules(() => ruleApi.getAll(profileId), ({ data }) => {
+  allRules.value = data
+})
 
 const loadProxyGroups = async () => {
   try {
@@ -1947,12 +1944,12 @@ onActivated(() => {
 .rule-row.is-match .rule-index {
   color: var(--primary-accent);
 }
-/* 手机：每条规则两行。上行序号、匹配值、策略；下行类型、DNS、操作菜单。同一份 DOM，只换排布 */
+/* 手机：上行序号、匹配值、策略，下行类型、DNS，右侧菜单跨两行。 */
 @media (max-width: 639px) {
   .rule-row {
     display: grid;
-    grid-template-columns: auto 24px auto minmax(0, 1fr) auto;
-    grid-template-areas: 'drag idx value value policy' 'drag . type dns menu';
+    grid-template-columns: auto 24px minmax(0, max-content) minmax(0, 1fr) auto 36px;
+    grid-template-areas: 'drag idx value value policy menu' 'drag . type dns dns menu';
     column-gap: 6px;
     row-gap: 1px;
     padding: 7px 12px;
@@ -1968,13 +1965,13 @@ onActivated(() => {
   .rule-row .rule-menu { grid-area: menu; justify-self: end; }
   /* 组内成员的策略在组头已有，手机上不重复；匹配值占满这一行 */
   .rule-row.in-group .rule-policy { display: none; }
-  .rule-row.in-group .rule-value { grid-column: 3 / -1; }
+  .rule-row.in-group .rule-value { grid-column: 3 / -2; }
   .rule-row.in-group { padding-left: 20px; }
 
   .rule-group-head {
     display: grid;
     grid-template-columns: auto 24px minmax(0, 1fr) auto auto;
-    grid-template-areas: 'drag chev title policy rename' 'drag . gdns gdns gdns';
+    grid-template-areas: 'drag chev title policy rename' 'drag chev gdns gdns rename';
     column-gap: 6px;
     row-gap: 0;
     padding: 4px 12px;
@@ -1987,8 +1984,7 @@ onActivated(() => {
   .rule-group-head .rule-grename { grid-area: rename; width: auto; }
   .rule-group-head .rule-gdns { grid-area: gdns; width: auto; margin-left: -8px; }
 
-  /* 行内的策略、DNS 视觉降到 24px，两行加起来不超过 60px；透明区域仍补足 44px 点击区。
-     策略在上行右侧，向下只多 2px，避免压到下行的「⋯」 */
+  /* 行内策略和 DNS 保持紧凑，菜单独占最右列。 */
   .rule-row :deep(.rule-policy-trigger),
   .rule-row :deep(.rule-dns-cell-trigger),
   .rule-group-head :deep(.rule-policy-trigger),
@@ -1998,19 +1994,16 @@ onActivated(() => {
   .rule-group-head :deep(.rule-policy-trigger)::before { inset: -14px 0 -2px; }
   .rule-row :deep(.rule-dns-cell-trigger)::before,
   .rule-group-head .rule-group-dns-trigger::before { inset: -6px 0 -14px; }
-  /* Button 在窄屏自带 44px 最小尺寸，会把整行撑高；这里改由透明区域补足点击区 */
+  /* 占满两行，保证点击区不被相邻行或滚动容器裁切。 */
   .rule-row .rule-menu,
   .rule-group-head .rule-gchev :deep(button),
-  .rule-group-head .rule-grename :deep(button) { position: relative; min-width: 0; min-height: 0; width: 28px; height: 24px; }
-  .rule-group-head .rule-gchev :deep(button) { margin-left: -6px; }
+  .rule-group-head .rule-grename :deep(button) { width: 44px; height: 44px; flex-shrink: 0; position: relative; }
+  /* 补齐圆角处的透明点击区。 */
+  .rule-row .rule-menu::before,
   .rule-group-head .rule-gchev :deep(button)::before,
-  .rule-group-head .rule-grename :deep(button)::before { content: ''; position: absolute; inset: -10px -8px; }
-
-  /* 菜单按钮视觉 28×24，透明区域补足 44px 点击区 */
-  .rule-menu::before {
-    content: '';
-    position: absolute;
-    inset: -10px -8px;
-  }
+  .rule-group-head .rule-grename :deep(button)::before { content: ''; position: absolute; inset: 0; }
+  .rule-row .rule-menu,
+  .rule-group-head .rule-grename :deep(button) { margin-right: -8px; }
+  .rule-group-head .rule-gchev :deep(button) { margin-left: -12px; }
 }
 </style>

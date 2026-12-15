@@ -43,7 +43,7 @@
           {{ isPhone ? '添加' : '添加节点' }}
         </Button>
         <NodeLatencySettings ref="latencySettings" :hide-trigger="isPhone" :disabled="testing || reorder.active.value" @saved="loadLatency" />
-        <Button class="shadow-glow" title="从 ConfigFlow 所在机器，经节点访问测试地址" :disabled="testing || reorder.active.value" :aria-label="testing ? `正在测速… ${completedTests}/${totalTests}` : '全部测速'" @click="speedTest">
+        <Button class="shadow-glow" title="从 ConfigFlow 所在机器，经节点访问测试地址" :disabled="!listLoaded || testing || reorder.active.value" :aria-label="testing ? `正在测速… ${completedTests}/${totalTests}` : '全部测速'" @click="speedTest">
           <Loader2 v-if="testing" class="size-4 animate-spin" aria-hidden="true" />
           <Zap v-else class="size-4" aria-hidden="true" />
           {{ isPhone ? (testing ? '测速中' : '测速') : testing ? `正在测速… ${completedTests}/${totalTests}` : '全部测速' }}
@@ -144,8 +144,10 @@
         {{ isAllSelected ? '取消全选' : '全选' }}
       </Button>
     </div>
-    <SectionCard v-if="tileNodes.length === 0" :padded="false">
-      <EmptyState :icon="Network" title="没有匹配的节点" :description="nodesEmptyText">
+    <ListLoadState :loading="listLoading" :loaded="listLoaded" :error="listError" @retry="loadNodes()" />
+    <ListLoadState v-if="listLoaded && !listError && (!nodes.length || subscriptionError)" :loading="subscriptionLoading" :loaded="subscriptionLoaded" :error="subscriptionError" @retry="loadSubscriptionNodes" />
+    <SectionCard v-if="listLoaded && !listError && subscriptionLoaded && !subscriptionError && tileNodes.length === 0" :padded="false">
+      <EmptyState :icon="Network" :title="hasNodes ? '没有匹配的节点' : '还没有节点'" :description="nodesEmptyText">
         <Button @click="showAddDialog">
           <Plus class="size-4" />
           添加节点
@@ -155,7 +157,7 @@
 
     <!-- ===== 表格视图（桌面默认） ===== -->
     <DataTableShell
-      v-else-if="effectiveView === 'list'"
+      v-else-if="tileNodes.length && effectiveView === 'list'"
       :footer="`共 ${tileNodes.length} 个节点`"
     >
       <TableHeader>
@@ -295,7 +297,7 @@
 
     <!-- ===== 延迟磁贴（默认）；手机（< 640px）由下方 scoped 样式排成两行紧凑列表 ===== -->
     <NodeWindow
-      v-else
+      v-else-if="tileNodes.length"
       ref="nodesRoot"
       v-slot="{ node, index: cfIndex, entered, menuOpen }"
       :items="tileNodes"
@@ -621,6 +623,8 @@ import { TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/tab
 import { Textarea } from '@/components/ui/textarea'
 import DataTableShell from '@/components/common/DataTableShell.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ListLoadState from '@/components/common/ListLoadState.vue'
+import { useListLoad } from '@/composables/useListLoad'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import Toolbar from '@/components/common/Toolbar.vue'
@@ -640,6 +644,7 @@ import api from '@/api'
 import { dumpYaml, loadYaml } from '@/lib/yamlText'
 
 
+const { loading: listLoading, loaded: listLoaded, error: listError, run: readList } = useListLoad('加载节点列表失败')
 const nodes = ref<ProxyNode[]>([])
 const savingStatus = ref<Record<string, boolean>>({})
 const nodesRoot = ref<ComponentPublicInstance | null>(null)
@@ -787,12 +792,9 @@ const truncateString = (str: string, maxLength: number) => {
 }
 
 const loadNodes = async () => {
-  try {
-    const { data } = await nodeApi.getAll()
-    nodes.value = data
+  invalidateSubscriptions()
+  if (await readList(() => nodeApi.getAll(), ({ data }) => { nodes.value = data })) {
     await loadSubscriptionNodes()
-  } catch (error) {
-    notify.error('加载节点列表失败')
   }
 }
 
@@ -1325,31 +1327,30 @@ const extraSubscriptionNodes = computed(() => {
   const importedKeys = new Set(nodes.value.filter(n => n.subscription_id).map(subscriptionNodeKey))
   return subNodes.value.filter(n => !importedKeys.has(subscriptionNodeKey(n)))
 })
-const loadSubscriptionNodes = async () => {
-  try {
+const {
+  loading: subscriptionLoading, loaded: subscriptionLoaded, error: subscriptionError,
+  run: readSubscriptions, invalidate: invalidateSubscriptions
+} = useListLoad('加载订阅节点失败')
+const loadSubscriptionNodes = () => readSubscriptions(
+  async () => {
     const { data: subs } = await api.get('/subscriptions')
     const ids = (subs || []).filter((s: any) => s.enabled !== false && s.id).map((s: any) => s.id)
-    if (!ids.length) {
-      subNodes.value = []
-      eligibleImportedNodeIds.value = new Set()
-      return
-    }
+    if (!ids.length) return { imported_node_ids: [], nodes: [] }
     const { data } = await api.post('/proxy-groups/preview-regex', {
       source: 'subscription',
       regex: '.*',
       subscriptions: ids,
       deduplicate_by_source: true
     })
+    return data
+  },
+  data => {
     eligibleImportedNodeIds.value = new Set(data.imported_node_ids || [])
     subNodes.value = (data.nodes || [])
       .filter((n: any) => n.source_type === 'subscription')
       .map((n: any) => ({ ...n, subscription_name: n.subscription_name || n.source_name, enabled: true, readonly: true }))
-  } catch {
-    subNodes.value = []
-    eligibleImportedNodeIds.value = new Set()
-    notify.error('加载订阅节点失败')
   }
-}
+)
 
 const matchesFilters = (n: any) => {
   if (protocolFilter.value !== 'all') {
@@ -1563,8 +1564,9 @@ const visibleNodes = computed(() => {
   })
 })
 
+const hasNodes = computed(() => nodes.value.length > 0 || subNodes.value.length > 0)
 const nodesEmptyText = computed(() =>
-  nodes.value.length === 0 ? '添加节点链接或配置，也可一次粘贴多个节点批量添加。' : '试试其他关键词，或调整筛选条件。'
+  !hasNodes.value ? '添加节点链接或配置，也可一次粘贴多个节点批量添加。' : '试试其他关键词，或调整筛选条件。'
 )
 
 /* ---------- 统一拖动排序 ---------- */
@@ -1594,14 +1596,14 @@ const handleSaveOrder = async () => {
 
 onMounted(async () => {
   await Promise.all([loadNodes(), loadLatency()])
-  if (consumeAction(router, 'speedtest')) speedTest()
+  if (consumeAction(router, 'speedtest') && listLoaded.value) speedTest()
 })
 
 // 已在本页时从命令面板触发
 watch(
   () => router?.currentRoute.value.query.run,
   run => {
-    if (run === 'speedtest' && consumeAction(router, 'speedtest')) speedTest()
+    if (run === 'speedtest' && consumeAction(router, 'speedtest') && listLoaded.value) speedTest()
   }
 )
 
