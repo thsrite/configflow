@@ -5,7 +5,7 @@
     </template>
 
     <div v-if="agentId" class="stats-record">
-      <label class="flex min-h-11 cursor-pointer items-center gap-2 font-medium" :class="!canToggle && 'cursor-not-allowed opacity-60'">
+      <label class="flex min-h-11 cursor-pointer items-center gap-2 font-medium" :class="!canToggle && 'cursor-not-allowed text-muted-foreground'">
         <Switch :model-value="!!history?.enabled" :disabled="!canToggle" aria-label="后台记录流量" @update:model-value="toggle(!!$event)" />后台记录
       </label>
       <template v-if="history?.enabled">

@@ -33,7 +33,7 @@
       </button>
     </div>
 
-    <ProfileSwitcher variant="rail" :collapsed="collapsed" class="mb-3 shrink-0" />
+    <ProfileSwitcher @menu-open="emit('profileMenuOpen', $event)" variant="rail" :collapsed="collapsed" class="mb-3 shrink-0" />
 
     <TooltipProvider :delay-duration="200">
     <nav ref="navigation" :id="navId" class="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1 [scrollbar-width:none]" aria-label="主导航">
@@ -142,6 +142,7 @@ import { iconOf } from '@/lib/icons'
 import { useNavHighlight } from '@/composables/useNavHighlight'
 import { cn } from '@/lib/utils'
 
+const emit = defineEmits<{ profileMenuOpen: [open: boolean] }>()
 const props = defineProps<{
   activePath: string
   profileName: string

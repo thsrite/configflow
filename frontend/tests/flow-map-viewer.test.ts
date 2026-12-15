@@ -93,7 +93,7 @@ async function render() {
   await settle()
   return wrapper
 }
-const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"], button[aria-label^="${label}，"]`)!
 const viewport = () => document.querySelector<HTMLElement>('[data-flow-viewport]')!
 const plane = () => document.querySelector<HTMLElement>('[data-flow-plane]')!
 async function click(label: string) { button(label).click(); await settle() }
@@ -166,6 +166,7 @@ describe('FlowMapViewer mobile interaction', () => {
     expect(push).toHaveBeenCalledWith('/profiles')
     await click('放大图形')
     expect(button('恢复原始大小').textContent).toBe('125%')
+    expect(button('恢复原始大小').getAttribute('aria-label')).toContain('125%')
     await click('适应完整图形')
     expect(button('恢复原始大小').textContent).toBe('46%')
   })

@@ -142,6 +142,15 @@ try {
       if (metrics.overflow > 1 || (width < 640 && metrics.small.length)) errors.push(width + '/' + name + ' layout')
       if (width < 640 && ['nodes','rules','generate','system-settings','profiles'].includes(name) && metrics.trigger !== 44) errors.push(width + '/' + name + ' switch')
       if (width <= 375 || width === 430) await page.screenshot({ path: join(output, width + '-' + name + '.png') })
+      if (name === 'nodes') {
+        const switcher = page.getByRole('combobox', { name: '当前配置空间' }).first()
+        await switcher.press('ArrowDown')
+        await page.getByRole('listbox').waitFor()
+        assert.ok(await page.locator('main').evaluate(el => el.closest('[inert]') !== null))
+        await page.keyboard.press('Escape')
+        await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === '当前配置空间')
+        assert.ok(await page.locator('main').evaluate(el => !el.closest('[inert]')))
+      }
       if (name === 'system-settings') {
         await page.getByRole('button', { name: '跳转分区' }).click()
         await page.getByRole('menuitem', { name: '第三方依赖' }).click()

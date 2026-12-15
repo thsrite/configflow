@@ -31,7 +31,7 @@
           <DialogDescription class="mb-2 text-xs">拖动查看 · 双指缩放</DialogDescription>
           <div class="flex items-center gap-1" role="group" aria-label="图形缩放">
             <Button variant="outline" size="icon" class="size-11" aria-label="缩小图形" :disabled="zoom <= fitScale + 0.001" @click="setZoom(zoom / 1.25)"><Minus class="size-4" /></Button>
-            <Button variant="ghost" class="min-h-11 min-w-16 px-2 font-mono" aria-label="恢复原始大小" title="恢复原始大小" @click="setZoom(1)">{{ Math.round(zoom * 100) }}%</Button>
+            <Button variant="ghost" class="min-h-11 min-w-16 px-2 font-mono" :aria-label="`恢复原始大小，当前 ${zoomLabel}`" title="恢复原始大小" @click="setZoom(1)">{{ zoomLabel }}</Button>
             <Button variant="outline" size="icon" class="size-11" aria-label="放大图形" :disabled="zoom >= MAX_ZOOM" @click="setZoom(zoom * 1.25)"><Plus class="size-4" /></Button>
             <Button variant="outline" class="ml-auto min-h-11 px-3" aria-label="适应完整图形" @click="fit"><Scan class="size-4" />适应</Button>
           </div>
@@ -86,6 +86,7 @@ const previewStyle = computed(() => ({ width: `${naturalWidth.value}px`, transfo
 const MAX_ZOOM = 3
 const fitScale = computed(() => Math.min(Math.max(1, viewportSize.value.width - 24) / naturalWidth.value, Math.max(1, viewportSize.value.height - 24) / naturalHeight.value, 1))
 const zoom = ref(1)
+const zoomLabel = computed(() => `${Math.round(zoom.value * 100)}%`)
 const pan = ref({ x: 0, y: 0 })
 const fitMode = ref(true)
 const initialView = ref(false)

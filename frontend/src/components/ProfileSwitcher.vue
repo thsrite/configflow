@@ -1,6 +1,6 @@
 <template>
   <div :class="cn('flex min-w-0 items-center gap-1', rail ? 'w-full' : 'max-sm:gap-0', compact && 'justify-center')">
-    <Select v-model="selectedProfileId" :disabled="loading || scopedRequests > 0" @update:model-value="handleChange">
+    <Select v-model="selectedProfileId" :disabled="loading || scopedRequests > 0" @update:model-value="handleChange" @update:open="emit('menuOpen', $event)">
       <SelectTrigger
         :class="cn(
           'gap-2 border-border/60 bg-background/40 text-[13px] font-medium transition-colors hover:border-border-strong',
@@ -35,11 +35,10 @@
           class="[&>span:last-child]:min-w-0 [&>span:last-child]:flex-1"
         >
           <span
-            class="font-display grid size-6 shrink-0 place-items-center rounded-md bg-primary-soft text-[12px] text-primary-accent"
+            class="font-display grid size-6 shrink-0 place-items-center rounded-md bg-primary-soft text-[12px] text-primary-accent before:content-[attr(data-initial)]"
+            :data-initial="initialOf(profile.name || profile.id)"
             aria-hidden="true"
-          >
-            {{ initialOf(profile.name || profile.id) }}
-          </span>
+          />
           <span class="flex min-w-0 flex-1 flex-col leading-snug">
             <span class="truncate text-[13px] font-medium" :title="profile.name || profile.id">{{ profile.name || profile.id }}</span>
             <span class="truncate font-mono text-[11px] text-muted-foreground" :title="profile.id">{{ profile.id }}</span>
@@ -77,6 +76,7 @@ import {
 } from '@/components/ui/select'
 import { useProfileStore } from '@/stores/profile'
 
+const emit = defineEmits<{ menuOpen: [open: boolean] }>()
 const props = defineProps<{ variant?: 'bar' | 'rail'; collapsed?: boolean }>()
 const rail = computed(() => props.variant === 'rail')
 const compact = computed(() => rail.value && props.collapsed)

@@ -4,7 +4,7 @@
     <router-view />
   </template>
 
-  <div v-else class="relative flex min-h-screen min-h-dvh bg-background">
+  <div v-else :inert="profileMenuOpen" class="relative flex min-h-screen min-h-dvh bg-background">
     <!-- 全局氛围层：点阵 + 暖光 + 纸感颗粒，固定在视口，不参与布局与交互 -->
     <div class="tech-backdrop" aria-hidden="true" />
     <div class="paper-grain" aria-hidden="true" />
@@ -16,6 +16,7 @@
     </a>
 
     <AppRail
+      @profile-menu-open="profileMenuOpen = $event"
       class="max-[900px]:hidden"
       :active-path="navigationPath(route.path)"
       :profile-name="currentProfileName"
@@ -56,7 +57,7 @@
           <span class="truncate text-[13.5px] font-semibold text-foreground">{{ crumb.label }}</span>
         </div>
 
-        <ProfileSwitcher class="cf-mobile-profile hidden max-[900px]:flex" />
+        <ProfileSwitcher @menu-open="profileMenuOpen = $event" class="cf-mobile-profile hidden max-[900px]:flex" />
 
         <div class="cf-topbar-actions ml-auto flex min-w-0 items-center gap-1.5 max-sm:shrink-0 max-sm:gap-0">
           <!-- 实时吞吐：已绑定在线 Agent 心跳上报的网卡速率，没有上报时整块隐藏 -->
@@ -217,6 +218,8 @@ const profileStore = useProfileStore()
 const { activeProfileId } = profileStore
 const { theme, toggleTheme } = useThemeStore()
 
+// 空间选择列表通过 Portal 渲染到应用壳外，打开期间背景不参与键盘导航。
+const profileMenuOpen = ref(false)
 const versionInfo = ref('v1.0')
 const phone = useMediaQuery('(max-width: 639px)')
 const subscriptionAggregationEnabled = ref(false)
@@ -341,7 +344,10 @@ const handleCommand = async (command: string) => {
 
 /* 登录完成进入应用壳时（以及首次打开时）重新读取登录态与配置空间 */
 watch(isLoginPage, (login, _previous, onCleanup) => {
-  if (login) return
+  if (login) {
+    profileMenuOpen.value = false
+    return
+  }
   live.start()
   onCleanup(() => live.stop())
   checkAuthStatus()
