@@ -241,8 +241,9 @@
           </div>
 
           <div class="flex flex-col gap-1.5">
-            <Label>选择订阅</Label>
+            <Label for="agg-subscriptions">选择订阅</Label>
             <MultiSelect
+              trigger-id="agg-subscriptions"
               v-model="form.subscriptions"
               :options="subscriptionOptions"
               placeholder="选择要包含的订阅"
@@ -251,8 +252,9 @@
           </div>
 
           <div class="flex flex-col gap-1.5">
-            <Label>选择节点</Label>
+            <Label for="agg-nodes">选择节点</Label>
             <MultiSelect
+              trigger-id="agg-nodes"
               v-model="form.nodes"
               :options="nodeOptions"
               placeholder="选择要包含的节点"

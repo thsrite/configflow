@@ -126,17 +126,19 @@
 
               <LabeledDivider label="直连规则配置" />
 
-              <FormField label="直连规则集" hint="整组网站或 IP 命中后，使用国内 DNS 查询。" :help="optionHelp('希望为整组网站或 IP 指定国内 DNS 时选择。', '与规则一起按既定顺序参与分流，命中后使用国内上游。同一规则集不能同时归入代理分组；需要国外 DNS 的项目应选到另一组。')">
+              <FormField label="直连规则集" html-for="mosdns-direct-rulesets" hint="整组网站或 IP 命中后，使用国内 DNS 查询。" :help="optionHelp('希望为整组网站或 IP 指定国内 DNS 时选择。', '与规则一起按既定顺序参与分流，命中后使用国内上游。同一规则集不能同时归入代理分组；需要国外 DNS 的项目应选到另一组。')">
                 <MultiSelect
                   v-model="mosdnsDirectRulesets"
+                  trigger-id="mosdns-direct-rulesets"
                   :options="directRulesetOptions"
                   placeholder="选择使用国内 DNS 的规则集"
                 />
               </FormField>
 
-              <FormField label="直连规则" hint="单条网站或 IP 规则命中后，使用国内 DNS。" :help="optionHelp('只需为个别网站或 IP 指定国内 DNS，而非整组规则。', '所选规则命中后使用国内上游，与规则集按既定顺序共同参与分流。同一规则不能同时归入代理分组，选择前先确定希望使用的查询方式。')">
+              <FormField label="直连规则" html-for="mosdns-direct-rules" hint="单条网站或 IP 规则命中后，使用国内 DNS。" :help="optionHelp('只需为个别网站或 IP 指定国内 DNS，而非整组规则。', '所选规则命中后使用国内上游，与规则集按既定顺序共同参与分流。同一规则不能同时归入代理分组，选择前先确定希望使用的查询方式。')">
                 <MultiSelect
                   v-model="mosdnsDirectRules"
+                  trigger-id="mosdns-direct-rules"
                   :options="directRuleOptions"
                   placeholder="选择使用国内 DNS 的规则"
                 />
@@ -144,17 +146,19 @@
 
               <LabeledDivider label="代理规则配置" />
 
-              <FormField label="代理规则集" hint="整组网站或 IP 命中后，使用国外 DNS 查询。" :help="optionHelp('希望为整组网站或 IP 指定国外 DNS 时选择。', '所选规则集命中后使用国外上游，并按当前配置的备用机制处理超时。同一规则集不能同时归入直连分组；查询方式不等于自动设置网络代理。')">
+              <FormField label="代理规则集" html-for="mosdns-proxy-rulesets" hint="整组网站或 IP 命中后，使用国外 DNS 查询。" :help="optionHelp('希望为整组网站或 IP 指定国外 DNS 时选择。', '所选规则集命中后使用国外上游，并按当前配置的备用机制处理超时。同一规则集不能同时归入直连分组；查询方式不等于自动设置网络代理。')">
                 <MultiSelect
                   v-model="mosdnsProxyRulesets"
+                  trigger-id="mosdns-proxy-rulesets"
                   :options="proxyRulesetOptions"
                   placeholder="选择使用国外 DNS 的规则集"
                 />
               </FormField>
 
-              <FormField label="代理规则" hint="单条网站或 IP 规则命中后，使用国外 DNS。" :help="optionHelp('希望为个别网站或 IP 指定国外 DNS 时选择。', '命中后使用国外上游，与规则集按既定顺序参与分流。同一规则不能同时归入直连分组；仅选择 DNS 不会替设备启用网络代理。')">
+              <FormField label="代理规则" html-for="mosdns-proxy-rules" hint="单条网站或 IP 规则命中后，使用国外 DNS。" :help="optionHelp('希望为个别网站或 IP 指定国外 DNS 时选择。', '命中后使用国外上游，与规则集按既定顺序参与分流。同一规则不能同时归入直连分组；仅选择 DNS 不会替设备启用网络代理。')">
                 <MultiSelect
                   v-model="mosdnsProxyRules"
+                  trigger-id="mosdns-proxy-rules"
                   :options="proxyRuleOptions"
                   placeholder="选择使用国外 DNS 的规则"
                 />

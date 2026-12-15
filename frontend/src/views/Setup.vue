@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Eye, EyeOff, LoaderCircle, Network, Router as RouterIcon } from '@lucide/vue'
 import { profileApi } from '@/api'
@@ -117,6 +118,16 @@ function restoreManualStep(ack: unknown) {
 }
 const routerAgents = computed(() => pair.value ? { mihomo: pair.value.mihomo.id, oxidns: pair.value.oxidns.id } : undefined)
 const steps = computed(() => SETUP_STEPS.map((title, i) => i === 4 ? goal.value === 'router' ? '接入主路由' : '客户端设置' : title))
+// 向导尚未开始时所有步骤都不可操作，窄屏仍需允许键盘滚动浏览。
+const stepList = ref<HTMLOListElement>()
+const stepsOverflow = ref(false)
+function measureSteps() {
+  const list = stepList.value
+  stepsOverflow.value = !!list && list.scrollWidth > list.clientWidth
+}
+useResizeObserver(stepList, measureSteps)
+watch([stepList, steps], measureSteps, { flush: 'post' })
+
 const help = [
   '两种方案都安装 Mihomo + OxiDNS。区别在于主路由按静态路由转交流量，或客户端直接将 Linux 作为网关。向导创建独立配置空间，详细选择条件见每个选项旁的问号。',
   '粘贴 HTTP(S) 订阅链接，或选择已有订阅和节点。读取失败可在这里重试，不会重复创建同一个订阅。',
@@ -325,7 +336,11 @@ onUnmounted(() => { disposed = true })
     <template v-else>
       <div v-if="error" role="alert" class="mb-4 rounded-lg border border-destructive-accent/30 bg-destructive-soft px-4 py-3 text-sm text-destructive-accent">{{ error }}<Button v-if="!ready" variant="ghost" class="ml-2" @click="load">重新加载</Button></div>
       <div class="grid grid-cols-[170px_minmax(0,1fr)] gap-5 max-md:grid-cols-1 max-md:gap-3 max-sm:gap-1">
-        <nav aria-label="配置向导步骤" class="min-w-0"><ol class="m-0 flex list-none flex-col gap-1 p-0 max-md:flex-row max-md:overflow-x-auto max-sm:gap-0">
+        <nav aria-label="配置向导步骤" class="min-w-0"><ol
+          ref="stepList"
+          :tabindex="stepsOverflow && (!session || working) ? 0 : undefined"
+          class="m-0 flex list-none flex-col gap-1 rounded-lg p-0 focus-visible:outline-2 focus-visible:outline-primary-accent max-md:flex-row max-md:overflow-x-auto max-sm:gap-0"
+        >
           <li v-for="(label, index) in steps" :key="index" class="shrink-0"><button type="button" :disabled="working || !session || (index > session.max_step && !(index === 4 && canPreviewRouting))" :aria-current="step === index ? 'step' : undefined" class="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 max-sm:gap-1 max-sm:px-2 text-left text-[13px] disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent" :class="step === index ? 'bg-primary-soft font-medium text-primary-accent' : index < (session?.step ?? 0) ? 'text-foreground' : 'text-muted-foreground'" @click="move(index)"><span class="grid size-6 shrink-0 place-items-center rounded-full border border-border-strong font-mono text-xs"><Check v-if="session?.completed || index < (session?.step ?? 0)" class="size-3.5" /><template v-else>{{ index + 1 }}</template></span>{{ label }}<span v-if="index === 4 && canPreviewRouting" class="ml-auto text-xs text-muted-foreground">{{ goal === 'router' ? '可先配置' : '预览' }}</span></button></li>
         </ol></nav>
         <SectionCard :title="step === 5 ? 'Mihomo + OxiDNS 已准备好' : steps[step]" :help="help[step]" class="min-w-0">

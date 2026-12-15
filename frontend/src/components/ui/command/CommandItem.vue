@@ -56,6 +56,8 @@ onMounted(() => {
 })
 onUnmounted(() => {
   allItems.value.delete(id)
+  filterState.filtered.items.delete(id)
+  if (groupContext?.id) allGroups.value.get(groupContext.id)?.delete(id)
 })
 </script>
 

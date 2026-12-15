@@ -90,6 +90,33 @@ describe('首次向导的登录账号与跳过', () => {
     expect(wrapper!.text()).toContain('选择分流方式')
   })
 
+  it('步骤超宽且还没有可操作步骤时可用键盘聚焦滚动', async () => {
+    let resize = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private update: () => void) {}
+      observe(el: HTMLElement) {
+        if (el.tagName === 'OL') resize = this.update
+      }
+      disconnect() {}
+      unobserve() {}
+    })
+    const view = await open()
+    const list = view.get('nav[aria-label="配置向导步骤"] ol')
+    expect(list.attributes('tabindex')).toBeUndefined()
+    Object.defineProperties(list.element, {
+      scrollWidth: { value: 620 },
+      clientWidth: { value: 351, configurable: true },
+    })
+    resize()
+    await flushPromises()
+    expect(list.attributes('tabindex')).toBe('0')
+    expect(list.find('button:enabled').exists()).toBe(false)
+    Object.defineProperty(list.element, 'clientWidth', { value: 620 })
+    resize()
+    await flushPromises()
+    expect(list.attributes('tabindex')).toBeUndefined()
+  })
+
   it('跳过向导：不再建议并回到总览', async () => {
     vi.mocked(setupApi.dismissSuggestion).mockResolvedValue({ data: { success: true } } as never)
     const view = await open()

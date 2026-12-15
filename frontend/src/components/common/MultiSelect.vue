@@ -3,6 +3,7 @@
     <PopoverTrigger as-child>
       <button
         :id="triggerId"
+        :aria-label="triggerId ? undefined : placeholder"
         type="button"
         role="combobox"
         :aria-expanded="open"
@@ -28,7 +29,7 @@
 
     <PopoverContent class="w-(--reka-popper-anchor-width) p-0" align="start">
       <Command :filter-function="filterOptions">
-        <CommandInput :placeholder="searchPlaceholder" />
+        <CommandInput :aria-label="searchPlaceholder" :placeholder="searchPlaceholder" />
         <!-- 批量操作：无搜索词时作用于全部选项，有搜索词时只作用于匹配项 -->
         <CommandSearchState v-if="options.length > 1" v-slot="{ search }">
           <div class="flex flex-wrap items-center gap-1 border-b px-2 py-1.5">
@@ -53,7 +54,7 @@
             </Button>
           </div>
         </CommandSearchState>
-        <CommandList>
+        <CommandList :aria-label="placeholder">
           <CommandEmpty>没有找到可选项，请调整搜索条件或先添加对应资源。</CommandEmpty>
           <CommandGroup>
             <CommandItem

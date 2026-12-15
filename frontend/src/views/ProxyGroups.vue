@@ -91,23 +91,15 @@
               :aria-current="selectedKey === keyOf(group) ? 'true' : undefined"
               :class="cn(
                 'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-[11px] text-left transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
-                selectedKey === keyOf(group) ? 'bg-secondary shadow-[inset_0_0_0_1px_var(--border-strong)]' : 'hover:bg-secondary',
-                group.enabled === false && 'opacity-55'
+                selectedKey === keyOf(group) ? 'bg-secondary shadow-[inset_0_0_0_1px_var(--border-strong)]' : 'hover:bg-secondary'
               )"
               @click="openGroup(group)"
             >
-              <span
-                :class="cn(
-                  'grid size-8 shrink-0 place-items-center rounded-[9px] font-mono text-[10px]',
-                  selectedKey === keyOf(group) ? 'bg-primary-soft text-primary-accent' : 'bg-background/70 text-muted-foreground'
-                )"
-              >
-                {{ group.follow_group ? 'FOL' : String(group.type || 'sel').slice(0, 3).toUpperCase() }}
-              </span>
               <span class="min-w-0 flex-1">
                 <b class="block truncate text-[13px] font-semibold">{{ group.name }}</b>
-                <span class="font-mono text-[11px] text-muted-foreground">
+                <span class="text-xs text-muted-foreground">
                   {{ group.follow_group ? '跟随' : getGroupTypeLabel(group.type) }}
+                  <span v-if="group.enabled === false"> · 已停用</span>
                 </span>
               </span>
               <span class="num font-mono text-[12px] text-muted-foreground" :title="'命中节点数'">
@@ -202,8 +194,8 @@
                   v-for="option in sourceOptions"
                   :key="option.id"
                   :class="cn(
-                    'flex cursor-pointer items-center gap-2 rounded-[10px] border border-border bg-card px-2.5 py-2 text-[12.5px] transition-opacity',
-                    !draft.sources.includes(option.id) && 'opacity-50'
+                    'flex cursor-pointer items-center gap-2 rounded-[10px] border border-border px-2.5 py-2 text-[12.5px] transition-colors',
+                    draft.sources.includes(option.id) ? 'bg-card text-foreground' : 'text-muted-foreground'
                   )"
                 >
                   <Checkbox
@@ -354,9 +346,9 @@
           </div>
 
           <div v-if="!enabledSources.includes('follow')" class="flex flex-col gap-1.5">
-            <Label>类型</Label>
+            <Label for="group-type">类型</Label>
             <Select :model-value="form.type" @update:model-value="changeGroupType">
-              <SelectTrigger data-testid="group-type" class="w-full bg-background/50">
+              <SelectTrigger id="group-type" data-testid="group-type" class="w-full bg-background/50">
                 <SelectValue placeholder="请选择策略组类型" />
               </SelectTrigger>
               <SelectContent>
@@ -374,18 +366,18 @@
             <div class="flex min-w-0 flex-col gap-1.5">
               <Label for="chain-search">搜索节点或策略组</Label>
               <Input id="chain-search" v-model="chainSearch" placeholder="搜索名称" />
-              <Label>前置节点或策略组</Label>
+              <Label for="chain-entry">前置节点或策略组</Label>
               <Select v-model="chainEntrySelection">
-                <SelectTrigger data-testid="chain-entry" class="data-[size=default]:h-auto min-h-9 w-full min-w-0 [&_[data-slot=select-value]]:line-clamp-none"><SelectValue class="min-w-0 whitespace-normal break-all text-left">{{ chainEntryLabel }}</SelectValue></SelectTrigger>
+                <SelectTrigger id="chain-entry" data-testid="chain-entry" class="data-[size=default]:h-auto min-h-9 w-full min-w-0 [&_[data-slot=select-value]]:line-clamp-none"><SelectValue class="min-w-0 whitespace-normal break-all text-left">{{ chainEntryLabel }}</SelectValue></SelectTrigger>
                 <SelectContent class="max-w-[calc(100vw-32px)]">
                   <SelectItem v-for="candidate in chainEntryOptions" :key="candidate.value" :value="candidate.value" class="whitespace-normal break-all">{{ candidate.label }}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div class="flex min-w-0 flex-col gap-1.5">
-              <Label>落地节点或策略组</Label>
+              <Label for="chain-exit">落地节点或策略组</Label>
               <Select v-model="chainExitSelection">
-                <SelectTrigger data-testid="chain-exit" class="data-[size=default]:h-auto min-h-9 w-full min-w-0 [&_[data-slot=select-value]]:line-clamp-none"><SelectValue class="min-w-0 whitespace-normal break-all text-left">{{ chainExitLabel }}</SelectValue></SelectTrigger>
+                <SelectTrigger id="chain-exit" data-testid="chain-exit" class="data-[size=default]:h-auto min-h-9 w-full min-w-0 [&_[data-slot=select-value]]:line-clamp-none"><SelectValue class="min-w-0 whitespace-normal break-all text-left">{{ chainExitLabel }}</SelectValue></SelectTrigger>
                 <SelectContent class="max-w-[calc(100vw-32px)]">
                   <SelectItem v-for="candidate in chainExitOptions" :key="candidate.value" :value="candidate.value" class="whitespace-normal break-all">{{ candidate.label }}</SelectItem>
                 </SelectContent>
@@ -397,9 +389,9 @@
 
           <template v-if="form.type !== 'chain'">
           <div class="flex flex-col gap-2">
-            <Label>节点来源</Label>
+            <Label id="group-sources-label">节点来源</Label>
             <!-- 「跟随」与其它来源互斥，勾选后其余选项隐藏 -->
-            <div class="flex flex-wrap gap-2">
+            <div role="group" aria-labelledby="group-sources-label" class="flex flex-wrap gap-2">
               <label
                 v-for="source in visibleSourceOptions"
                 :key="source.value"
@@ -421,9 +413,9 @@
 
           <!-- 跟随策略组 -->
           <div v-if="enabledSources.includes('follow')" class="flex flex-col gap-1.5">
-            <Label>跟随策略</Label>
+            <Label for="group-follow">跟随策略</Label>
             <Select v-model="form.follow_group">
-              <SelectTrigger class="w-full bg-background/50">
+              <SelectTrigger id="group-follow" class="w-full bg-background/50">
                 <SelectValue placeholder="选择要跟随的策略组" />
               </SelectTrigger>
               <SelectContent>
@@ -440,8 +432,9 @@
           <!-- 订阅筛选 -->
           <template v-if="enabledSources.includes('subscription')">
             <div class="flex flex-col gap-1.5">
-              <Label>订阅筛选</Label>
+              <Label for="group-subscriptions">订阅筛选</Label>
               <MultiSelect
+                trigger-id="group-subscriptions"
                 :model-value="form.subscriptions || []"
                 @update:model-value="form.subscriptions = $event"
                 :options="subscriptionOptions"
@@ -480,14 +473,15 @@
 
           <!-- 手动节点 -->
           <div v-if="enabledSources.includes('node')" class="flex flex-col gap-1.5">
-            <Label>包含节点</Label>
-            <MultiSelect :model-value="form.manual_nodes || []" :options="nodeOptions" placeholder="手动选择节点" @update:model-value="form.manual_nodes = $event" />
+            <Label for="group-nodes">包含节点</Label>
+            <MultiSelect trigger-id="group-nodes" :model-value="form.manual_nodes || []" :options="nodeOptions" placeholder="手动选择节点" @update:model-value="form.manual_nodes = $event" />
           </div>
 
           <!-- 引用聚合 -->
           <div v-if="enabledSources.includes('aggregation')" class="flex flex-col gap-1.5">
-            <Label>引用聚合</Label>
+            <Label for="group-aggregations">引用聚合</Label>
             <MultiSelect
+              trigger-id="group-aggregations"
               :model-value="form.aggregations || []"
               @update:model-value="form.aggregations = $event"
               :options="aggregationOptions"
@@ -532,8 +526,9 @@
 
           <!-- 引用策略 -->
           <div v-if="enabledSources.includes('strategy')" class="flex flex-col gap-1.5">
-            <Label>引用策略</Label>
+            <Label for="group-strategies">引用策略</Label>
             <MultiSelect
+              trigger-id="group-strategies"
               :model-value="form.include_groups || []"
               @update:model-value="form.include_groups = $event"
               :options="strategyOptions"
@@ -583,9 +578,9 @@
             v-if="form.type === 'load-balance' && !enabledSources.includes('follow')"
             class="flex flex-col gap-1.5"
           >
-            <Label>负载策略</Label>
+            <Label for="group-strategy">负载策略</Label>
             <Select v-model="form.strategy">
-              <SelectTrigger class="w-full bg-background/50">
+              <SelectTrigger id="group-strategy" class="w-full bg-background/50">
                 <SelectValue placeholder="请选择负载策略（可选）" />
               </SelectTrigger>
               <SelectContent>

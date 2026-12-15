@@ -59,7 +59,7 @@
       <Toolbar v-model:search="keyword" placeholder="搜索名称、地址或内容…">
         <template #filters>
           <Select v-model="behaviorFilter" :disabled="reorder.active.value">
-            <SelectTrigger class="h-9 w-[140px] border-input bg-card text-[13px] dark:border-transparent">
+            <SelectTrigger aria-label="筛选规则集类型" class="h-9 w-[140px] border-input bg-card text-[13px] dark:border-transparent">
               <SelectValue placeholder="全部类型" />
             </SelectTrigger>
             <SelectContent>
@@ -542,8 +542,8 @@
           </div>
 
           <div class="flex flex-col gap-2">
-            <Label>来源类型</Label>
-            <RadioGroup v-model="form.source_type" class="flex gap-2">
+            <Label id="lib-source-label">来源类型</Label>
+            <RadioGroup v-model="form.source_type" aria-labelledby="lib-source-label" class="flex gap-2">
               <label
                 v-for="option in SOURCE_TYPES"
                 :key="option.value"
@@ -584,9 +584,9 @@
           </div>
 
           <div class="flex flex-col gap-1.5">
-            <Label>类型</Label>
+            <Label for="lib-behavior">类型</Label>
             <Select v-model="form.behavior">
-              <SelectTrigger class="w-full bg-background/50">
+              <SelectTrigger id="lib-behavior" class="w-full bg-background/50">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -656,9 +656,9 @@
             </Select>
           </div>
           <div v-if="currentRuleSet?.behavior === 'classical'" class="flex flex-col gap-1.5">
-            <Label>规则类型</Label>
+            <Label for="add-rule-type">规则类型</Label>
             <Select v-model="addRuleToSetForm.rule_type">
-              <SelectTrigger class="w-full bg-background/50 font-mono">
+              <SelectTrigger id="add-rule-type" class="w-full bg-background/50 font-mono">
                 <SelectValue placeholder="选择规则类型" />
               </SelectTrigger>
               <SelectContent>
@@ -1023,7 +1023,8 @@ function notifyAdded(added: number, skipped: number, warnings: string[], pinned:
 const route = useRoute()
 const libraryPage = ref<HTMLElement | null>(null)
 const { loading: listLoading, loaded: libraryLoaded, error: listError, run: readList } = useListLoad('加载规则库失败')
-const linkedRuleId = computed(() => typeof route?.query.rule === 'string' ? route.query.rule : '')
+// 编辑链接由 useSettingLink 处理，避免列表同时抢焦点或重复报告规则已删除。
+const linkedRuleId = computed(() => route?.query.section === 'settings' ? '' : queryText(route?.query.rule))
 const highlightedRuleId = ref('')
 const ruleLibrary = ref<RuleLibraryItem[]>([])
 const dialogVisible = ref(false)
@@ -1795,7 +1796,7 @@ useSettingLink({
     if (!rule) { notify.warning('对应规则集不存在或已删除。'); return }
     editRule(rule)
     await nextTick()
-    await focusSetting(document.getElementById('lib-url'))
+    await focusSetting(document.getElementById(rule.source_type === 'content' ? 'lib-content' : 'lib-url'))
   },
 })
 
