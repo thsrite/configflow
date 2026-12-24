@@ -197,6 +197,36 @@ func SurgeNode(input model.Node) (string, string, error) {
 		if value := clientOption(o.TestURL, ""); value != "" {
 			parts = append(parts, "test-url="+value)
 		}
+		switch strings.ToLower(clientOption(o.Plugin, "")) {
+		case "obfs", "simple-obfs", "obfs-local":
+			mode, host := "http", ""
+			if o.PluginOptions != nil {
+				mode = strings.ToLower(clientOption(o.PluginOptions.Mode, "http"))
+				host = clientOption(o.PluginOptions.Host, "")
+			}
+			if mode == "" {
+				mode = "http"
+			}
+			if mode == "http" || mode == "tls" {
+				parts = append(parts, "obfs="+mode)
+				if host != "" {
+					parts = append(parts, "obfs-host="+clientValue(host))
+				}
+			}
+		case "shadow-tls":
+			password, host := "", ""
+			if o.PluginOptions != nil {
+				password = clientOption(o.PluginOptions.Password, "")
+				host = clientOption(o.PluginOptions.Host, "")
+			}
+			parts = append(parts, "shadow-tls-password="+clientValue(password))
+			if host != "" {
+				parts = append(parts, "shadow-tls-sni="+clientValue(host))
+			}
+			if o.PluginOptions != nil && clientQuantity(o.PluginOptions.Version) {
+				parts = append(parts, "shadow-tls-version="+string(*o.PluginOptions.Version))
+			}
+		}
 		return join(parts)
 	case "vmess":
 		parts := []string{n.name + " = vmess", n.server, n.port, "username=" + clientOption(o.UUID, "")}
