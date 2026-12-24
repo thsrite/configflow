@@ -46,3 +46,82 @@ func TestTypedClientFlagDefaults(t *testing.T) {
 		t.Fatal(output, err)
 	}
 }
+
+func TestSurgeShadowsocksPluginExport(t *testing.T) {
+	tests := []struct {
+		name   string
+		source string
+		want   string
+	}{
+		{
+			name:   "obfs http with host",
+			source: `{"name":"HK IEPL","type":"ss","server":"edge.example.com","port":10012,"params":{"cipher":"aes-128-gcm","password":"secret","plugin":"obfs","plugin-opts":{"mode":"http","host":"cdn.example.com"}}}`,
+			want:   "HK IEPL = ss, edge.example.com, 10012, encrypt-method=aes-128-gcm, password=secret, obfs=http, obfs-host=cdn.example.com",
+		},
+		{
+			name:   "simple-obfs tls with udp",
+			source: `{"name":"JP","type":"ss","server":"jp.example.com","port":443,"params":{"cipher":"aes-256-gcm","password":"pw","udp":true,"plugin":"simple-obfs","plugin-opts":{"mode":"tls","host":"tls.example.com"}}}`,
+			want:   "JP = ss, jp.example.com, 443, encrypt-method=aes-256-gcm, password=pw, udp-relay=true, obfs=tls, obfs-host=tls.example.com",
+		},
+		{
+			name:   "obfs-local defaults mode to http without host",
+			source: `{"name":"SG","type":"ss","server":"sg.example.com","port":8388,"params":{"cipher":"aes-128-gcm","password":"pw","plugin":"obfs-local","plugin-opts":{}}}`,
+			want:   "SG = ss, sg.example.com, 8388, encrypt-method=aes-128-gcm, password=pw, obfs=http",
+		},
+		{
+			name:   "obfs uppercase mode normalized",
+			source: `{"name":"US","type":"ss","server":"us.example.com","port":8388,"params":{"cipher":"aes-128-gcm","password":"pw","plugin":"OBFS","plugin-opts":{"mode":"TLS","host":"www.bing.com"}}}`,
+			want:   "US = ss, us.example.com, 8388, encrypt-method=aes-128-gcm, password=pw, obfs=tls, obfs-host=www.bing.com",
+		},
+		{
+			name:   "shadow-tls with version and sni",
+			source: `{"name":"STLS","type":"ss","server":"st.example.com","port":443,"params":{"cipher":"2022-blake3-aes-128-gcm","password":"pw","udp":true,"plugin":"shadow-tls","plugin-opts":{"password":"stpw","host":"www.apple.com","version":3}}}`,
+			want:   "STLS = ss, st.example.com, 443, encrypt-method=2022-blake3-aes-128-gcm, password=pw, udp-relay=true, shadow-tls-password=stpw, shadow-tls-sni=www.apple.com, shadow-tls-version=3",
+		},
+		{
+			name:   "shadow-tls without version omits version",
+			source: `{"name":"STLS2","type":"ss","server":"st.example.com","port":443,"params":{"cipher":"aes-128-gcm","password":"pw","plugin":"shadow-tls","plugin-opts":{"password":"stpw","host":"www.apple.com"}}}`,
+			want:   "STLS2 = ss, st.example.com, 443, encrypt-method=aes-128-gcm, password=pw, shadow-tls-password=stpw, shadow-tls-sni=www.apple.com",
+		},
+		{
+			name:   "shadow-tls version zero omits version",
+			source: `{"name":"STLS0","type":"ss","server":"st.example.com","port":443,"params":{"cipher":"aes-128-gcm","password":"pw","plugin":"shadow-tls","plugin-opts":{"password":"stpw","host":"www.apple.com","version":0}}}`,
+			want:   "STLS0 = ss, st.example.com, 443, encrypt-method=aes-128-gcm, password=pw, shadow-tls-password=stpw, shadow-tls-sni=www.apple.com",
+		},
+		{
+			name:   "obfs without plugin-opts defaults to http",
+			source: `{"name":"NilOpts","type":"ss","server":"edge.example.com","port":443,"params":{"cipher":"aes-128-gcm","password":"pw","plugin":"obfs"}}`,
+			want:   "NilOpts = ss, edge.example.com, 443, encrypt-method=aes-128-gcm, password=pw, obfs=http",
+		},
+		{
+			name:   "obfs host with comma is quoted",
+			source: `{"name":"Comma","type":"ss","server":"edge.example.com","port":443,"params":{"cipher":"aes-128-gcm","password":"pw","plugin":"obfs","plugin-opts":{"mode":"http","host":"a,b.example.com"}}}`,
+			want:   `Comma = ss, edge.example.com, 443, encrypt-method=aes-128-gcm, password=pw, obfs=http, obfs-host="a,b.example.com"`,
+		},
+		{
+			name:   "invalid obfs mode omitted",
+			source: `{"name":"BadMode","type":"ss","server":"edge.example.com","port":443,"params":{"cipher":"aes-128-gcm","password":"pw","plugin":"obfs","plugin-opts":{"mode":"websocket","host":"ws.example.com"}}}`,
+			want:   "BadMode = ss, edge.example.com, 443, encrypt-method=aes-128-gcm, password=pw",
+		},
+		{
+			name:   "unsupported plugin omitted",
+			source: `{"name":"V2Ray","type":"ss","server":"edge.example.com","port":443,"params":{"cipher":"aes-128-gcm","password":"pw","plugin":"v2ray-plugin","plugin-opts":{"mode":"websocket","host":"ws.example.com"}}}`,
+			want:   "V2Ray = ss, edge.example.com, 443, encrypt-method=aes-128-gcm, password=pw",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var node model.Node
+			if err := json.Unmarshal([]byte(tt.source), &node); err != nil {
+				t.Fatal(err)
+			}
+			got, section, err := SurgeNode(node)
+			if err != nil || section != "" {
+				t.Fatalf("SurgeNode() = (%q, %q, %v)", got, section, err)
+			}
+			if got != tt.want {
+				t.Fatalf("SurgeNode()\n got  %q\n want %q", got, tt.want)
+			}
+		})
+	}
+}

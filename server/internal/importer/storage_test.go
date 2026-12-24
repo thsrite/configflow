@@ -47,6 +47,58 @@ func TestSnellShadowTLSRoundTripThroughSurgeExporter(t *testing.T) {
 		t.Fatalf("round trip: %s", actual)
 	}
 }
+
+func TestShadowsocksPluginRoundTripThroughSurgeExporter(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+	}{
+		{
+			name: "obfs http",
+			line: "Node = ss, example.com, 10012, encrypt-method=aes-128-gcm, password=secret, obfs=http, obfs-host=cdn.example.com",
+		},
+		{
+			name: "obfs tls with udp",
+			line: "Node = ss, example.com, 443, encrypt-method=aes-256-gcm, password=secret, udp-relay=true, obfs=tls, obfs-host=tls.example.com",
+		},
+		{
+			name: "shadow-tls",
+			line: "Node = ss, example.com, 443, encrypt-method=aes-128-gcm, password=secret, shadow-tls-password=shadow, shadow-tls-sni=tls.example.com, shadow-tls-version=3",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan, err := importer.Parse("surge", "[Proxy]\n"+tt.line+"\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(plan.Proxies) != 1 {
+				t.Fatal("node missing")
+			}
+			proxy := plan.Proxies[0]
+			fields := map[string]json.RawMessage{}
+			for key, value := range proxy.Options {
+				fields[key] = value
+			}
+			fields["name"], _ = json.Marshal(proxy.Name)
+			fields["type"], _ = json.Marshal(proxy.Type)
+			fields["server"] = proxy.Server
+			fields["port"] = proxy.Port
+			raw, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			proxyString := string(raw)
+			actual, _, err := convert.SurgeNode(model.Node{Name: proxy.Name, ProxyString: &proxyString})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if actual != tt.line {
+				t.Fatalf("round trip\n got  %s\n want %s", actual, tt.line)
+			}
+		})
+	}
+}
 func TestNativeImportsCommitThroughRepositoryAndPreserveExistingFields(t *testing.T) {
 	file, err := os.Open("testdata/corpus.jsonl")
 	if err != nil {

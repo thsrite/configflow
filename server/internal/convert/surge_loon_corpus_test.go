@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -119,6 +120,21 @@ func decodeYAMLProxies(list []any) ([]*yamlx.Node, error) {
 	return nodes, nil
 }
 
+// surgeSSPluginSuffix matches the Shadowsocks obfs / shadow-tls parameters
+// that SurgeNode emits after the SS plugin export fix, which the frozen
+// pre-fix Python corpus omitted.
+var surgeSSPluginSuffix = regexp.MustCompile(`, (?:obfs=(?:http|tls)(?:, obfs-host=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?|shadow-tls-password=(?:"(?:[^"\\]|\\.)*"|[^,\n]*)(?:, shadow-tls-sni=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?(?:, shadow-tls-version=[^,\n]+)?)$`)
+
+func stripSurgeSSPluginForFrozenCorpus(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, " = ss, ") {
+			lines[i] = surgeSSPluginSuffix.ReplaceAllString(line, "")
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // runSurgeLoonRow runs one row of testdata/surge_loon_corpus.jsonl.gz (also
 // used by the recorded replay for the helper calls).
 func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
@@ -142,7 +158,11 @@ func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
 			return msg
 		}
 		if err == nil {
-			if want := e.GetString("out"); want != out {
+			gotOut := out
+			if row.fn == "surge" {
+				gotOut = stripSurgeSSPluginForFrozenCorpus(gotOut)
+			}
+			if want := e.GetString("out"); want != gotOut {
 				return "config differs:\n" + firstDiff(want, out)
 			}
 		}
@@ -169,6 +189,7 @@ func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
 		if node, err = convert.DecodeJ[model.Node](nodeObj); err == nil {
 			var line, wg string
 			line, wg, err = convert.SurgeNode(node)
+			line = stripSurgeSSPluginForFrozenCorpus(line)
 			got = []any{noneString(line), noneString(wg)}
 		}
 	case "node_loon":
@@ -186,7 +207,12 @@ func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
 			if row.fn == "proxies_loon" {
 				target = "loon"
 			}
-			got, err = convert.ClientProxyText(nodes, substore.ProxyNodes, target)
+			var text string
+			text, err = convert.ClientProxyText(nodes, substore.ProxyNodes, target)
+			if row.fn == "proxies_surge" {
+				text = stripSurgeSSPluginForFrozenCorpus(text)
+			}
+			got = text
 		}
 	case "group_surge":
 		var group model.ProxyGroup
