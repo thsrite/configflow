@@ -154,6 +154,11 @@ func (s *Service) DownloadNodes(ctx context.Context, sub model.Subscription) ([]
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if s.substore != nil && s.substore.Client != nil && s.substore.Client.HasActiveClientRenderTargets() {
+		if proxies, parseErr := substore.ParseProxyNodes(result.Text); parseErr == nil && len(proxies) > 0 {
+			s.substore.Client.PrewarmClientNodes(ctx, proxies)
+		}
+	}
 	return nodes, result, cache, nil
 }
 

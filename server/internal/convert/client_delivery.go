@@ -2,9 +2,11 @@ package convert
 
 import (
 	"bytes"
+	"context"
 	"fmt"
-	"gopkg.in/yaml.v3"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"configflow/internal/model"
 	"configflow/internal/yamlx"
@@ -13,8 +15,40 @@ import (
 // ClientNodeDecoder is the temporary N8-9 substore projection, not a second parser.
 type ClientNodeDecoder func([]*yamlx.Node) ([]model.Node, error)
 
-// ClientProxyText renders subscription responses for Surge or Loon.
+// ClientNodeRenderer batch-renders ClashMeta proxy YAML nodes into Surge or
+// Loon proxy lines (for example via Sub-Store with per-node caching).
+//
+// For each input index i:
+//   - ok[i] == true && lines[i] != "": emit lines[i] directly.
+//   - ok[i] == true && lines[i] == "": target client does not support proxy i (omit).
+//   - ok[i] == false: renderer unavailable or failed; caller falls back to Go rendering.
+type ClientNodeRenderer interface {
+	RenderClientNodes(ctx context.Context, proxies []*yamlx.Node, target string) (lines []string, ok []bool)
+}
+
+// FormatClientProxyLine combines a sanitized node name and a Sub-Store rendered
+// right-hand proxy specification into one Surge or Loon proxy line.
+func FormatClientProxyLine(name, rhs, _ string) string {
+	rhs = strings.TrimSpace(sanitizeClientField(rhs))
+	if rhs == "" {
+		return ""
+	}
+	cleanName := clientSanitizeName(name)
+	if cleanName == "" {
+		cleanName = "Unnamed"
+	}
+	return cleanName + " = " + rhs
+}
+
+// ClientProxyText renders subscription responses for Surge or Loon using Go renderers.
 func ClientProxyText(proxies []*yamlx.Node, decode ClientNodeDecoder, target string) (string, error) {
+	return ClientProxyTextWithRenderer(context.Background(), proxies, decode, target, nil)
+}
+
+// ClientProxyTextWithRenderer renders subscription or aggregation responses for
+// Surge or Loon, preferring renderer (e.g. Sub-Store cached output) and falling
+// back seamlessly to Go SurgeNode/LoonNode on unavailability or error.
+func ClientProxyTextWithRenderer(ctx context.Context, proxies []*yamlx.Node, decode ClientNodeDecoder, target string, renderer ClientNodeRenderer) (string, error) {
 	for _, proxy := range proxies {
 		if proxy == nil {
 			return "", fmt.Errorf("%s", msgClientProxyObject)
@@ -62,8 +96,19 @@ func ClientProxyText(proxies []*yamlx.Node, decode ClientNodeDecoder, target str
 	if err != nil {
 		return "", err
 	}
+	var subLines []string
+	var subOK []bool
+	if renderer != nil && len(valid) > 0 {
+		subLines, subOK = renderer.RenderClientNodes(ctx, valid, target)
+	}
 	var lines []string
-	for _, node := range nodes {
+	for i, node := range nodes {
+		if i < len(subOK) && subOK[i] {
+			if i < len(subLines) && subLines[i] != "" {
+				lines = append(lines, subLines[i])
+			}
+			continue
+		}
 		var line, section string
 		if target == "surge" {
 			line, section, err = SurgeNode(node)

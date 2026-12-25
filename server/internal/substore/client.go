@@ -129,6 +129,15 @@ type Client struct {
 	conversions     *omap[convKey, *yamlx.Node]
 	conversionLimit int
 
+	renderMu       sync.Mutex
+	renderBatchMu  sync.Mutex
+	renderLoaded   bool
+	renderVersion  string
+	renderCache    *omap[clientRenderKey, string]
+	renderTargets  map[string]bool
+	renderLimit    int
+	renderBatchFn  func(ctx context.Context, target, yamlBody string) (string, error)
+
 	// Replaceable steps (tests): _get_subscription_proxies_yaml and
 	// _convert_proxy_string.
 	fetch   func(ctx context.Context, subID, url, target string) (*FetchResult, error)
@@ -139,10 +148,13 @@ type Client struct {
 func NewClient(env *Env, runtime *Runtime) *Client {
 	return &Client{env: env, runtime: runtime, results: newOmap[fetchKey, fetchEntry](),
 		failures: newOmap[fetchKey, failureEntry](), cacheLimit: FetchCacheLimit,
-		conversions: newOmap[convKey, *yamlx.Node](), conversionLimit: NodeConversionLimit}
+		conversions: newOmap[convKey, *yamlx.Node](), conversionLimit: NodeConversionLimit,
+		renderCache: newOmap[clientRenderKey, string](), renderTargets: map[string]bool{},
+		renderLimit: ClientRenderCacheLimit}
 }
 
 var _ convert.NodeConverter = (*Client)(nil)
+var _ convert.ClientNodeRenderer = (*Client)(nil)
 
 // isYAMLResponse is _is_yaml_response: text that looks like proxies YAML,
 // not an HTML page.

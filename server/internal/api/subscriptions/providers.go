@@ -210,7 +210,7 @@ func (d *delivery) renderSingle(ctx context.Context, h *Handler, sub model.Subsc
 				proxies, fetchErr = d.adapt(ctx, sub, proxies, !alternate)
 			}
 			if fetchErr == nil && alternate {
-				_, fetchErr = alternative(format, proxies)
+				_, fetchErr = h.alternative(ctx, format, proxies, false)
 			}
 			if fetchErr == nil {
 				fetchErr = d.validateSingle(ctx, sub, proxies)
@@ -222,6 +222,9 @@ func (d *delivery) renderSingle(ctx context.Context, h *Handler, sub model.Subsc
 				}
 				if err == nil {
 					err = h.recordFetch(ctx, sub.ID, true, false, len(proxies))
+				}
+				if err == nil {
+					h.prewarmClientNodes(ctx, raw)
 				}
 				fetchErr = err
 				cacheUpdated = err == nil
@@ -276,7 +279,7 @@ func (d *delivery) renderSingle(ctx context.Context, h *Handler, sub model.Subsc
 	var alternativeText string
 	if alternate {
 		var err error
-		alternativeText, err = alternative(format, proxies)
+		alternativeText, err = h.alternative(ctx, format, proxies, true)
 		if err != nil {
 			return providerFailure(ctx, err)
 		}
@@ -292,7 +295,7 @@ func (d *delivery) renderSingle(ctx context.Context, h *Handler, sub model.Subsc
 			if err != nil {
 				return providerFailure(ctx, err)
 			}
-			alternativeText, err = alternative(format, filtered)
+			alternativeText, err = h.alternative(ctx, format, filtered, true)
 			if err != nil {
 				return providerFailure(ctx, err)
 			}

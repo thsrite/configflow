@@ -302,7 +302,7 @@ func (h *Handler) download(c *httpx.Ctx, d auth.Download) (*httpx.Response, erro
 			return renderFailure(err), nil
 		}
 		if format == "surge" || format == "loon" {
-			text, err := alternative(format, result.Proxies, filters)
+			text, err := h.alternative(ctx, format, result.Proxies, filters)
 			if err != nil {
 				return renderFailure(err), nil
 			}
