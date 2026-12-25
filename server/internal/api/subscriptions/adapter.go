@@ -451,12 +451,33 @@ func (h *Handler) cachedProxies(ctx context.Context, sub model.Subscription, nod
 	}
 	return proxyObjects(out)
 }
-func alternative(format string, proxies []proxy) (string, error) {
+func (h *Handler) clientRenderer() convert.ClientNodeRenderer {
+	if sub := h.substore(); sub != nil && sub.Client != nil {
+		return sub.Client
+	}
+	return nil
+}
+func (h *Handler) prewarmClientNodes(ctx context.Context, proxies []proxy) {
+	sub := h.substore()
+	if sub == nil || sub.Client == nil || len(proxies) == 0 || !sub.Client.HasActiveClientRenderTargets() {
+		return
+	}
+	nodes, err := proxyNodes(proxies)
+	if err != nil || len(nodes) == 0 {
+		return
+	}
+	sub.Client.PrewarmClientNodes(ctx, nodes)
+}
+func (h *Handler) alternative(ctx context.Context, format string, proxies []proxy, withRenderer bool) (string, error) {
 	nodes, err := proxyNodes(proxies)
 	if err != nil {
 		return "", err
 	}
-	return convert.ClientProxyText(nodes, substore.ProxyNodes, format)
+	var renderer convert.ClientNodeRenderer
+	if withRenderer {
+		renderer = h.clientRenderer()
+	}
+	return convert.ClientProxyTextWithRenderer(ctx, nodes, substore.ProxyNodes, format, renderer)
 }
 func requestedFilters(c *httpx.Ctx) (*[2]string, error) { return provider.RequestedFilters(c) }
 func filterResponse(proxies []proxy, filters *[2]string) ([]proxy, error) {

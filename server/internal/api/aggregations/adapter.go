@@ -177,7 +177,13 @@ func (h *Handler) serve(c *httpx.Ctx, config *model.Config, head *store.Head, id
 	return h.provider(c.Context()).Serve(c, "aggregation", id, config.ProfileID, head, render)
 }
 func requestedFilters(c *httpx.Ctx) (*[2]string, error) { return provider.RequestedFilters(c) }
-func alternative(format string, proxies []proxy, filters *[2]string) (string, error) {
+func (h *Handler) clientRenderer() convert.ClientNodeRenderer {
+	if h != nil && h.SubStore != nil && h.SubStore.Client != nil {
+		return h.SubStore.Client
+	}
+	return nil
+}
+func (h *Handler) alternative(ctx context.Context, format string, proxies []proxy, filters *[2]string) (string, error) {
 	var err error
 	if filters != nil {
 		proxies, err = rules.Filter(proxies, &filters[0], &filters[1], func(item proxy) string { var name string; _ = json.Unmarshal(item["name"], &name); return name })
@@ -196,7 +202,7 @@ func alternative(format string, proxies []proxy, filters *[2]string) (string, er
 	if err != nil {
 		return "", err
 	}
-	return convert.ClientProxyText(graph.Content, substore.ProxyNodes, format)
+	return convert.ClientProxyTextWithRenderer(ctx, graph.Content, substore.ProxyNodes, format, h.clientRenderer())
 }
 func resolveOrder(items []model.Aggregation, body json.RawMessage) ([]model.Aggregation, string) {
 	request, err := rules.DecodeOrder(body, "aggregations")
