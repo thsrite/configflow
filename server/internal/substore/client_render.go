@@ -113,6 +113,16 @@ func (c *Client) clientRenderVersion(ctx context.Context, base string, probeExte
 		}
 		return "external:" + base
 	}
+	c.renderProbeMu.Lock()
+	defer c.renderProbeMu.Unlock()
+	now = c.monotonicNow()
+	c.renderMu.Lock()
+	cached = c.renderExtVer
+	fresh = cached != "" && now < c.renderExtVerUntil
+	c.renderMu.Unlock()
+	if fresh {
+		return "external:" + base + "@" + cached
+	}
 	if running := strings.TrimSpace(c.env.FetchRunningVersion(ctx, base, 2)); running != "" {
 		c.renderMu.Lock()
 		c.renderExtVer = running
@@ -692,6 +702,9 @@ func (c *Client) PrewarmClientNodes(ctx context.Context, proxies []*yamlx.Node) 
 		ctx = context.Background()
 	}
 	if ctx.Err() != nil || c.inRenderFailureCooldown() {
+		return
+	}
+	if !c.HasActiveClientRenderTargets() {
 		return
 	}
 	base, err := c.env.BaseURL()

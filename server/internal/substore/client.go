@@ -130,6 +130,7 @@ type Client struct {
 	conversionLimit int
 
 	renderMu           sync.Mutex
+	renderProbeMu      sync.Mutex
 	renderSem          chan struct{}
 	renderLoaded       bool
 	renderVersion      string

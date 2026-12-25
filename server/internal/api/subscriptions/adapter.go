@@ -459,7 +459,7 @@ func (h *Handler) clientRenderer() convert.ClientNodeRenderer {
 }
 func (h *Handler) prewarmClientNodes(ctx context.Context, proxies []proxy) {
 	sub := h.substore()
-	if sub == nil || sub.Client == nil || len(proxies) == 0 {
+	if sub == nil || sub.Client == nil || len(proxies) == 0 || !sub.Client.HasActiveClientRenderTargets() {
 		return
 	}
 	nodes, err := proxyNodes(proxies)
