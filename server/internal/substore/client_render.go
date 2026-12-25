@@ -30,12 +30,13 @@ const (
 	// retries when it is temporarily unreachable or failing.
 	ClientRenderFailCooldownSeconds = 15.0
 	clientRenderExtVersionTTL       = 300.0
-	clientRenderPrewarmTimeout      = 15 * time.Second
+	clientRenderPrewarmTimeout      = 10 * time.Second
 	clientRenderBatchSize           = 256
 	clientRenderCacheSchema         = 1
 	clientRenderCacheFile           = "client_render_cache.json"
 	clientPlaceholderPrefix         = "__cf_n_"
 	clientPlaceholderSuffix         = "__"
+	clientSentinelName              = "__cf_sentinel__"
 )
 
 type clientRenderKey struct {
@@ -103,7 +104,10 @@ func (c *Client) clientRenderVersion(ctx context.Context, base string, probeExte
 	cached := c.renderExtVer
 	fresh := cached != "" && now < c.renderExtVerUntil
 	c.renderMu.Unlock()
-	if fresh || !probeExternal || c.renderBatchFn != nil || ctx == nil || ctx.Err() != nil {
+	if fresh {
+		return "external:" + base + "@" + cached
+	}
+	if !probeExternal || c.renderBatchFn != nil || ctx == nil || ctx.Err() != nil {
 		if cached != "" {
 			return "external:" + base + "@" + cached
 		}
@@ -115,6 +119,13 @@ func (c *Client) clientRenderVersion(ctx context.Context, base string, probeExte
 		c.renderExtVerUntil = now + clientRenderExtVersionTTL
 		c.renderMu.Unlock()
 		return "external:" + base + "@" + running
+	}
+	if cached != "" {
+		// Probe failed temporarily; keep last known version until next TTL window.
+		c.renderMu.Lock()
+		c.renderExtVerUntil = now + ClientRenderFailCooldownSeconds
+		c.renderMu.Unlock()
+		return "external:" + base + "@" + cached
 	}
 	return "external:" + base
 }
@@ -146,12 +157,9 @@ func (c *Client) ensureRenderCacheLoadedLocked(version string) {
 	if c.renderLoaded && c.renderVersion == version {
 		return
 	}
-	if c.renderLoaded && c.renderVersion != version {
-		// Active Sub-Store bundle/external version changed; drop stale entries.
-		c.renderCache = newOmap[clientRenderKey, string]()
-		c.renderVersion = version
-		return
-	}
+	// Fresh load or version switch: clear in-memory entries and check disk for
+	// matching version entries while preserving previously recorded targets.
+	c.renderCache = newOmap[clientRenderKey, string]()
 	c.renderLoaded = true
 	c.renderVersion = version
 	path := c.clientRenderCachePath()
@@ -316,7 +324,7 @@ func canonicalizeProxyForRender(proxy *yamlx.Node) canonicalProxy {
 }
 
 func buildPlaceholderYAML(misses []canonicalProxy) (string, error) {
-	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: make([]*yaml.Node, 0, len(misses))}
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: make([]*yaml.Node, 0, len(misses)+1)}
 	for i, miss := range misses {
 		clone := yamlx.CopyGraph(miss.node)
 		clone = yamlx.Resolve(clone)
@@ -326,6 +334,20 @@ func buildPlaceholderYAML(misses []canonicalProxy) (string, error) {
 		yamlx.Set(clone, "name", yamlx.Str(fmt.Sprintf("%s%d%s", clientPlaceholderPrefix, i, clientPlaceholderSuffix)))
 		seq.Content = append(seq.Content, clone)
 	}
+	// Append a trailing universally-supported HTTP sentinel proxy so line-boundary
+	// truncation or empty error responses are unambiguously distinguished from a
+	// complete batch whose real proxies were all unsupported by the target client.
+	sentinel := &yaml.Node{
+		Kind: yaml.MappingNode,
+		Tag:  "!!map",
+		Content: []*yaml.Node{
+			yamlx.Str("name"), yamlx.Str(clientSentinelName),
+			yamlx.Str("type"), yamlx.Str("http"),
+			yamlx.Str("server"), yamlx.Str("127.0.0.1"),
+			yamlx.Str("port"), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "80"},
+		},
+	}
+	seq.Content = append(seq.Content, sentinel)
 	doc := &yaml.Node{
 		Kind: yaml.MappingNode,
 		Tag:  "!!map",
@@ -368,35 +390,42 @@ func parseSubStoreClientLines(body string, count int) (map[int]string, error) {
 		return nil, fmt.Errorf("sub-store returned JSON payload instead of client lines: %s", preview(body))
 	}
 	results := make(map[int]string, count)
-	commentLines := 0
+	sentinelSeen := false
 	for _, rawLine := range strings.Split(body, "\n") {
 		line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
-		if line == "" {
-			continue
-		}
-		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "//") {
-			commentLines++
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "//") {
 			continue
 		}
 		lhs, rhs, ok := strings.Cut(line, "=")
 		if !ok {
 			return nil, fmt.Errorf("sub-store returned unrecognized client line: %s", preview(line))
 		}
-		idx, ok := parseClientPlaceholderIndex(strings.TrimSpace(lhs))
+		lhs = strings.TrimSpace(lhs)
+		rhs = strings.TrimSpace(rhs)
+		if rhs == "" || strings.ContainsAny(rhs, "\r\n") {
+			return nil, fmt.Errorf("sub-store returned empty or malformed RHS for %s", preview(lhs))
+		}
+		if lhs == clientSentinelName {
+			if sentinelSeen {
+				return nil, errors.New("sub-store returned duplicate sentinel line")
+			}
+			sentinelSeen = true
+			continue
+		}
+		if sentinelSeen {
+			return nil, fmt.Errorf("sub-store returned unexpected line after sentinel: %s", preview(line))
+		}
+		idx, ok := parseClientPlaceholderIndex(lhs)
 		if !ok || idx >= count {
 			return nil, fmt.Errorf("sub-store returned unexpected proxy placeholder: %s", preview(lhs))
 		}
 		if _, dup := results[idx]; dup {
 			return nil, fmt.Errorf("sub-store returned duplicate proxy placeholder index %d", idx)
 		}
-		rhs = strings.TrimSpace(rhs)
-		if rhs == "" || strings.ContainsAny(rhs, "\r\n") {
-			return nil, fmt.Errorf("sub-store returned empty or malformed RHS for index %d", idx)
-		}
 		results[idx] = rhs
 	}
-	if len(results) == 0 && commentLines > 0 {
-		return nil, fmt.Errorf("sub-store returned comment-only response: %s", preview(body))
+	if !sentinelSeen {
+		return nil, fmt.Errorf("sub-store response missing completion sentinel (possible truncation): %s", preview(body))
 	}
 	return results, nil
 }
@@ -455,7 +484,10 @@ func (c *Client) RenderClientNodes(ctx context.Context, proxies []*yamlx.Node, t
 	if err != nil {
 		return nil, nil
 	}
-	version := c.clientRenderVersion(ctx, base, false)
+	// Resolve current Sub-Store version upfront (zero network calls in builtin
+	// mode or within the 5-minute TTL for external SUB_STORE_URL; probes once on
+	// restart or TTL expiry so upgrades invalidate cached entries even on hits).
+	version := c.clientRenderVersion(ctx, base, true)
 
 	items := make([]canonicalProxy, len(proxies))
 	for i, p := range proxies {
@@ -481,7 +513,6 @@ func (c *Client) RenderClientNodes(ctx context.Context, proxies []*yamlx.Node, t
 	if ctx.Err() != nil || c.inRenderFailureCooldown() {
 		return lines, rendered
 	}
-	// Refresh external Sub-Store running version (if applicable) before rendering.
 	version = c.clientRenderVersion(ctx, base, true)
 	lines, rendered, misses = c.lookupClientRenderCache(version, ssTarget, target, items)
 	if len(misses) == 0 {
@@ -490,7 +521,11 @@ func (c *Client) RenderClientNodes(ctx context.Context, proxies []*yamlx.Node, t
 
 	renderedMap, err := c.renderClientTargets(ctx, base, []string{ssTarget}, misses)
 	if err != nil {
-		c.noteRenderFailure()
+		// Only record global failure cooldown when Sub-Store itself failed; caller
+		// cancellation or deadline expiry must not suppress healthy renders.
+		if ctx.Err() == nil {
+			c.noteRenderFailure()
+		}
 		clientLog.Warning("Sub-Store 批量渲染客户端节点失败，回退 Go 渲染: " + safeExceptionDetails(err))
 		return lines, rendered
 	}
@@ -602,7 +637,13 @@ func (c *Client) fetchRenderedTargets(ctx context.Context, base string, targets 
 		if !c.createSubscription(ctx, base, tempName, "https://example.com", &yamlBody) {
 			return fmt.Errorf("sub-store create temp subscription %s failed", tempName)
 		}
-		defer c.deleteSubscription(ctx, base, tempName)
+		defer func() {
+			// Detach cancellation with a short deadline so canceled/timed-out
+			// renders do not leak temporary subscriptions inside Sub-Store.
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			c.deleteSubscription(cleanupCtx, base, tempName)
+		}()
 		for _, t := range targets {
 			downloadURL := base + "/download/" + QuotePath(tempName) + "/" + t
 			clientLog.Info("Sub-Store 客户端批量渲染: " + weburl.SafeForLog(downloadURL))
@@ -641,8 +682,8 @@ func (c *Client) HasActiveClientRenderTargets() bool {
 
 // PrewarmClientNodes pre-renders any uncached nodes for Surge/Loon targets that
 // this instance has previously rendered. Pure Mihomo instances return
-// immediately with zero overhead. Prewarm respects caller cancellation with a
-// bounded timeout and ignores errors so subscription refresh is never blocked.
+// immediately with zero overhead. Prewarm uses a bounded timeout and ignores
+// errors so subscription refresh is never failed.
 func (c *Client) PrewarmClientNodes(ctx context.Context, proxies []*yamlx.Node) {
 	if len(proxies) == 0 || !c.canRenderClientNodes() {
 		return
@@ -657,8 +698,10 @@ func (c *Client) PrewarmClientNodes(ctx context.Context, proxies []*yamlx.Node) 
 	if err != nil {
 		return
 	}
-	version := c.clientRenderVersion(ctx, base, false)
+	prewarmCtx, cancel := context.WithTimeout(ctx, clientRenderPrewarmTimeout)
+	defer cancel()
 
+	version := c.clientRenderVersion(prewarmCtx, base, true)
 	c.renderMu.Lock()
 	c.ensureRenderCacheLoadedLocked(version)
 	targets := make([]string, 0, len(c.renderTargets))
@@ -670,9 +713,6 @@ func (c *Client) PrewarmClientNodes(ctx context.Context, proxies []*yamlx.Node) 
 		return
 	}
 	slices.Sort(targets)
-
-	prewarmCtx, cancel := context.WithTimeout(ctx, clientRenderPrewarmTimeout)
-	defer cancel()
 
 	items := make([]canonicalProxy, len(proxies))
 	for i, p := range proxies {
@@ -715,7 +755,9 @@ func (c *Client) PrewarmClientNodes(ctx context.Context, proxies []*yamlx.Node) 
 
 	renderedMap, err := c.renderClientTargets(prewarmCtx, base, targets, misses)
 	if err != nil {
-		c.noteRenderFailure()
+		if prewarmCtx.Err() == nil {
+			c.noteRenderFailure()
+		}
 		clientLog.Warning("Sub-Store 预热客户端节点缓存失败（不影响订阅刷新）: " + safeExceptionDetails(err))
 		return
 	}

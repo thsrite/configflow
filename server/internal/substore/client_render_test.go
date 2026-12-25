@@ -19,6 +19,26 @@ import (
 	"configflow/internal/yamlx"
 )
 
+const testSentinelLine = "__cf_sentinel__=http,127.0.0.1,80\n"
+
+type testStepClock struct {
+	mu  sync.Mutex
+	now float64
+}
+
+func (c *testStepClock) Now() time.Time { return time.Unix(int64(c.Monotonic()), 0).UTC() }
+func (c *testStepClock) Monotonic() float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+func (c *testStepClock) Sleep(time.Duration) {}
+func (c *testStepClock) Advance(seconds float64) {
+	c.mu.Lock()
+	c.now += seconds
+	c.mu.Unlock()
+}
+
 func parseYAMLProxiesForTest(t *testing.T, raw string) []*yamlx.Node {
 	t.Helper()
 	proxies, err := ParseProxyNodes(raw)
@@ -64,11 +84,11 @@ func TestClientRenderNodesCachesAcrossRenamesAndUnsupported(t *testing.T) {
 		if target != "Surge" {
 			t.Fatalf("unexpected target %q", target)
 		}
-		// Simulate Sub-Store Surge output: emits SS (__cf_n_0__), omits VLESS (__cf_n_1__).
-		if !strings.Contains(yamlBody, "__cf_n_0__") || !strings.Contains(yamlBody, "__cf_n_1__") {
+		// Simulate Sub-Store Surge output: emits SS (__cf_n_0__) and sentinel, omits VLESS (__cf_n_1__).
+		if !strings.Contains(yamlBody, "__cf_n_0__") || !strings.Contains(yamlBody, "__cf_n_1__") || !strings.Contains(yamlBody, clientSentinelName) {
 			t.Fatalf("unexpected yamlBody:\n%s", yamlBody)
 		}
-		return "__cf_n_0__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"pw\",obfs=tls,udp-relay=true\n", nil
+		return "__cf_n_0__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"pw\",obfs=tls,udp-relay=true\n" + testSentinelLine, nil
 	})
 
 	proxies := parseYAMLProxiesForTest(t, `proxies:
@@ -136,7 +156,7 @@ func TestClientRenderNodesCachesAcrossRenamesAndUnsupported(t *testing.T) {
 	var calls2 atomic.Int32
 	c2 := newTestClientForRender(t, dataDir, "2.19.1", func(_ context.Context, target, yamlBody string) (string, error) {
 		calls2.Add(1)
-		return "", nil
+		return testSentinelLine, nil
 	})
 	got3, err := convert.ClientProxyTextWithRenderer(context.Background(), proxies, ProxyNodes, "surge", c2)
 	if err != nil || got3 != want {
@@ -153,7 +173,7 @@ func TestClientRenderNodesCachesAcrossRenamesAndUnsupported(t *testing.T) {
 	var calls3 atomic.Int32
 	c3 := newTestClientForRender(t, dataDir, "2.20.0", func(_ context.Context, target, yamlBody string) (string, error) {
 		calls3.Add(1)
-		return "__cf_n_0__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"pw\",v220=true\n", nil
+		return "__cf_n_0__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"pw\",v220=true\n" + testSentinelLine, nil
 	})
 	got4, err := convert.ClientProxyTextWithRenderer(context.Background(), proxies, ProxyNodes, "surge", c3)
 	if err != nil || !strings.Contains(got4, "v220=true") {
@@ -164,17 +184,20 @@ func TestClientRenderNodesCachesAcrossRenamesAndUnsupported(t *testing.T) {
 	}
 }
 
-func TestClientRenderNodesFallbackOnMalformedResponses(t *testing.T) {
+func TestClientRenderNodesFallbackOnMalformedAndTruncatedResponses(t *testing.T) {
 	dataDir := t.TempDir()
 	badResponses := []string{
-		"<html><head><title>502</title></head></html>",
-		"proxies: []",
-		`{"status":"failed","error":"boom"}`,
-		"unexpected plain text error",
-		"# error comment only\n// another comment\n",
-		"__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\"\ngarbage truncated line\n",
-		"__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\"\n__cf_n_0__=duplicate\n",
-		"__cf_n_0__=\n",
+		"",                                                               // empty without sentinel
+		"<html><head><title>502</title></head></html>",                   // HTML error
+		"proxies: []",                                                    // Clash YAML
+		`{"status":"failed","error":"boom"}`,                             // JSON error
+		"unexpected plain text error",                                    // plain text error
+		"# error comment only\n// another comment\n",                     // comments without sentinel
+		"__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\"\n",        // truncated cleanly at line boundary (no sentinel!)
+		"__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\"\ngarbage\n" + testSentinelLine,
+		"__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\"\n__cf_n_0__=dup\n" + testSentinelLine,
+		"__cf_n_0__=\n" + testSentinelLine,
+		testSentinelLine + "__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\"\n", // line after sentinel
 	}
 	var calls atomic.Int32
 	c := newTestClientForRender(t, dataDir, "2.19.1", func(_ context.Context, target, yamlBody string) (string, error) {
@@ -182,7 +205,7 @@ func TestClientRenderNodesFallbackOnMalformedResponses(t *testing.T) {
 		if n <= len(badResponses) {
 			return badResponses[n-1], nil
 		}
-		return "__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\",udp=true\n", nil
+		return "__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\",udp=true\n" + testSentinelLine, nil
 	})
 	c.renderFailCooldown = 0 // test immediate retry for every malformed response
 
@@ -206,12 +229,11 @@ func TestClientRenderNodesFallbackOnMalformedResponses(t *testing.T) {
 			t.Fatalf("Go fallback case %d:\n got: %q\nwant: %q", i, got, wantGo)
 		}
 	}
-	// Failed renders must not permanently enable prewarm targets.
 	if c.HasActiveClientRenderTargets() {
 		t.Fatal("failed renders must not record active prewarm targets")
 	}
 
-	// Next call retries Sub-Store and succeeds.
+	// Next call retries Sub-Store with valid sentinel and succeeds.
 	got2, err := convert.ClientProxyTextWithRenderer(context.Background(), proxies, ProxyNodes, "loon", c)
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +253,7 @@ func TestClientRenderNodesControlCharBypassAndLargeIntegerPrecision(t *testing.T
 	c := newTestClientForRender(t, dataDir, "2.19.1", func(_ context.Context, target, yamlBody string) (string, error) {
 		seenBodies = append(seenBodies, yamlBody)
 		return "__cf_n_0__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"9007199254740992\"\n" +
-			"__cf_n_1__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"9007199254740993\"\n", nil
+			"__cf_n_1__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"9007199254740993\"\n" + testSentinelLine, nil
 	})
 
 	proxies := parseYAMLProxiesForTest(t, `proxies:
@@ -275,8 +297,41 @@ func TestClientRenderNodesControlCharBypassAndLargeIntegerPrecision(t *testing.T
 	}
 }
 
-func TestClientRenderNodesFailureCooldownAndCancellation(t *testing.T) {
+func TestClientRenderNodesFailureCooldownAndMidFlightCancellation(t *testing.T) {
 	dataDir := t.TempDir()
+	proxies := parseYAMLProxiesForTest(t, `proxies:
+  - name: "Node A"
+    type: ss
+    server: 1.2.3.4
+    port: 443
+    cipher: aes-128-gcm
+    password: pw
+`)
+
+	// Part 1: Mid-flight caller cancellation must NOT trigger global failure cooldown.
+	var cancelCalls atomic.Int32
+	cCancel := newTestClientForRender(t, t.TempDir(), "2.19.1", func(ctx context.Context, target, yamlBody string) (string, error) {
+		if cancelCalls.Add(1) == 1 {
+			<-ctx.Done()
+			return "", ctx.Err()
+		}
+		return "__cf_n_0__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"pw\",healthy=true\n" + testSentinelLine, nil
+	})
+	reqCtx, cancelReq := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		cancelReq()
+	}()
+	if _, err := convert.ClientProxyTextWithRenderer(reqCtx, proxies, ProxyNodes, "surge", cCancel); err != nil {
+		t.Fatal(err)
+	}
+	// Immediate next request with healthy ctx must NOT be suppressed by cooldown.
+	gotHealthy, err := convert.ClientProxyTextWithRenderer(context.Background(), proxies, ProxyNodes, "surge", cCancel)
+	if err != nil || !strings.Contains(gotHealthy, "healthy=true") {
+		t.Fatalf("caller cancel triggered global cooldown! got %q (err=%v)", gotHealthy, err)
+	}
+
+	// Part 2: Genuine Sub-Store outage triggers cooldown and stops concurrent stampede.
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
 	var calls atomic.Int32
@@ -288,15 +343,6 @@ func TestClientRenderNodesFailureCooldownAndCancellation(t *testing.T) {
 		return "", errors.New("sub-store unavailable")
 	})
 
-	proxies := parseYAMLProxiesForTest(t, `proxies:
-  - name: "Node A"
-    type: ss
-    server: 1.2.3.4
-    port: 443
-    cipher: aes-128-gcm
-    password: pw
-`)
-
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -305,7 +351,7 @@ func TestClientRenderNodesFailureCooldownAndCancellation(t *testing.T) {
 	}()
 	<-started
 
-	// Cancelled caller must return immediately instead of blocking behind renderSem.
+	// Pre-canceled caller must not block behind renderSem.
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	done := make(chan string, 1)
@@ -322,7 +368,6 @@ func TestClientRenderNodesFailureCooldownAndCancellation(t *testing.T) {
 		t.Fatal("canceled caller blocked on renderSem")
 	}
 
-	// Launch concurrent waiters while first call is failing; cooldown must prevent stampede.
 	var waiters sync.WaitGroup
 	for range 4 {
 		waiters.Add(1)
@@ -348,10 +393,6 @@ func TestClientRenderNodesChunkingAndLRUEviction(t *testing.T) {
 	var batchCalls atomic.Int32
 	c := newTestClientForRender(t, dataDir, "2.19.1", func(_ context.Context, target, yamlBody string) (string, error) {
 		batchCalls.Add(1)
-		var doc struct {
-			Proxies []map[string]any `yaml:"proxies"`
-		}
-		// Count placeholders in yamlBody and echo each back.
 		var lines []string
 		for i := 0; i < 10; i++ {
 			placeholder := fmt.Sprintf("__cf_n_%d__", i)
@@ -359,8 +400,7 @@ func TestClientRenderNodesChunkingAndLRUEviction(t *testing.T) {
 				lines = append(lines, fmt.Sprintf("%s=ss,1.2.3.%d,443,encrypt-method=aes-128-gcm,password=\"pw\"", placeholder, i))
 			}
 		}
-		_ = doc
-		return strings.Join(lines, "\n") + "\n", nil
+		return strings.Join(lines, "\n") + "\n" + testSentinelLine, nil
 	})
 	c.renderBatchSize = 2
 	c.renderLimit = 3
@@ -383,7 +423,6 @@ func TestClientRenderNodesChunkingAndLRUEviction(t *testing.T) {
 	if batchCalls.Load() != 3 {
 		t.Fatalf("expected 3 chunked calls (2+2+1), got %d", batchCalls.Load())
 	}
-	// Cache limit is 3: only N2, N3, N4 remain in LRU.
 	c.renderMu.Lock()
 	size := c.renderCache.len()
 	c.renderMu.Unlock()
@@ -398,9 +437,9 @@ func TestClientRenderNodesPrewarmRespectsActiveTargets(t *testing.T) {
 	c := newTestClientForRender(t, dataDir, "2.19.1", func(_ context.Context, target, yamlBody string) (string, error) {
 		renderedTargets = append(renderedTargets, target)
 		if target == "Surge" {
-			return "__cf_n_0__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"pw\"\n", nil
+			return "__cf_n_0__=ss,1.2.3.4,443,encrypt-method=aes-128-gcm,password=\"pw\"\n" + testSentinelLine, nil
 		}
-		return "__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\"\n", nil
+		return "__cf_n_0__=shadowsocks,1.2.3.4,443,aes-128-gcm,\"pw\"\n" + testSentinelLine, nil
 	})
 
 	proxies := parseYAMLProxiesForTest(t, `proxies:
@@ -441,21 +480,25 @@ func TestClientRenderNodesPrewarmRespectsActiveTargets(t *testing.T) {
 	}
 }
 
-func TestClientRenderNodesHTTPBatchAndExternalVersionInvalidation(t *testing.T) {
+func TestClientRenderNodesHTTPBatchAndExternalVersionTTL(t *testing.T) {
 	var created, deleted, downloaded atomic.Int32
+	var verMu sync.Mutex
 	extVersion := "2.19.1"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		verMu.Lock()
+		v := extVersion
+		verMu.Unlock()
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/api/utils/env":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"status":"success","data":{"version":"` + extVersion + `"}}`))
+			_, _ = w.Write([]byte(`{"status":"success","data":{"version":"` + v + `"}}`))
 		case r.Method == "POST" && r.URL.Path == "/api/subs":
 			var body struct {
 				Name    string `json:"name"`
 				Source  string `json:"source"`
 				Content string `json:"content"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Source != "local" || !strings.Contains(body.Content, "__cf_n_0__") {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Source != "local" || !strings.Contains(body.Content, "__cf_n_0__") || !strings.Contains(body.Content, clientSentinelName) {
 				w.WriteHeader(400)
 				return
 			}
@@ -463,7 +506,7 @@ func TestClientRenderNodesHTTPBatchAndExternalVersionInvalidation(t *testing.T) 
 			w.WriteHeader(201)
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/download/") && strings.HasSuffix(r.URL.Path, "/Loon"):
 			downloaded.Add(1)
-			_, _ = w.Write([]byte("__cf_n_0__=vless,1.2.3.4,443,\"uuid\",transport=tcp,over-tls=true,udp=true,ver=" + extVersion + "\n"))
+			_, _ = w.Write([]byte("__cf_n_0__=vless,1.2.3.4,443,\"uuid\",transport=tcp,over-tls=true,udp=true,ver=" + v + "\n" + testSentinelLine))
 		case r.Method == "DELETE" && strings.HasPrefix(r.URL.Path, "/api/sub/"):
 			deleted.Add(1)
 			w.WriteHeader(204)
@@ -474,6 +517,7 @@ func TestClientRenderNodesHTTPBatchAndExternalVersionInvalidation(t *testing.T) 
 	defer srv.Close()
 
 	dataDir := t.TempDir()
+	clk := &testStepClock{now: 1000}
 	newExtClient := func() *Client {
 		env := &Env{
 			LookupEnv: func(k string) (string, bool) {
@@ -484,7 +528,7 @@ func TestClientRenderNodesHTTPBatchAndExternalVersionInvalidation(t *testing.T) 
 			},
 			DataDir:   func() string { return dataDir },
 			HTTP:      RequestsClient{},
-			Clock:     SystemClock,
+			Clock:     clk,
 			RandomHex: func() string { return "a1b2c3d4" },
 		}
 		rt := NewRuntime(env, filepath.Join(dataDir, "sub-store", "runtime"), 60)
@@ -513,14 +557,28 @@ func TestClientRenderNodesHTTPBatchAndExternalVersionInvalidation(t *testing.T) 
 		t.Fatalf("expected 1 create/download/delete, got %d/%d/%d", created.Load(), downloaded.Load(), deleted.Load())
 	}
 
-	// External Sub-Store upgrades to 2.20.0 -> fresh client probes /api/utils/env and re-renders.
+	// Fresh external Client with SAME running version must reuse disk cache with 0 downloads!
+	cRestart := newExtClient()
+	gotRestart, err := convert.ClientProxyTextWithRenderer(context.Background(), proxies, ProxyNodes, "loon", cRestart)
+	if err != nil || gotRestart != want {
+		t.Fatalf("external restart disk reuse: got %q (err=%v), want %q", gotRestart, err, want)
+	}
+	if downloaded.Load() != 1 {
+		t.Fatalf("expected disk cache hit on external restart (still 1 download), got %d", downloaded.Load())
+	}
+
+	// Same Client after 5-minute TTL expires while ALL nodes are cached: must detect
+	// external Sub-Store upgrade to 2.20.0 and re-render!
+	verMu.Lock()
 	extVersion = "2.20.0"
-	c2 := newExtClient()
-	got2, err := convert.ClientProxyTextWithRenderer(context.Background(), proxies, ProxyNodes, "loon", c2)
+	verMu.Unlock()
+	clk.Advance(clientRenderExtVersionTTL + 1)
+
+	gotUpgraded, err := convert.ClientProxyTextWithRenderer(context.Background(), proxies, ProxyNodes, "loon", cRestart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got2, "ver=2.20.0") || downloaded.Load() != 2 {
-		t.Fatalf("expected external version invalidation to re-render, got %q (downloads=%d)", got2, downloaded.Load())
+	if !strings.Contains(gotUpgraded, "ver=2.20.0") || downloaded.Load() != 2 {
+		t.Fatalf("expected TTL expiry on hit path to detect external upgrade, got %q (downloads=%d)", gotUpgraded, downloaded.Load())
 	}
 }
