@@ -3,24 +3,24 @@ package rulefetch
 import "testing"
 
 func TestConvertRulesetForClientDomain(t *testing.T) {
-	input := "\uFEFF# MetaCubeX geosite sample\n+.google.com\n.youtube.com\nexample.com\n*.msftconnecttest.com\nfoo.*.example.org\nDOMAIN,already.example.com\nDOMAIN-SUFFIX,keep.example.com\nDOMAIN-WILDCARD,ads*.example.com\n"
+	input := "\uFEFF# MetaCubeX geosite sample\n+.google.com\n.youtube.com\nexample.com\n*.msftconnecttest.com\nfoo.*.example.org\nDOMAIN,already.example.com\nDOMAIN-SUFFIX,keep.example.com\nDOMAIN-WILDCARD,ads*.example.com\nDOMAIN-REGEX,^ads\\..*\\.example\\.com$\n"
+
+	want := "DOMAIN-SUFFIX,google.com\nDOMAIN-WILDCARD,*.youtube.com\nDOMAIN,example.com\nDOMAIN-WILDCARD,*.msftconnecttest.com\nDOMAIN-WILDCARD,foo.*.example.org\nDOMAIN,already.example.com\nDOMAIN-SUFFIX,keep.example.com\nDOMAIN-WILDCARD,ads*.example.com\n"
 
 	gotSurge, err := ConvertRulesetForClient(input, "domain", "text", "surge")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSurge := "DOMAIN-SUFFIX,google.com\nDOMAIN-SUFFIX,youtube.com\nDOMAIN,example.com\nDOMAIN-WILDCARD,*.msftconnecttest.com\nDOMAIN-WILDCARD,foo.*.example.org\nDOMAIN,already.example.com\nDOMAIN-SUFFIX,keep.example.com\nDOMAIN-WILDCARD,ads*.example.com\n"
-	if gotSurge != wantSurge {
-		t.Fatalf("surge domain:\n got:\n%s\nwant:\n%s", gotSurge, wantSurge)
+	if gotSurge != want {
+		t.Fatalf("surge domain:\n got:\n%s\nwant:\n%s", gotSurge, want)
 	}
 
 	gotLoon, err := ConvertRulesetForClient(input, "domain", "text", "loon")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantLoon := "DOMAIN-SUFFIX,google.com\nDOMAIN-SUFFIX,youtube.com\nDOMAIN,example.com\nDOMAIN-SUFFIX,msftconnecttest.com\nDOMAIN,already.example.com\nDOMAIN-SUFFIX,keep.example.com\n"
-	if gotLoon != wantLoon {
-		t.Fatalf("loon domain:\n got:\n%s\nwant:\n%s", gotLoon, wantLoon)
+	if gotLoon != want {
+		t.Fatalf("loon domain:\n got:\n%s\nwant:\n%s", gotLoon, want)
 	}
 }
 
@@ -56,12 +56,37 @@ func TestConvertRulesetForClientYAMLAndClassical(t *testing.T) {
 		t.Fatalf("yaml domain:\n got:\n%s\nwant:\n%s", got, want)
 	}
 
-	yamlClassical := "payload:\n  - DOMAIN-SUFFIX,example.com\n  - DST-PORT,443\n  - SRC-IP-CIDR,192.168.1.0/24\n  - PROCESS-NAME,curl\n"
+	yamlClassical := `payload:
+  - DOMAIN-SUFFIX,example.com
+  - DOMAIN-WILDCARD,ads*.example.com
+  - DOMAIN-REGEX,^ad\.example\.com$
+  - bare.example.com
+  - +.suffix.example.com
+  - 192.0.2.1
+  - 192.0.2.0/24
+  - NETWORK,tcp
+  - DST-PORT,443
+  - SRC-IP-CIDR,192.168.1.0/24
+  - PROCESS-NAME,curl
+  - AND,((DOMAIN,api.example.com),(NETWORK,udp),(DST-PORT,443))
+  - AND,((SRC-IP-CIDR,10.0.0.0/8),(DOMAIN,internal.example.com))
+`
 	gotSurge, err := ConvertRulesetForClient(yamlClassical, "classical", "yaml", "surge")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSurge := "DOMAIN-SUFFIX,example.com\nDEST-PORT,443\nSRC-IP,192.168.1.0/24\nPROCESS-NAME,curl\n"
+	wantSurge := "DOMAIN-SUFFIX,example.com\n" +
+		"DOMAIN-WILDCARD,ads*.example.com\n" +
+		"DOMAIN,bare.example.com\n" +
+		"DOMAIN-SUFFIX,suffix.example.com\n" +
+		"IP-CIDR,192.0.2.1/32,no-resolve\n" +
+		"IP-CIDR,192.0.2.0/24,no-resolve\n" +
+		"PROTOCOL,TCP\n" +
+		"DEST-PORT,443\n" +
+		"SRC-IP,192.168.1.0/24\n" +
+		"PROCESS-NAME,curl\n" +
+		"AND,((DOMAIN,api.example.com), (PROTOCOL,UDP), (DEST-PORT,443))\n" +
+		"AND,((SRC-IP,10.0.0.0/8), (DOMAIN,internal.example.com))\n"
 	if gotSurge != wantSurge {
 		t.Fatalf("surge classical:\n got:\n%s\nwant:\n%s", gotSurge, wantSurge)
 	}
@@ -70,7 +95,15 @@ func TestConvertRulesetForClientYAMLAndClassical(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantLoon := "DOMAIN-SUFFIX,example.com\nDEST-PORT,443\n"
+	wantLoon := "DOMAIN-SUFFIX,example.com\n" +
+		"DOMAIN-WILDCARD,ads*.example.com\n" +
+		"DOMAIN,bare.example.com\n" +
+		"DOMAIN-SUFFIX,suffix.example.com\n" +
+		"IP-CIDR,192.0.2.1/32,no-resolve\n" +
+		"IP-CIDR,192.0.2.0/24,no-resolve\n" +
+		"PROTOCOL,TCP\n" +
+		"DEST-PORT,443\n" +
+		"AND,((DOMAIN,api.example.com),(PROTOCOL,UDP),(DEST-PORT,443))\n"
 	if gotLoon != wantLoon {
 		t.Fatalf("loon classical:\n got:\n%s\nwant:\n%s", gotLoon, wantLoon)
 	}

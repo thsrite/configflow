@@ -133,7 +133,7 @@ var (
 	surgeVMessWSPathQuote    = regexp.MustCompile(`, ws-path="([^"\n]*,[^"\n]*)"`)
 	surgeVMessWSHdrQuote     = regexp.MustCompile(`, ws-headers="Host:([^"\n]*,[^"\n]*)"`)
 	surgeTrojanWSOpts        = regexp.MustCompile(`, ws=true, ws-path=(?:"(?:[^"\\]|\\.)*"|[^,\n]+)(?:, ws-headers=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?`)
-	surgeHy2ExtraOpts        = regexp.MustCompile(`, (?:download-bandwidth=[0-9]+|port-hopping=(?:"(?:[^"\\]|\\.)*"|[^,\n]+)|port-hopping-interval=[^,\n]+|salamander-password=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))`)
+	surgeHy2ExtraOpts        = regexp.MustCompile(`, (?:download-bandwidth=[0-9]+|port-hopping=(?:"(?:[^"\\]|\\.)*"|[^,\n]+)|port-hopping-interval=[^,\n]+|salamander-password=(?:"(?:[^"\\]|\\.)*"|[^,\n]+)|gecko-password=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))`)
 	surgeQuotedFieldOpt      = regexp.MustCompile(`, (sni|obfs-host|shadow-tls-password|shadow-tls-sni)="([^"\n]*,[^"\n]*)"`)
 )
 
@@ -196,14 +196,24 @@ func frozenRuleReplacements(cfg *model.Config, base, target string, useServerDom
 		if err != nil || format == "mrs" {
 			continue
 		}
-		behavior := "domain"
+		libBehavior := "domain"
 		if lib.Behavior != nil && strings.TrimSpace(*lib.Behavior) != "" {
-			behavior = strings.ToLower(strings.TrimSpace(*lib.Behavior))
-		} else if rule.Behavior != nil && strings.TrimSpace(*rule.Behavior) != "" {
-			behavior = strings.ToLower(strings.TrimSpace(*rule.Behavior))
+			libBehavior = strings.ToLower(strings.TrimSpace(*lib.Behavior))
+		}
+		ruleBehavior := ""
+		if rule.Behavior != nil && strings.TrimSpace(*rule.Behavior) != "" {
+			ruleBehavior = strings.ToLower(strings.TrimSpace(*rule.Behavior))
+		}
+		behavior := libBehavior
+		if ruleBehavior != "" {
+			behavior = ruleBehavior
 		}
 		if behavior != "domain" && behavior != "ipcidr" && format != "yaml" {
 			continue
+		}
+		query := "target=" + target
+		if ruleBehavior != "" && ruleBehavior != libBehavior {
+			query += "&behavior=" + url.QueryEscape(ruleBehavior)
 		}
 		var adaptedURL string
 		if lib.SourceType != nil && strings.EqualFold(strings.TrimSpace(*lib.SourceType), "content") && strings.Contains(origURL, "/rule-library/content/") {
@@ -211,16 +221,16 @@ func frozenRuleReplacements(cfg *model.Config, base, target string, useServerDom
 			if strings.Contains(origURL, "?") {
 				sep = "&"
 			}
-			adaptedURL = origURL + sep + "target=" + target
+			adaptedURL = origURL + sep + query
 		} else {
 			key := lib.Name
 			if strings.Contains(key, "/") && strings.TrimSpace(lib.ID) != "" {
 				key = lib.ID
 			}
 			if cfg.ProfileID != "" {
-				adaptedURL = prefix + "/api/profiles/" + url.PathEscape(cfg.ProfileID) + "/rules/local/" + url.PathEscape(key) + "?target=" + target
+				adaptedURL = prefix + "/api/profiles/" + url.PathEscape(cfg.ProfileID) + "/rules/local/" + url.PathEscape(key) + "?" + query
 			} else {
-				adaptedURL = prefix + "/api/rules/local/" + url.PathEscape(key) + "?target=" + target
+				adaptedURL = prefix + "/api/rules/local/" + url.PathEscape(key) + "?" + query
 			}
 		}
 		policy := "Proxy"

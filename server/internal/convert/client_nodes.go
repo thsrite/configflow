@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -214,12 +215,93 @@ func surgeWSOptions(o clientOptions) []string {
 
 func surgePortHopping(ports string) string {
 	var parts []string
-	for _, token := range strings.Split(strings.ReplaceAll(ports, ";", ","), ",") {
+	for _, token := range strings.FieldsFunc(ports, func(r rune) bool {
+		return r == ',' || r == ';' || r == '/'
+	}) {
 		if token = strings.TrimSpace(token); token != "" {
 			parts = append(parts, token)
 		}
 	}
 	return strings.Join(parts, ";")
+}
+
+func surgeHopInterval(value *clientText) string {
+	if value == nil {
+		return ""
+	}
+	text := strings.TrimSpace(string(*value))
+	if text == "" {
+		return ""
+	}
+	if n, err := strconv.Atoi(text); err == nil {
+		if n > 0 {
+			return strconv.Itoa(n)
+		}
+		return ""
+	}
+	lower := strings.ToLower(text)
+	mult := 0
+	var numStr string
+	switch {
+	case strings.HasSuffix(lower, "s"):
+		mult, numStr = 1, strings.TrimSpace(text[:len(text)-1])
+	case strings.HasSuffix(lower, "m"):
+		mult, numStr = 60, strings.TrimSpace(text[:len(text)-1])
+	case strings.HasSuffix(lower, "h"):
+		mult, numStr = 3600, strings.TrimSpace(text[:len(text)-1])
+	default:
+		return ""
+	}
+	if n, err := strconv.Atoi(numStr); err == nil && n > 0 {
+		return strconv.Itoa(n * mult)
+	}
+	return ""
+}
+
+var surgeBandwidthPattern = regexp.MustCompile(`^\s*([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]*)\s*$`)
+
+// surgeBandwidthMbps converts a Mihomo Hysteria2 down/up bandwidth string into
+// integer Mbps for Surge's download-bandwidth option (bare numbers default to
+// Mbps; lowercase b = bits/s, uppercase B = bytes/s).
+func surgeBandwidthMbps(raw string) string {
+	m := surgeBandwidthPattern.FindStringSubmatch(raw)
+	if m == nil {
+		return ""
+	}
+	val, err := strconv.ParseFloat(m[1], 64)
+	if err != nil || val <= 0 || math.IsNaN(val) || math.IsInf(val, 0) {
+		return ""
+	}
+	var mbps float64
+	switch m[2] {
+	case "", "mbps", "Mbps", "MBPS", "m", "M":
+		mbps = val
+	case "gbps", "Gbps", "GBPS", "g", "G":
+		mbps = val * 1000
+	case "tbps", "Tbps", "TBPS", "t", "T":
+		mbps = val * 1_000_000
+	case "kbps", "Kbps", "KBPS", "k", "K":
+		mbps = val / 1000
+	case "bps":
+		mbps = val / 1_000_000
+	case "MBps":
+		mbps = val * 8
+	case "GBps":
+		mbps = val * 8000
+	case "TBps":
+		mbps = val * 8_000_000
+	case "KBps":
+		mbps = val * 8 / 1000
+	case "Bps":
+		mbps = val * 8 / 1_000_000
+	default:
+		return ""
+	}
+	rounded := int(math.Round(mbps))
+	if rounded < 1 {
+		rounded = 1
+	}
+	return strconv.Itoa(rounded)
 }
 
 // SurgeNode renders one typed node and its optional WireGuard section.
@@ -323,19 +405,24 @@ func SurgeNode(input model.Node) (string, string, error) {
 			parts = append(parts, "skip-cert-verify=true")
 		}
 		if down := clientOption(o.Down, ""); down != "" {
-			if value := clientBandwidth.FindString(strings.TrimLeftFunc(down, unicode.IsSpace)); value != "" {
+			if value := surgeBandwidthMbps(down); value != "" {
 				parts = append(parts, "download-bandwidth="+value)
 			}
 		}
 		if ports := surgePortHopping(clientOption(o.Ports, "")); ports != "" {
 			parts = append(parts, "port-hopping="+clientValue(ports))
-			if clientQuantity(o.HopInterval) {
-				parts = append(parts, "port-hopping-interval="+string(*o.HopInterval))
+			if interval := surgeHopInterval(o.HopInterval); interval != "" {
+				parts = append(parts, "port-hopping-interval="+interval)
 			}
 		}
-		if strings.EqualFold(clientOption(o.Obfs, ""), "salamander") {
+		switch strings.ToLower(clientOption(o.Obfs, "")) {
+		case "salamander":
 			if pw := clientOption(o.ObfsPassword, ""); pw != "" {
 				parts = append(parts, "salamander-password="+clientValue(pw))
+			}
+		case "gecko":
+			if pw := clientOption(o.ObfsPassword, ""); pw != "" {
+				parts = append(parts, "gecko-password="+clientValue(pw))
 			}
 		}
 		if udp {

@@ -30,11 +30,17 @@ func (e *sourceFailure) Error() string { return e.Message }
 // Local serves the public provider through the shared cache owner. Delivery
 // normalization never changes source bytes or their validation metadata.
 func (s *Service) Local(ctx context.Context, id, name, target, host string) (delivery, error) {
+	return s.LocalWithBehavior(ctx, id, name, target, "", host)
+}
+
+// LocalWithBehavior serves the public provider with an optional rule-level
+// behavior override when converting for Surge or Loon clients.
+func (s *Service) LocalWithBehavior(ctx context.Context, id, name, target, behavior, host string) (delivery, error) {
 	ctx = lifecycle.Detach(ctx)
 	if err := ctx.Err(); err != nil {
 		return delivery{}, err
 	}
-	return s.local(ctx, id, name, target, host)
+	return s.local(ctx, id, name, target, behavior, host)
 }
 func (s *Service) elapsed(start time.Time) float64 {
 	return math.Round(s.now().Sub(start).Seconds()*100000) / 100

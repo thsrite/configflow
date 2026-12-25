@@ -21,22 +21,28 @@ func clientAdaptedRuleURL(rule model.RuleConfig, config *model.Config, base, add
 	if !enabled(lib.Enabled) || strings.TrimSpace(lib.Name) == "" {
 		return "", false
 	}
-	behavior := strings.ToLower(strings.TrimSpace(stringValue(lib.Behavior)))
-	if behavior == "" {
-		behavior = strings.ToLower(strings.TrimSpace(stringValue(rule.Behavior)))
+	libBehavior := strings.ToLower(strings.TrimSpace(stringValue(lib.Behavior)))
+	if libBehavior == "" {
+		libBehavior = "domain"
 	}
-	if behavior == "" {
-		behavior = "domain"
+	ruleBehavior := strings.ToLower(strings.TrimSpace(stringValue(rule.Behavior)))
+	behavior := libBehavior
+	if ruleBehavior != "" {
+		behavior = ruleBehavior
 	}
 	if behavior != "domain" && behavior != "ipcidr" && format != "yaml" {
 		return "", false
+	}
+	query := "target=" + target
+	if ruleBehavior != "" && ruleBehavior != libBehavior {
+		query += "&behavior=" + url.QueryEscape(ruleBehavior)
 	}
 	if strings.EqualFold(strings.TrimSpace(stringValue(lib.SourceType)), "content") && strings.Contains(address, "/rule-library/content/") {
 		sep := "?"
 		if strings.Contains(address, "?") {
 			sep = "&"
 		}
-		return address + sep + "target=" + target, true
+		return address + sep + query, true
 	}
 	key := lib.Name
 	if strings.Contains(key, "/") && strings.TrimSpace(lib.ID) != "" {
@@ -44,9 +50,9 @@ func clientAdaptedRuleURL(rule model.RuleConfig, config *model.Config, base, add
 	}
 	prefix := strings.TrimRight(base, "/")
 	if config.ProfileID != "" {
-		return prefix + "/api/profiles/" + url.PathEscape(config.ProfileID) + "/rules/local/" + url.PathEscape(key) + "?target=" + target, true
+		return prefix + "/api/profiles/" + url.PathEscape(config.ProfileID) + "/rules/local/" + url.PathEscape(key) + "?" + query, true
 	}
-	return prefix + "/api/rules/local/" + url.PathEscape(key) + "?target=" + target, true
+	return prefix + "/api/rules/local/" + url.PathEscape(key) + "?" + query, true
 }
 
 func clientRuleURL(rule model.RuleConfig, config *model.Config, base string) (address, original string) {
@@ -204,9 +210,6 @@ func LoonRules(config *model.Config, base string) ([]string, []string, error) {
 				policy = "Proxy"
 			}
 			address, original := clientRuleURL(rule, config, base)
-			if address == "" {
-				continue
-			}
 			if original == "" {
 				original = address
 			}
@@ -216,6 +219,8 @@ func LoonRules(config *model.Config, base string) ([]string, []string, error) {
 			}
 			if adaptedURL, ok := clientAdaptedRuleURL(rule, config, base, address, format, "loon"); ok {
 				address = adaptedURL
+			} else if address == "" {
+				continue
 			} else if format == "yaml" || format == "mrs" {
 				remote = append(remote, msgLoonRuleFormat+rule.Name+" "+address)
 				continue

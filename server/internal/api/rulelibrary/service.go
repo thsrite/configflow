@@ -144,10 +144,10 @@ func (s *Service) Check(body *checkContentRequest) (*rulefetch.Inspection, error
 
 // Content returns handwritten bytes directly from the shared declaration.
 func (s *Service) Content(ctx context.Context, id string) ([]byte, error) {
-	return s.ContentForTarget(ctx, id, "")
+	return s.ContentForTarget(ctx, id, "", "")
 }
 
-func (s *Service) ContentForTarget(ctx context.Context, id, target string) ([]byte, error) {
+func (s *Service) ContentForTarget(ctx context.Context, id, target, behaviorOverride string) ([]byte, error) {
 	catalog, err := s.sharedConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -173,6 +173,10 @@ func (s *Service) ContentForTarget(ctx context.Context, id, target string) ([]by
 		behavior := "domain"
 		if item.Behavior != nil && strings.TrimSpace(*item.Behavior) != "" {
 			behavior = *item.Behavior
+		}
+		switch strings.ToLower(strings.TrimSpace(behaviorOverride)) {
+		case "domain", "ipcidr", "classical":
+			behavior = strings.ToLower(strings.TrimSpace(behaviorOverride))
 		}
 		converted, err := rulefetch.ConvertRulesetForClient(text, behavior, format, target)
 		if err != nil {

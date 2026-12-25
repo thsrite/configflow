@@ -48,7 +48,7 @@ func (s *Service) sourceContent(ctx context.Context, config *rulefetch.SourceCon
 func (s *Service) fetch(ctx context.Context, config *rulefetch.SourceConfig, host string, timeout time.Duration) func(string) (rulefetch.Content, error) {
 	return s.reader(ctx).FetchWithTimeouts(ctx, config, host, timeout, timeout, false)
 }
-func (s *Service) local(ctx context.Context, id, name, target, host string) (delivery, error) {
+func (s *Service) local(ctx context.Context, id, name, target, behaviorOverride, host string) (delivery, error) {
 	config, err := s.scopedLocalConfig(ctx, id)
 	if err != nil {
 		return delivery{}, err
@@ -141,7 +141,12 @@ func (s *Service) local(ctx context.Context, id, name, target, host string) (del
 		if err != nil {
 			return delivery{}, &fault{500, msgLocalFailed}
 		}
-		converted, err := rulefetch.ConvertRulesetForClient(string(content), sourceField(source.Behavior, "domain"), format, target)
+		behavior := sourceField(source.Behavior, "domain")
+		switch strings.ToLower(strings.TrimSpace(behaviorOverride)) {
+		case "domain", "ipcidr", "classical":
+			behavior = strings.ToLower(strings.TrimSpace(behaviorOverride))
+		}
+		converted, err := rulefetch.ConvertRulesetForClient(string(content), behavior, format, target)
 		if err != nil {
 			return delivery{}, &fault{500, msgLocalFailed}
 		}

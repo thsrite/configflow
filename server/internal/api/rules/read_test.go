@@ -41,6 +41,10 @@ func TestPublicProvidersNormalizeOnlyDelivery(t *testing.T) {
 				t.Fatalf("target=%s delivery %q", target, adapted.Text())
 			}
 		}
+		override := s.Get(path + "?target=surge&behavior=ipcidr").WantStatus(200)
+		if override.Text() != "" {
+			t.Fatalf("behavior override ipcidr on domain payload: %q", override.Text())
+		}
 	}
 	s.Get("/api/rules/local/Absent").WantStatus(404)
 	s.Post("/api/rules/match-test", httpxtest.JSON(map[string]string{"query": "example.com"})).WantStatus(401)

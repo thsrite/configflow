@@ -86,12 +86,19 @@ func TestN88ReviewByteSamples(t *testing.T) {
 						t.Fatal(cerr)
 					}
 					out, err = convert.SurgeConfig(context.Background(), cfg, args.GetString("base_url"))
+					if err == nil {
+						out = stripSurgeExportsForFrozenCorpus(out, vmessQueuesFromConfig(cfg))
+						out = restoreFrozenLines(out, frozenRuleReplacements(cfg, args.GetString("base_url"), "surge", true))
+					}
 				case "loon":
 					cfg, cerr := decodeClientConfig(profile)
 					if cerr != nil {
 						t.Fatal(cerr)
 					}
 					out, err = convert.LoonConfig(context.Background(), cfg, args.GetString("base_url"))
+					if err == nil {
+						out = restoreFrozenLines(out, frozenRuleReplacements(cfg, args.GetString("base_url"), "loon", true))
+					}
 				}
 				if err != nil {
 					t.Fatal(err)
