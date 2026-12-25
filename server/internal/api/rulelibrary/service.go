@@ -13,6 +13,8 @@ import (
 	"configflow/internal/refresh"
 	"configflow/internal/repo"
 	"configflow/internal/rulefetch"
+	shared "configflow/internal/rules"
+	"configflow/internal/rulesetfmt"
 )
 
 // Service owns shared-library transactions and injectable external transport.
@@ -142,6 +144,10 @@ func (s *Service) Check(body *checkContentRequest) (*rulefetch.Inspection, error
 
 // Content returns handwritten bytes directly from the shared declaration.
 func (s *Service) Content(ctx context.Context, id string) ([]byte, error) {
+	return s.ContentForTarget(ctx, id, "", "")
+}
+
+func (s *Service) ContentForTarget(ctx context.Context, id, target, behaviorOverride string) ([]byte, error) {
 	catalog, err := s.sharedConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -157,7 +163,28 @@ func (s *Service) Content(ctx context.Context, id string) ([]byte, error) {
 	if item.Content == nil {
 		return []byte{}, nil
 	}
-	return []byte(*item.Content), nil
+	text := *item.Content
+	target = strings.ToLower(strings.TrimSpace(target))
+	if target == "surge" || target == "loon" {
+		format, err := rulesetfmt.RuleFormat(shared.LibraryRule(item), catalog.RuleLibrary, "")
+		if err != nil {
+			return nil, fail(500, err.Error())
+		}
+		behavior := "domain"
+		if item.Behavior != nil && strings.TrimSpace(*item.Behavior) != "" {
+			behavior = *item.Behavior
+		}
+		switch strings.ToLower(strings.TrimSpace(behaviorOverride)) {
+		case "domain", "ipcidr", "classical":
+			behavior = strings.ToLower(strings.TrimSpace(behaviorOverride))
+		}
+		converted, err := rulefetch.ConvertRulesetForClient(text, behavior, format, target)
+		if err != nil {
+			return nil, fail(500, err.Error())
+		}
+		return []byte(converted), nil
+	}
+	return []byte(text), nil
 }
 
 // Reorder resolves identifiers against the latest shared transaction snapshot.

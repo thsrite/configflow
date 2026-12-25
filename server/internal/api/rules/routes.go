@@ -170,7 +170,8 @@ func (h *Handler) Register(r *httpx.Router) {
 	for _, path := range []struct{ path, name string }{{"/api/rules/local/<name>", "rules.get_local_rule"}, {"/api/profiles/<profile_id>/rules/local/<name>", "profiles.profile_local_rule"}} {
 		r.GET(path.path, path.name, func(c *httpx.Ctx) (*httpx.Response, error) {
 			target, _ := c.Arg("target")
-			out, err := s.Local(c.Context(), c.Param("profile_id"), c.Param("name"), target, c.HostURL())
+			behavior, _ := c.Arg("behavior")
+			out, err := s.LocalWithBehavior(c.Context(), c.Param("profile_id"), c.Param("name"), target, behavior, c.HostURL())
 			if err != nil {
 				return respond(nil, err)
 			}

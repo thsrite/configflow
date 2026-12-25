@@ -180,9 +180,16 @@ func TestN88GenerationBytes(t *testing.T) {
 			}
 		}
 		compared := out
-		if sample.Source == "surge_loon_corpus.jsonl.gz" && entry.GetString("fn") == "surge" {
-			if cfg, err := convert.DecodeConfigJ(entry.GetObject("args").GetObject("profile")); err == nil {
-				compared = stripSurgeExportsForFrozenCorpus(compared, vmessQueuesFromConfig(cfg))
+		if sample.Source == "surge_loon_corpus.jsonl.gz" {
+			fn := entry.GetString("fn")
+			if fn == "surge" || fn == "loon" {
+				args := entry.GetObject("args")
+				if cfg, err := convert.DecodeConfigJ(args.GetObject("profile")); err == nil {
+					if fn == "surge" {
+						compared = stripSurgeExportsForFrozenCorpus(compared, vmessQueuesFromConfig(cfg))
+					}
+					compared = restoreFrozenLines(compared, frozenRuleReplacements(cfg, args.GetString("base_url"), fn, true))
+				}
 			}
 		}
 		if sample.Source == "mihomo_corpus.jsonl.gz" {

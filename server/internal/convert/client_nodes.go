@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -194,6 +195,115 @@ func surgeVMessAEAD(value *clientText) bool {
 	return false
 }
 
+func surgeWSOptions(o clientOptions) []string {
+	if clientOption(o.Network, "tcp") != "ws" {
+		return nil
+	}
+	path, host := "/", ""
+	if o.WS != nil {
+		if value := firstClientList(o.WS.Path); value != "" {
+			path = value
+		}
+		host = firstClientList(o.WS.Headers.Host)
+	}
+	parts := []string{"ws=true", "ws-path=" + clientValue(path)}
+	if host != "" {
+		parts = append(parts, "ws-headers="+clientValue("Host:"+host))
+	}
+	return parts
+}
+
+func surgePortHopping(ports string) string {
+	var parts []string
+	for _, token := range strings.FieldsFunc(ports, func(r rune) bool {
+		return r == ',' || r == ';' || r == '/'
+	}) {
+		if token = strings.TrimSpace(token); token != "" {
+			parts = append(parts, token)
+		}
+	}
+	return strings.Join(parts, ";")
+}
+
+func surgeHopInterval(value *clientText) string {
+	if value == nil {
+		return ""
+	}
+	text := strings.TrimSpace(string(*value))
+	if text == "" {
+		return ""
+	}
+	if n, err := strconv.Atoi(text); err == nil {
+		if n > 0 {
+			return strconv.Itoa(n)
+		}
+		return ""
+	}
+	lower := strings.ToLower(text)
+	mult := 0
+	var numStr string
+	switch {
+	case strings.HasSuffix(lower, "s"):
+		mult, numStr = 1, strings.TrimSpace(text[:len(text)-1])
+	case strings.HasSuffix(lower, "m"):
+		mult, numStr = 60, strings.TrimSpace(text[:len(text)-1])
+	case strings.HasSuffix(lower, "h"):
+		mult, numStr = 3600, strings.TrimSpace(text[:len(text)-1])
+	default:
+		return ""
+	}
+	if n, err := strconv.Atoi(numStr); err == nil && n > 0 {
+		return strconv.Itoa(n * mult)
+	}
+	return ""
+}
+
+var surgeBandwidthPattern = regexp.MustCompile(`^\s*([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]*)\s*$`)
+
+// surgeBandwidthMbps converts a Mihomo Hysteria2 down/up bandwidth string into
+// integer Mbps for Surge's download-bandwidth option (bare numbers default to
+// Mbps; lowercase b = bits/s, uppercase B = bytes/s).
+func surgeBandwidthMbps(raw string) string {
+	m := surgeBandwidthPattern.FindStringSubmatch(raw)
+	if m == nil {
+		return ""
+	}
+	val, err := strconv.ParseFloat(m[1], 64)
+	if err != nil || val <= 0 || math.IsNaN(val) || math.IsInf(val, 0) {
+		return ""
+	}
+	var mbps float64
+	switch m[2] {
+	case "", "mbps", "Mbps", "MBPS", "m", "M":
+		mbps = val
+	case "gbps", "Gbps", "GBPS", "g", "G":
+		mbps = val * 1000
+	case "tbps", "Tbps", "TBPS", "t", "T":
+		mbps = val * 1_000_000
+	case "kbps", "Kbps", "KBPS", "k", "K":
+		mbps = val / 1000
+	case "bps":
+		mbps = val / 1_000_000
+	case "MBps":
+		mbps = val * 8
+	case "GBps":
+		mbps = val * 8000
+	case "TBps":
+		mbps = val * 8_000_000
+	case "KBps":
+		mbps = val * 8 / 1000
+	case "Bps":
+		mbps = val * 8 / 1_000_000
+	default:
+		return ""
+	}
+	rounded := int(math.Round(mbps))
+	if rounded < 1 {
+		rounded = 1
+	}
+	return strconv.Itoa(rounded)
+}
+
 // SurgeNode renders one typed node and its optional WireGuard section.
 func SurgeNode(input model.Node) (string, string, error) {
 	node, err := resolveClientNode(input)
@@ -265,19 +375,7 @@ func SurgeNode(input model.Node) (string, string, error) {
 				parts = append(parts, "skip-cert-verify=true")
 			}
 		}
-		if clientOption(o.Network, "tcp") == "ws" {
-			path, host := "/", ""
-			if o.WS != nil {
-				if value := firstClientList(o.WS.Path); value != "" {
-					path = value
-				}
-				host = firstClientList(o.WS.Headers.Host)
-			}
-			parts = append(parts, "ws=true", "ws-path="+clientValue(path))
-			if host != "" {
-				parts = append(parts, "ws-headers="+clientValue("Host:"+host))
-			}
-		}
+		parts = append(parts, surgeWSOptions(o)...)
 		if udp {
 			parts = append(parts, "udp-relay=true")
 		}
@@ -285,10 +383,56 @@ func SurgeNode(input model.Node) (string, string, error) {
 			parts = append(parts, "vmess-aead=true")
 		}
 		return join(parts)
-	case "trojan", "hysteria2", "anytls":
-		parts := []string{n.name + " = " + n.kind, n.server, n.port, "password=" + clientOption(o.Password, "")}
-		if value := clientOption(o.SNI, ""); value != "" {
-			parts = append(parts, "sni="+value)
+	case "trojan":
+		parts := []string{n.name + " = trojan", n.server, n.port, "password=" + clientOption(o.Password, "")}
+		if value := firstClientText(o.SNI, o.ServerName); value != "" {
+			parts = append(parts, "sni="+clientValue(value))
+		}
+		if clientFlag(o.SkipCertVerify) {
+			parts = append(parts, "skip-cert-verify=true")
+		}
+		parts = append(parts, surgeWSOptions(o)...)
+		if udp {
+			parts = append(parts, "udp-relay=true")
+		}
+		return join(parts)
+	case "hysteria2":
+		parts := []string{n.name + " = hysteria2", n.server, n.port, "password=" + clientOption(o.Password, "")}
+		if value := firstClientText(o.SNI, o.ServerName); value != "" {
+			parts = append(parts, "sni="+clientValue(value))
+		}
+		if clientFlag(o.SkipCertVerify) {
+			parts = append(parts, "skip-cert-verify=true")
+		}
+		if down := clientOption(o.Down, ""); down != "" {
+			if value := surgeBandwidthMbps(down); value != "" {
+				parts = append(parts, "download-bandwidth="+value)
+			}
+		}
+		if ports := surgePortHopping(clientOption(o.Ports, "")); ports != "" {
+			parts = append(parts, "port-hopping="+clientValue(ports))
+			if interval := surgeHopInterval(o.HopInterval); interval != "" {
+				parts = append(parts, "port-hopping-interval="+interval)
+			}
+		}
+		switch strings.ToLower(clientOption(o.Obfs, "")) {
+		case "salamander":
+			if pw := clientOption(o.ObfsPassword, ""); pw != "" {
+				parts = append(parts, "salamander-password="+clientValue(pw))
+			}
+		case "gecko":
+			if pw := clientOption(o.ObfsPassword, ""); pw != "" {
+				parts = append(parts, "gecko-password="+clientValue(pw))
+			}
+		}
+		if udp {
+			parts = append(parts, "udp-relay=true")
+		}
+		return join(parts)
+	case "anytls":
+		parts := []string{n.name + " = anytls", n.server, n.port, "password=" + clientOption(o.Password, "")}
+		if value := firstClientText(o.SNI, o.ServerName); value != "" {
+			parts = append(parts, "sni="+clientValue(value))
 		}
 		if clientFlag(o.SkipCertVerify) {
 			parts = append(parts, "skip-cert-verify=true")
@@ -330,9 +474,9 @@ func SurgeNode(input model.Node) (string, string, error) {
 			if o.ObfsOptions != nil {
 				password = clientOption(o.ObfsOptions.Password, "")
 			}
-			parts = append(parts, "shadow-tls-password="+password)
+			parts = append(parts, "shadow-tls-password="+clientValue(password))
 			if host != "" {
-				parts = append(parts, "shadow-tls-sni="+host)
+				parts = append(parts, "shadow-tls-sni="+clientValue(host))
 			}
 			if o.ObfsOptions != nil && clientQuantity(o.ObfsOptions.Version) {
 				parts = append(parts, "shadow-tls-version="+string(*o.ObfsOptions.Version))
@@ -340,7 +484,7 @@ func SurgeNode(input model.Node) (string, string, error) {
 		} else if mode == "http" || mode == "tls" {
 			parts = append(parts, "obfs="+mode)
 			if host != "" {
-				parts = append(parts, "obfs-host="+host)
+				parts = append(parts, "obfs-host="+clientValue(host))
 			}
 		}
 		return join(parts)
@@ -550,17 +694,22 @@ func LoonNode(input model.Node) (string, error) {
 	switch n.kind {
 	case "ss":
 		parts := []string{name + " = Shadowsocks", n.server, n.port, clientOption(o.Cipher, "aes-256-gcm"), clientQuote(clientOption(o.Password, ""))}
-		plugin := clientOption(o.Plugin, "")
+		plugin := strings.ToLower(clientOption(o.Plugin, ""))
 		switch plugin {
-		case "obfs", "simple-obfs":
+		case "obfs", "simple-obfs", "obfs-local":
 			mode, host := "http", ""
 			if o.PluginOptions != nil {
-				mode = clientOption(o.PluginOptions.Mode, "http")
+				mode = strings.ToLower(clientOption(o.PluginOptions.Mode, "http"))
 				host = clientOption(o.PluginOptions.Host, "")
 			}
-			parts = append(parts, "obfs-name="+mode)
-			if host != "" {
-				parts = append(parts, "obfs-host="+clientValue(host))
+			if mode == "" {
+				mode = "http"
+			}
+			if mode == "http" || mode == "tls" {
+				parts = append(parts, "obfs-name="+mode)
+				if host != "" {
+					parts = append(parts, "obfs-host="+clientValue(host))
+				}
 			}
 		case "shadow-tls":
 			password, host, version := "", "", "3"

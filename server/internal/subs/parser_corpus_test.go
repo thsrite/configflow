@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"configflow/internal/testjson"
@@ -31,6 +32,10 @@ func TestParserCorpus(t *testing.T) {
 			gotRaw := parsedListJSON(t, ParseList(row.In.(string)))
 			if !testjson.Equal(wantRaw, gotRaw) && o18T1cSameParsed(wantRaw, gotRaw) {
 				counts["O18 T1c 接受: empty server/port omitted"]++
+				continue
+			}
+			if !testjson.Equal(wantRaw, gotRaw) && sameParsedWithoutVMessSNI(row.In.(string), wantRaw, gotRaw) {
+				counts["vmess sni->servername"]++
 				continue
 			}
 			if !testjson.Equal(wantRaw, gotRaw) {
@@ -69,4 +74,67 @@ func TestParserCorpus(t *testing.T) {
 		}
 	}
 	t.Logf("%v", counts)
+}
+
+func expectedVMessSNIMap(rawInput string) map[[2]string]string {
+	out := map[[2]string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(rawInput), "\n") {
+		idx := strings.Index(line, "vmess://")
+		if idx < 0 {
+			continue
+		}
+		b, err := decodeSubscriptionBase64(strings.TrimSpace(line[idx+len("vmess://"):]))
+		if err != nil {
+			continue
+		}
+		var doc map[string]any
+		if json.Unmarshal(b, &doc) != nil {
+			continue
+		}
+		add, _ := doc["add"].(string)
+		id, _ := doc["id"].(string)
+		if sni, ok := doc["sni"].(string); ok {
+			if sni = strings.TrimSpace(sni); sni != "" {
+				out[[2]string{add, id}] = sni
+			}
+		}
+	}
+	return out
+}
+
+func sameParsedWithoutVMessSNI(rawInput string, wantRaw, gotRaw json.RawMessage) bool {
+	var got []map[string]any
+	if err := json.Unmarshal(gotRaw, &got); err != nil {
+		return false
+	}
+	expected := expectedVMessSNIMap(rawInput)
+	stripped := false
+	for _, item := range got {
+		if item["type"] != "vmess" {
+			continue
+		}
+		params, ok := item["params"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if rawSNI, has := params["servername"]; has {
+			srv, _ := item["server"].(string)
+			uuid, _ := params["uuid"].(string)
+			wantSNI, ok := expected[[2]string{srv, uuid}]
+			if !ok || rawSNI != wantSNI {
+				return false
+			}
+			delete(params, "servername")
+			stripped = true
+		}
+	}
+	if !stripped {
+		return false
+	}
+	normalized, err := json.Marshal(got)
+	if err != nil {
+		return false
+	}
+	norm := json.RawMessage(normalized)
+	return testjson.Equal(wantRaw, norm) || o18T1cSameParsed(wantRaw, norm)
 }

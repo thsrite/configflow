@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -15,6 +16,7 @@ import (
 
 	"configflow/internal/convert"
 	"configflow/internal/model"
+	"configflow/internal/rulesetfmt"
 	"configflow/internal/substore"
 	"configflow/internal/testjson/modeldirt"
 	"configflow/internal/yamlx"
@@ -126,11 +128,167 @@ func decodeYAMLProxies(list []any) ([]*yamlx.Node, error) {
 var surgeSSPluginSuffix = regexp.MustCompile(`, (?:obfs=(?:http|tls)(?:, obfs-host=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?|shadow-tls-password=(?:"(?:[^"\\]|\\.)*"|[^,\n]*)(?:, shadow-tls-sni=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?(?:, shadow-tls-version=[^,\n]+)?)$`)
 
 var (
-	surgeVMessCipherOpt   = regexp.MustCompile(`(, username=[^,\n]*), encrypt-method=(?:aes-128-gcm|chacha20-ietf-poly1305)`)
-	surgeVMessTLSOpts     = regexp.MustCompile(`(, tls=true)(?:, sni=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?(?:, skip-cert-verify=true)?`)
-	surgeVMessWSPathQuote = regexp.MustCompile(`, ws-path="([^"\n]*,[^"\n]*)"`)
-	surgeVMessWSHdrQuote  = regexp.MustCompile(`, ws-headers="Host:([^"\n]*,[^"\n]*)"`)
+	surgeVMessCipherOpt      = regexp.MustCompile(`(, username=[^,\n]*), encrypt-method=(?:aes-128-gcm|chacha20-ietf-poly1305)`)
+	surgeVMessTLSOpts        = regexp.MustCompile(`(, tls=true)(?:, sni=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?(?:, skip-cert-verify=true)?`)
+	surgeVMessWSPathQuote    = regexp.MustCompile(`, ws-path="([^"\n]*,[^"\n]*)"`)
+	surgeVMessWSHdrQuote     = regexp.MustCompile(`, ws-headers="Host:([^"\n]*,[^"\n]*)"`)
+	surgeTrojanWSOpts        = regexp.MustCompile(`, ws=true, ws-path=(?:"(?:[^"\\]|\\.)*"|[^,\n]+)(?:, ws-headers=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?`)
+	surgeHy2ExtraOpts        = regexp.MustCompile(`, (?:download-bandwidth=[0-9]+|port-hopping=(?:"(?:[^"\\]|\\.)*"|[^,\n]+)|port-hopping-interval=[^,\n]+|salamander-password=(?:"(?:[^"\\]|\\.)*"|[^,\n]+)|gecko-password=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))`)
+	surgeQuotedFieldOpt      = regexp.MustCompile(`, (sni|obfs-host|shadow-tls-password|shadow-tls-sni)="([^"\n]*,[^"\n]*)"`)
 )
+
+func frozenRuleReplacements(cfg *model.Config, base, target string, useServerDomain bool) map[string]string {
+	if cfg == nil || cfg.Profile == nil {
+		return nil
+	}
+	effectiveBase := base
+	if useServerDomain {
+		if domain := strings.TrimSpace(cfg.SystemConfig.ServerDomain); domain != "" {
+			effectiveBase = domain
+		}
+	}
+	if effectiveBase == "" {
+		return nil
+	}
+	prefix := strings.TrimRight(effectiveBase, "/")
+	out := map[string]string{}
+	for _, rule := range convert.RulesForOutput(cfg) {
+		if rule.ItemType != "ruleset" {
+			continue
+		}
+		if rule.Enabled != nil && !*rule.Enabled {
+			continue
+		}
+		if rule.LibraryEnabled != nil && !*rule.LibraryEnabled {
+			continue
+		}
+		idx, err := rulesetfmt.LibraryIndex(rule, cfg.RuleLibrary)
+		if err != nil || idx < 0 {
+			continue
+		}
+		lib := cfg.RuleLibrary[idx]
+		if (lib.Enabled != nil && !*lib.Enabled) || strings.TrimSpace(lib.Name) == "" {
+			continue
+		}
+		origURL := ""
+		if rule.URL != nil {
+			origURL = *rule.URL
+		}
+		rawOrig := origURL
+		for _, item := range cfg.RuleLibrary {
+			if (item.Enabled == nil || *item.Enabled) && item.Name == rule.Name && item.URL != nil {
+				rawOrig = *item.URL
+			}
+		}
+		if origURL == "" {
+			origURL = rawOrig
+		}
+		if strings.HasPrefix(origURL, "/") {
+			origURL = effectiveBase + origURL
+		}
+		if origURL == "" {
+			continue
+		}
+		if rawOrig == "" {
+			rawOrig = origURL
+		}
+		format, err := convert.RuleFormat(rule, cfg, rawOrig)
+		if err != nil || format == "mrs" {
+			continue
+		}
+		libBehavior := "domain"
+		if lib.Behavior != nil && strings.TrimSpace(*lib.Behavior) != "" {
+			libBehavior = strings.ToLower(strings.TrimSpace(*lib.Behavior))
+		}
+		ruleBehavior := ""
+		if rule.Behavior != nil && strings.TrimSpace(*rule.Behavior) != "" {
+			ruleBehavior = strings.ToLower(strings.TrimSpace(*rule.Behavior))
+		}
+		behavior := libBehavior
+		if ruleBehavior != "" {
+			behavior = ruleBehavior
+		}
+		if behavior != "domain" && behavior != "ipcidr" && format != "yaml" {
+			continue
+		}
+		query := "target=" + target
+		if ruleBehavior != "" && ruleBehavior != libBehavior {
+			query += "&behavior=" + url.QueryEscape(ruleBehavior)
+		}
+		var adaptedURL string
+		if lib.SourceType != nil && strings.EqualFold(strings.TrimSpace(*lib.SourceType), "content") && strings.Contains(origURL, "/rule-library/content/") {
+			sep := "?"
+			if strings.Contains(origURL, "?") {
+				sep = "&"
+			}
+			adaptedURL = origURL + sep + query
+		} else {
+			key := lib.Name
+			if strings.Contains(key, "/") && strings.TrimSpace(lib.ID) != "" {
+				key = lib.ID
+			}
+			if cfg.ProfileID != "" {
+				adaptedURL = prefix + "/api/profiles/" + url.PathEscape(cfg.ProfileID) + "/rules/local/" + url.PathEscape(key) + "?" + query
+			} else {
+				adaptedURL = prefix + "/api/rules/local/" + url.PathEscape(key) + "?" + query
+			}
+		}
+		policy := "Proxy"
+		if rule.Policy != nil {
+			policy = *rule.Policy
+		}
+		if target == "surge" {
+			var adaptedOpts, origOpts []string
+			if rule.NoResolve != nil && *rule.NoResolve {
+				adaptedOpts = append(adaptedOpts, "no-resolve")
+				origOpts = append(origOpts, "no-resolve")
+			}
+			if format == "yaml" {
+				origOpts = append(origOpts, "rule-set-format=yaml")
+			}
+			newLine := "RULE-SET," + adaptedURL + "," + policy
+			if len(adaptedOpts) > 0 {
+				newLine += "," + strings.Join(adaptedOpts, ",")
+			}
+			oldLine := "RULE-SET," + origURL + "," + policy
+			if len(origOpts) > 0 {
+				oldLine += "," + strings.Join(origOpts, ",")
+			}
+			out[newLine] = oldLine
+		} else {
+			tag := strings.TrimSpace(convert.ClientSanitizeNameForTest(rule.Name))
+			if tag == "" {
+				tag = "rule"
+			}
+			newLine := adaptedURL + ",policy=" + policy + ",tag=" + tag + ",enabled=true"
+			var oldLine string
+			if format == "yaml" {
+				oldLine = "# Loon 不支持 YAML/MRS 规则集，已忽略: " + rule.Name + " " + origURL
+			} else {
+				loonOrig := origURL
+				if strings.Contains(loonOrig, "blackmatrix7/ios_rule_script") && strings.Contains(loonOrig, "/rule/Clash/") {
+					loonOrig = strings.ReplaceAll(loonOrig, "/rule/Clash/", "/rule/Loon/")
+				}
+				oldLine = loonOrig + ",policy=" + policy + ",tag=" + tag + ",enabled=true"
+			}
+			out[newLine] = oldLine
+		}
+	}
+	return out
+}
+
+func restoreFrozenLines(text string, repl map[string]string) string {
+	if len(repl) == 0 {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if old, ok := repl[line]; ok {
+			lines[i] = old
+		}
+	}
+	return strings.Join(lines, "\n")
+}
 
 func clientNodeKindForFrozenCorpus(node model.Node) string {
 	if kind := strings.ToLower(strings.TrimSpace(node.Type)); kind != "" {
@@ -199,6 +357,20 @@ func stripSurgeExportsForFrozenCorpus(text string, vmessQueues map[string][]bool
 			lines[i] = surgeSSPluginSuffix.ReplaceAllString(line, "")
 			continue
 		}
+		if strings.Contains(line, " = trojan, ") {
+			line = surgeTrojanWSOpts.ReplaceAllString(line, "")
+			lines[i] = surgeQuotedFieldOpt.ReplaceAllString(line, ", $1=$2")
+			continue
+		}
+		if strings.Contains(line, " = hysteria2, ") {
+			line = surgeHy2ExtraOpts.ReplaceAllString(line, "")
+			lines[i] = surgeQuotedFieldOpt.ReplaceAllString(line, ", $1=$2")
+			continue
+		}
+		if strings.Contains(line, " = anytls, ") || strings.Contains(line, " = snell, ") {
+			lines[i] = surgeQuotedFieldOpt.ReplaceAllString(line, ", $1=$2")
+			continue
+		}
 		if name, _, ok := strings.Cut(line, " = vmess, "); ok {
 			if q := vmessQueues[name]; used[name] < len(q) {
 				isVMess := q[used[name]]
@@ -238,6 +410,9 @@ func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
 			gotOut := out
 			if row.fn == "surge" {
 				gotOut = stripSurgeExportsForFrozenCorpus(gotOut, vmessQueuesFromConfig(cfg))
+				gotOut = restoreFrozenLines(gotOut, frozenRuleReplacements(cfg, args.GetString("base_url"), "surge", true))
+			} else if row.fn == "loon" {
+				gotOut = restoreFrozenLines(gotOut, frozenRuleReplacements(cfg, args.GetString("base_url"), "loon", true))
 			}
 			if want := e.GetString("out"); want != gotOut {
 				return "config differs:\n" + firstDiff(want, out)
@@ -280,6 +455,9 @@ func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
 		if node, err = convert.DecodeJ[model.Node](arg(0)); err == nil {
 			var line string
 			line, err = convert.LoonNode(node)
+			if strings.Contains(line, " = VMess,") && node.ProxyString != nil && strings.Contains(strings.ToLower(*node.ProxyString), "vmess://") {
+				line = regexp.MustCompile(`,sni=(?:"(?:[^"\\]|\\.)*"|[^,\n]+)`).ReplaceAllString(line, "")
+			}
 			got = noneString(line)
 		}
 	case "proxies_surge", "proxies_loon":
@@ -340,6 +518,12 @@ func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
 		if cfg, err = convert.DecodeConfigJ(arg(0).(*convert.JObj)); err == nil {
 			var lines, remote []string
 			if lines, remote, err = convert.LoonRules(cfg, args[1].(string)); err == nil {
+				repl := frozenRuleReplacements(cfg, args[1].(string), "loon", false)
+				for i, line := range remote {
+					if old, ok := repl[line]; ok {
+						remote[i] = old
+					}
+				}
 				got = []any{stringsAny(lines), stringsAny(remote)}
 			}
 		}

@@ -1,11 +1,59 @@
 package convert
 
 import (
+	"net/url"
 	"slices"
 	"strings"
 
 	"configflow/internal/model"
+	"configflow/internal/rulesetfmt"
 )
+
+func clientAdaptedRuleURL(rule model.RuleConfig, config *model.Config, base, address, format, target string) (string, bool) {
+	if base == "" || format == "mrs" || config == nil {
+		return "", false
+	}
+	index, err := rulesetfmt.LibraryIndex(rule, config.RuleLibrary)
+	if err != nil || index < 0 {
+		return "", false
+	}
+	lib := config.RuleLibrary[index]
+	if !enabled(lib.Enabled) || strings.TrimSpace(lib.Name) == "" {
+		return "", false
+	}
+	libBehavior := strings.ToLower(strings.TrimSpace(stringValue(lib.Behavior)))
+	if libBehavior == "" {
+		libBehavior = "domain"
+	}
+	ruleBehavior := strings.ToLower(strings.TrimSpace(stringValue(rule.Behavior)))
+	behavior := libBehavior
+	if ruleBehavior != "" {
+		behavior = ruleBehavior
+	}
+	if behavior != "domain" && behavior != "ipcidr" && format != "yaml" {
+		return "", false
+	}
+	query := "target=" + target
+	if ruleBehavior != "" && ruleBehavior != libBehavior {
+		query += "&behavior=" + url.QueryEscape(ruleBehavior)
+	}
+	if strings.EqualFold(strings.TrimSpace(stringValue(lib.SourceType)), "content") && strings.Contains(address, "/rule-library/content/") {
+		sep := "?"
+		if strings.Contains(address, "?") {
+			sep = "&"
+		}
+		return address + sep + query, true
+	}
+	key := lib.Name
+	if strings.Contains(key, "/") && strings.TrimSpace(lib.ID) != "" {
+		key = lib.ID
+	}
+	prefix := strings.TrimRight(base, "/")
+	if config.ProfileID != "" {
+		return prefix + "/api/profiles/" + url.PathEscape(config.ProfileID) + "/rules/local/" + url.PathEscape(key) + "?" + query, true
+	}
+	return prefix + "/api/rules/local/" + url.PathEscape(key) + "?" + query, true
+}
 
 func clientRuleURL(rule model.RuleConfig, config *model.Config, base string) (address, original string) {
 	address = stringValue(rule.URL)
@@ -82,7 +130,9 @@ func SurgeRules(config *model.Config, base string) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			if format == "yaml" {
+			if adaptedURL, ok := clientAdaptedRuleURL(rule, config, base, address, format, "surge"); ok {
+				address = adaptedURL
+			} else if format == "yaml" {
 				options = append(options, "rule-set-format=yaml")
 			}
 			line := "RULE-SET," + address + "," + policy
@@ -160,9 +210,6 @@ func LoonRules(config *model.Config, base string) ([]string, []string, error) {
 				policy = "Proxy"
 			}
 			address, original := clientRuleURL(rule, config, base)
-			if address == "" {
-				continue
-			}
 			if original == "" {
 				original = address
 			}
@@ -170,15 +217,21 @@ func LoonRules(config *model.Config, base string) ([]string, []string, error) {
 			if err != nil {
 				return nil, nil, err
 			}
-			if format == "yaml" || format == "mrs" {
+			if adaptedURL, ok := clientAdaptedRuleURL(rule, config, base, address, format, "loon"); ok {
+				address = adaptedURL
+			} else if address == "" {
+				continue
+			} else if format == "yaml" || format == "mrs" {
 				remote = append(remote, msgLoonRuleFormat+rule.Name+" "+address)
 				continue
+			} else {
+				address = loonRulesetURL(address)
 			}
 			tag := clientSanitizeName(rule.Name)
 			if tag == "" {
 				tag = "rule"
 			}
-			remote = append(remote, loonRulesetURL(address)+",policy="+policy+",tag="+tag+",enabled=true")
+			remote = append(remote, address+",policy="+policy+",tag="+tag+",enabled=true")
 		}
 	}
 	if final != "" {

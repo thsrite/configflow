@@ -48,7 +48,7 @@ func (s *Service) sourceContent(ctx context.Context, config *rulefetch.SourceCon
 func (s *Service) fetch(ctx context.Context, config *rulefetch.SourceConfig, host string, timeout time.Duration) func(string) (rulefetch.Content, error) {
 	return s.reader(ctx).FetchWithTimeouts(ctx, config, host, timeout, timeout, false)
 }
-func (s *Service) local(ctx context.Context, id, name, target, host string) (delivery, error) {
+func (s *Service) local(ctx context.Context, id, name, target, behaviorOverride, host string) (delivery, error) {
 	config, err := s.scopedLocalConfig(ctx, id)
 	if err != nil {
 		return delivery{}, err
@@ -60,6 +60,15 @@ func (s *Service) local(ctx context.Context, id, name, target, host string) (del
 			value := row
 			source = &value
 			break
+		}
+	}
+	if source == nil {
+		for _, row := range library {
+			if row.ID == name {
+				value := row
+				source = &value
+				break
+			}
 		}
 	}
 	cacheSource := model.RuleConfig{Name: name}
@@ -108,7 +117,7 @@ func (s *Service) local(ctx context.Context, id, name, target, host string) (del
 	if err != nil {
 		return delivery{}, &fault{500, msgLocalFailed}
 	}
-	if source != nil && target == "mihomo" && !utf8.Valid(content) {
+	if source != nil && (target == "mihomo" || target == "surge" || target == "loon") && !utf8.Valid(content) {
 		logger.Warningf(msgLocalUTF8, s.localLogName(ctx, config, name))
 	} else if source != nil && target == "mihomo" {
 		format, err := rulesetfmt.RuleFormat(shared.LibraryRule(*source), config.RuleLibrary, "")
@@ -127,6 +136,21 @@ func (s *Service) local(ctx context.Context, id, name, target, host string) (del
 			}
 			logger.Warningf(msgLocalReview, s.localLogName(ctx, config, name), len(warnings), strings.Join(lines, ", "))
 		}
+	} else if source != nil && (target == "surge" || target == "loon") {
+		format, err := rulesetfmt.RuleFormat(shared.LibraryRule(*source), config.RuleLibrary, "")
+		if err != nil {
+			return delivery{}, &fault{500, msgLocalFailed}
+		}
+		behavior := sourceField(source.Behavior, "domain")
+		switch strings.ToLower(strings.TrimSpace(behaviorOverride)) {
+		case "domain", "ipcidr", "classical":
+			behavior = strings.ToLower(strings.TrimSpace(behaviorOverride))
+		}
+		converted, err := rulefetch.ConvertRulesetForClient(string(content), behavior, format, target)
+		if err != nil {
+			return delivery{}, &fault{500, msgLocalFailed}
+		}
+		content = []byte(converted)
 	}
 	return delivery{Content: content, Stale: stale != nil}, nil
 }

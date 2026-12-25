@@ -40,6 +40,14 @@ func TestCreateContentAndPublicDelivery(t *testing.T) {
 	}
 	s.Get("/api/rule-library/content/manual").WantStatus(200)
 	s.Get("/api/profiles/default/rule-library/content/manual").WantStatus(200)
+	for _, target := range []string{"surge", "loon"} {
+		if got := s.Get("/api/profiles/default/rule-library/content/manual?target=" + target).WantStatus(200).Text(); got != "DOMAIN-SUFFIX,example.com\n" {
+			t.Fatalf("content target=%s: %q", target, got)
+		}
+	}
+	if got := s.Get("/api/profiles/default/rule-library/content/manual?target=surge&behavior=ipcidr").WantStatus(200).Text(); got != "" {
+		t.Fatalf("content behavior override ipcidr: %q", got)
+	}
 	s.Get("/api/rule-library/content/missing").WantStatus(404)
 	s.Get("/api/rule-library", auth).WantStatus(200)
 	before := doc(t, s)

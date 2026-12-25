@@ -199,3 +199,183 @@ func TestSurgeVMessExport(t *testing.T) {
 		})
 	}
 }
+
+func TestClientNodeCompatibilityFixes(t *testing.T) {
+	t.Run("surge trojan ws and servername fallback", func(t *testing.T) {
+		var node model.Node
+		raw := `{"name":"TJ","type":"trojan","server":"tj.example.com","port":443,"params":{"password":"pw","servername":"sni.example.com","skip-cert-verify":true,"network":"ws","ws-opts":{"path":"/ws","headers":{"Host":"cdn.example.com"}},"udp":true}}`
+		if err := json.Unmarshal([]byte(raw), &node); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := SurgeNode(node)
+		want := "TJ = trojan, tj.example.com, 443, password=pw, sni=sni.example.com, skip-cert-verify=true, ws=true, ws-path=/ws, ws-headers=Host:cdn.example.com, udp-relay=true"
+		if err != nil || got != want {
+			t.Fatalf("got %q (err=%v), want %q", got, err, want)
+		}
+	})
+
+	t.Run("surge hysteria2 bandwidth port-hopping salamander and servername", func(t *testing.T) {
+		var node model.Node
+		raw := `{"name":"HY2","type":"hysteria2","server":"hy.example.com","port":443,"params":{"password":"pw","servername":"sni.example.com","skip-cert-verify":true,"down":"200 Mbps","ports":"1000-2000, 3000","hop-interval":30,"obfs":"salamander","obfs-password":"obfs,pw","udp":true}}`
+		if err := json.Unmarshal([]byte(raw), &node); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := SurgeNode(node)
+		want := `HY2 = hysteria2, hy.example.com, 443, password=pw, sni=sni.example.com, skip-cert-verify=true, download-bandwidth=200, port-hopping=1000-2000;3000, port-hopping-interval=30, salamander-password="obfs,pw", udp-relay=true`
+		if err != nil || got != want {
+			t.Fatalf("got %q (err=%v), want %q", got, err, want)
+		}
+	})
+
+	t.Run("surge trojan without ws omits ws options", func(t *testing.T) {
+		var node model.Node
+		raw := `{"name":"TJ2","type":"trojan","server":"tj.example.com","port":443,"params":{"password":"pw"}}`
+		if err := json.Unmarshal([]byte(raw), &node); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := SurgeNode(node)
+		want := "TJ2 = trojan, tj.example.com, 443, password=pw"
+		if err != nil || got != want {
+			t.Fatalf("got %q (err=%v), want %q", got, err, want)
+		}
+	})
+
+	t.Run("surge hysteria2 bandwidth units port-hopping slash range-interval gecko and negative cases", func(t *testing.T) {
+		cases := []struct {
+			name string
+			raw  string
+			want string
+		}{
+			{
+				name: "slash ports and Gbps bandwidth and gecko obfs",
+				raw:  `{"name":"HYG","type":"hysteria2","server":"hy.example.com","port":443,"params":{"password":"pw","down":"1.5 Gbps","ports":"443/8443,20000-20100","hop-interval":"2m","obfs":"gecko","obfs-password":"gp"}}`,
+				want: `HYG = hysteria2, hy.example.com, 443, password=pw, download-bandwidth=1500, port-hopping=443;8443;20000-20100, port-hopping-interval=120, gecko-password=gp`,
+			},
+			{
+				name: "Kbps clamped to 1 Mbps and range hop-interval omitted",
+				raw:  `{"name":"HYK","type":"hysteria2","server":"hy.example.com","port":443,"params":{"password":"pw","down":"500 Kbps","ports":"1000-2000","hop-interval":"15-30","obfs":"unknown","obfs-password":"ignored"}}`,
+				want: `HYK = hysteria2, hy.example.com, 443, password=pw, download-bandwidth=1, port-hopping=1000-2000`,
+			},
+			{
+				name: "MBps converted to Mbps and hop-interval ignored without ports",
+				raw:  `{"name":"HYB","type":"hysteria2","server":"hy.example.com","port":443,"params":{"password":"pw","down":"100 MBps","hop-interval":30}}`,
+				want: `HYB = hysteria2, hy.example.com, 443, password=pw, download-bandwidth=800`,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				var node model.Node
+				if err := json.Unmarshal([]byte(tc.raw), &node); err != nil {
+					t.Fatal(err)
+				}
+				got, _, err := SurgeNode(node)
+				if err != nil || got != tc.want {
+					t.Fatalf("got %q (err=%v), want %q", got, err, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("surge anytls servername fallback", func(t *testing.T) {
+		var node model.Node
+		raw := `{"name":"AT","type":"anytls","server":"at.example.com","port":443,"params":{"password":"pw","servername":"sni.example.com"}}`
+		if err := json.Unmarshal([]byte(raw), &node); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := SurgeNode(node)
+		want := "AT = anytls, at.example.com, 443, password=pw, sni=sni.example.com"
+		if err != nil || got != want {
+			t.Fatalf("got %q (err=%v), want %q", got, err, want)
+		}
+	})
+
+	t.Run("surge snell quotes comma values", func(t *testing.T) {
+		var node model.Node
+		raw := `{"name":"SN","type":"snell","server":"sn.example.com","port":443,"params":{"psk":"p","version":4,"obfs-opts":{"mode":"shadow-tls","password":"a,b","host":"c,d.example.com","version":3}}}`
+		if err := json.Unmarshal([]byte(raw), &node); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := SurgeNode(node)
+		want := `SN = snell, sn.example.com, 443, psk=p, version=4, shadow-tls-password="a,b", shadow-tls-sni="c,d.example.com", shadow-tls-version=3`
+		if err != nil || got != want {
+			t.Fatalf("got %q (err=%v), want %q", got, err, want)
+		}
+	})
+
+	t.Run("loon ss accepts obfs-local and uppercase plugin/mode", func(t *testing.T) {
+		var node model.Node
+		raw := `{"name":"SS","type":"ss","server":"ss.example.com","port":443,"params":{"cipher":"aes-128-gcm","password":"pw","plugin":"OBFS-LOCAL","plugin-opts":{"mode":"TLS","host":"cdn.example.com"}}}`
+		if err := json.Unmarshal([]byte(raw), &node); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoonNode(node)
+		want := `SS = Shadowsocks,ss.example.com,443,aes-128-gcm,"pw",obfs-name=tls,obfs-host=cdn.example.com,fast-open=false,udp=false`
+		if err != nil || got != want {
+			t.Fatalf("got %q (err=%v), want %q", got, err, want)
+		}
+	})
+}
+
+func TestClientRulesAutoAdaptFormat(t *testing.T) {
+	raw := `{
+		"profile_id": "default",
+		"rule_library": [
+			{"id": "lib_dom", "name": "google_domain", "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/google.list", "behavior": "domain", "source_type": "url", "enabled": true},
+			{"id": "lib_ip", "name": "cn_ip", "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/cn.list", "behavior": "ipcidr", "source_type": "url", "enabled": true},
+			{"id": "lib_yaml", "name": "yaml_set", "url": "https://example.com/set.yaml", "behavior": "classical", "format": "yaml", "source_type": "url", "enabled": true},
+			{"id": "lib_cls", "name": "Custom_Direct", "content": "DOMAIN-SUFFIX,example.com", "behavior": "classical", "source_type": "content", "enabled": true}
+		],
+		"rule_configs": [
+			{"id": "r1", "itemType": "ruleset", "library_rule_id": "lib_dom", "name": "google_domain", "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/google.list", "policy": "Proxy", "enabled": true},
+			{"id": "r2", "itemType": "ruleset", "library_rule_id": "lib_ip", "name": "cn_ip", "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/cn.list", "policy": "DIRECT", "no_resolve": true, "enabled": true},
+			{"id": "r3", "itemType": "ruleset", "library_rule_id": "lib_yaml", "name": "yaml_set", "url": "https://example.com/set.yaml", "policy": "Proxy", "enabled": true},
+			{"id": "r4", "itemType": "ruleset", "library_rule_id": "lib_cls", "name": "Custom_Direct", "url": "/api/profiles/default/rule-library/content/lib_cls", "policy": "DIRECT", "enabled": true},
+			{"id": "r5", "itemType": "ruleset", "library_rule_id": "lib_dom", "name": "google_domain_override", "behavior": "ipcidr", "policy": "Proxy", "enabled": true}
+		]
+	}`
+	var doc struct {
+		ProfileID   string                  `json:"profile_id"`
+		RuleLibrary []model.RuleLibraryItem `json:"rule_library"`
+		RuleConfigs []model.RuleConfig      `json:"rule_configs"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &model.Config{
+		ProfileID:   doc.ProfileID,
+		RuleLibrary: doc.RuleLibrary,
+		Profile:     &model.Profile{RuleConfigs: doc.RuleConfigs},
+	}
+
+	surge, err := SurgeRules(cfg, "https://panel.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSurge := strings.Join([]string{
+		"[Rule]",
+		"RULE-SET,https://panel.example.com/api/profiles/default/rules/local/google_domain?target=surge,Proxy",
+		"RULE-SET,https://panel.example.com/api/profiles/default/rules/local/cn_ip?target=surge,DIRECT,no-resolve",
+		"RULE-SET,https://panel.example.com/api/profiles/default/rules/local/yaml_set?target=surge,Proxy",
+		"RULE-SET,https://panel.example.com/api/profiles/default/rule-library/content/lib_cls,DIRECT",
+		"RULE-SET,https://panel.example.com/api/profiles/default/rules/local/google_domain?target=surge&behavior=ipcidr,Proxy",
+	}, "\n")
+	if got := strings.Join(surge, "\n"); got != wantSurge {
+		t.Fatalf("SurgeRules:\n got:\n%s\nwant:\n%s", got, wantSurge)
+	}
+
+	_, loonRemote, err := LoonRules(cfg, "https://panel.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLoon := strings.Join([]string{
+		"[Remote Rule]",
+		"https://panel.example.com/api/profiles/default/rules/local/google_domain?target=loon,policy=Proxy,tag=google_domain,enabled=true",
+		"https://panel.example.com/api/profiles/default/rules/local/cn_ip?target=loon,policy=DIRECT,tag=cn_ip,enabled=true",
+		"https://panel.example.com/api/profiles/default/rules/local/yaml_set?target=loon,policy=Proxy,tag=yaml_set,enabled=true",
+		"https://panel.example.com/api/profiles/default/rule-library/content/lib_cls,policy=DIRECT,tag=Custom_Direct,enabled=true",
+		"https://panel.example.com/api/profiles/default/rules/local/google_domain?target=loon&behavior=ipcidr,policy=Proxy,tag=google_domain_override,enabled=true",
+	}, "\n")
+	if got := strings.Join(loonRemote, "\n"); got != wantLoon {
+		t.Fatalf("LoonRules:\n got:\n%s\nwant:\n%s", got, wantLoon)
+	}
+}
