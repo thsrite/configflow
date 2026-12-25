@@ -125,11 +125,88 @@ func decodeYAMLProxies(list []any) ([]*yamlx.Node, error) {
 // pre-fix Python corpus omitted.
 var surgeSSPluginSuffix = regexp.MustCompile(`, (?:obfs=(?:http|tls)(?:, obfs-host=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?|shadow-tls-password=(?:"(?:[^"\\]|\\.)*"|[^,\n]*)(?:, shadow-tls-sni=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?(?:, shadow-tls-version=[^,\n]+)?)$`)
 
-func stripSurgeSSPluginForFrozenCorpus(text string) string {
+var (
+	surgeVMessCipherOpt   = regexp.MustCompile(`(, username=[^,\n]*), encrypt-method=(?:aes-128-gcm|chacha20-ietf-poly1305)`)
+	surgeVMessTLSOpts     = regexp.MustCompile(`(, tls=true)(?:, sni=(?:"(?:[^"\\]|\\.)*"|[^,\n]+))?(?:, skip-cert-verify=true)?`)
+	surgeVMessWSPathQuote = regexp.MustCompile(`, ws-path="([^"\n]*,[^"\n]*)"`)
+	surgeVMessWSHdrQuote  = regexp.MustCompile(`, ws-headers="Host:([^"\n]*,[^"\n]*)"`)
+)
+
+func clientNodeKindForFrozenCorpus(node model.Node) string {
+	if kind := strings.ToLower(strings.TrimSpace(node.Type)); kind != "" {
+		return kind
+	}
+	if node.ProxyString == nil {
+		return ""
+	}
+	raw := strings.TrimSpace(*node.ProxyString)
+	if strings.HasPrefix(strings.ToLower(raw), "vmess://") {
+		return "vmess"
+	}
+	if parse := convert.CurrentMihomoEnvironment().Clients.ParseNodes; parse != nil {
+		if parsed, err := parse(raw); err == nil && len(parsed) > 0 {
+			return strings.ToLower(strings.TrimSpace(parsed[0].Node.Type))
+		}
+	}
+	return ""
+}
+
+func vmessQueuesFromConfig(cfg *model.Config) map[string][]bool {
+	if cfg == nil {
+		return nil
+	}
+	queues := map[string][]bool{}
+	for _, n := range cfg.Nodes {
+		kind := clientNodeKindForFrozenCorpus(n)
+		if kind == "vmess" || kind == "vless" {
+			queues[n.Name] = append(queues[n.Name], kind == "vmess")
+		}
+	}
+	return queues
+}
+
+func vmessQueuesFromYAML(nodes []*yamlx.Node) map[string][]bool {
+	queues := map[string][]bool{}
+	for _, n := range nodes {
+		t := yamlx.Get(n, "type")
+		if t == nil {
+			continue
+		}
+		kind := strings.ToLower(strings.TrimSpace(t.Value))
+		if kind == "vmess" || kind == "vless" {
+			if name := yamlx.Get(n, "name"); name != nil {
+				queues[name.Value] = append(queues[name.Value], kind == "vmess")
+			}
+		}
+	}
+	return queues
+}
+
+func stripSurgeVMessForFrozenCorpusLine(line string) string {
+	line = surgeVMessCipherOpt.ReplaceAllString(line, "$1")
+	line = surgeVMessTLSOpts.ReplaceAllString(line, "$1")
+	line = surgeVMessWSPathQuote.ReplaceAllString(line, ", ws-path=$1")
+	line = surgeVMessWSHdrQuote.ReplaceAllString(line, ", ws-headers=Host:$1")
+	line = strings.TrimSuffix(line, ", vmess-aead=true")
+	return line
+}
+
+func stripSurgeExportsForFrozenCorpus(text string, vmessQueues map[string][]bool) string {
 	lines := strings.Split(text, "\n")
+	used := map[string]int{}
 	for i, line := range lines {
 		if strings.Contains(line, " = ss, ") {
 			lines[i] = surgeSSPluginSuffix.ReplaceAllString(line, "")
+			continue
+		}
+		if name, _, ok := strings.Cut(line, " = vmess, "); ok {
+			if q := vmessQueues[name]; used[name] < len(q) {
+				isVMess := q[used[name]]
+				used[name]++
+				if isVMess {
+					lines[i] = stripSurgeVMessForFrozenCorpusLine(line)
+				}
+			}
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -160,7 +237,7 @@ func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
 		if err == nil {
 			gotOut := out
 			if row.fn == "surge" {
-				gotOut = stripSurgeSSPluginForFrozenCorpus(gotOut)
+				gotOut = stripSurgeExportsForFrozenCorpus(gotOut, vmessQueuesFromConfig(cfg))
 			}
 			if want := e.GetString("out"); want != gotOut {
 				return "config differs:\n" + firstDiff(want, out)
@@ -189,7 +266,13 @@ func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
 		if node, err = convert.DecodeJ[model.Node](nodeObj); err == nil {
 			var line, wg string
 			line, wg, err = convert.SurgeNode(node)
-			line = stripSurgeSSPluginForFrozenCorpus(line)
+			var vmessQueues map[string][]bool
+			if clientNodeKindForFrozenCorpus(node) == "vmess" {
+				if name, _, ok := strings.Cut(line, " = vmess, "); ok {
+					vmessQueues = map[string][]bool{name: {true}}
+				}
+			}
+			line = stripSurgeExportsForFrozenCorpus(line, vmessQueues)
 			got = []any{noneString(line), noneString(wg)}
 		}
 	case "node_loon":
@@ -210,7 +293,7 @@ func runSurgeLoonRow(t *testing.T, row mihomoRow) string {
 			var text string
 			text, err = convert.ClientProxyText(nodes, substore.ProxyNodes, target)
 			if row.fn == "proxies_surge" {
-				text = stripSurgeSSPluginForFrozenCorpus(text)
+				text = stripSurgeExportsForFrozenCorpus(text, vmessQueuesFromYAML(nodes))
 			}
 			got = text
 		}

@@ -125,3 +125,77 @@ func TestSurgeShadowsocksPluginExport(t *testing.T) {
 		})
 	}
 }
+
+func TestSurgeVMessExport(t *testing.T) {
+	tests := []struct {
+		name   string
+		source string
+		want   string
+	}{
+		{
+			name:   "ws without tls defaults to aead when alterId is 0",
+			source: `{"name":"Home|vmess","type":"vmess","server":"vmess.example.com","port":37373,"params":{"uuid":"95539ccd-07c2-4a5c-91ef-a4d9f5cd69d9","alterId":0,"cipher":"auto","network":"ws","tls":false,"ws-opts":{"path":"/speedtest","headers":{"Host":"speedtest.cn"}}}}`,
+			want:   "Home|vmess = vmess, vmess.example.com, 37373, username=95539ccd-07c2-4a5c-91ef-a4d9f5cd69d9, ws=true, ws-path=/speedtest, ws-headers=Host:speedtest.cn, vmess-aead=true",
+		},
+		{
+			name:   "ws with tls emits sni skip-cert-verify and vmess-aead",
+			source: `{"name":"Home|vmess-tls","type":"vmess","server":"vmess.example.com","port":8443,"params":{"uuid":"c00d2b9b-5681-4905-975f-a3e1218b73a9","alterId":0,"cipher":"auto","network":"ws","tls":true,"servername":"vmess.example.com","skip-cert-verify":true,"ws-opts":{"path":"/home","headers":{"Host":"vmess.example.com"}}}}`,
+			want:   "Home|vmess-tls = vmess, vmess.example.com, 8443, username=c00d2b9b-5681-4905-975f-a3e1218b73a9, tls=true, sni=vmess.example.com, skip-cert-verify=true, ws=true, ws-path=/home, ws-headers=Host:vmess.example.com, vmess-aead=true",
+		},
+		{
+			name:   "omitted alterId defaults to vmess-aead",
+			source: `{"name":"DefaultAEAD","type":"vmess","server":"vm.example.com","port":443,"params":{"uuid":"uuid-1","tls":true,"sni":"sni.example.com","udp":true}}`,
+			want:   "DefaultAEAD = vmess, vm.example.com, 443, username=uuid-1, tls=true, sni=sni.example.com, udp-relay=true, vmess-aead=true",
+		},
+		{
+			name:   "nonzero alterId omits vmess-aead for legacy handshake",
+			source: `{"name":"Legacy","type":"vmess","server":"vm.example.com","port":443,"params":{"uuid":"uuid-2","alterId":64,"cipher":"aes-128-gcm"}}`,
+			want:   "Legacy = vmess, vm.example.com, 443, username=uuid-2, encrypt-method=aes-128-gcm",
+		},
+		{
+			name:   "chacha20-poly1305 mapped to Surge chacha20-ietf-poly1305",
+			source: `{"name":"ChaCha","type":"vmess","server":"vm.example.com","port":443,"params":{"uuid":"uuid-3","cipher":"chacha20-poly1305","alterId":0}}`,
+			want:   "ChaCha = vmess, vm.example.com, 443, username=uuid-3, encrypt-method=chacha20-ietf-poly1305, vmess-aead=true",
+		},
+		{
+			name:   "chacha20-ietf-poly1305 preserved case-insensitively",
+			source: `{"name":"ChaChaIETF","type":"vmess","server":"vm.example.com","port":443,"params":{"uuid":"uuid-3b","cipher":"ChaCha20-IETF-Poly1305","alterId":" 0 "}}`,
+			want:   "ChaChaIETF = vmess, vm.example.com, 443, username=uuid-3b, encrypt-method=chacha20-ietf-poly1305, vmess-aead=true",
+		},
+		{
+			name:   "unsupported cipher such as none or zero omitted",
+			source: `{"name":"NoneCipher","type":"vmess","server":"vm.example.com","port":443,"params":{"uuid":"uuid-3c","cipher":"none","alterId":0}}`,
+			want:   "NoneCipher = vmess, vm.example.com, 443, username=uuid-3c, vmess-aead=true",
+		},
+		{
+			name:   "invalid or negative alterId omits vmess-aead",
+			source: `{"name":"BadAid","type":"vmess","server":"vm.example.com","port":443,"params":{"uuid":"uuid-3d","alterId":"abc"}}`,
+			want:   "BadAid = vmess, vm.example.com, 443, username=uuid-3d",
+		},
+		{
+			name:   "comma in ws-path and ws-headers quoted",
+			source: `{"name":"WSComma","type":"vmess","server":"vm.example.com","port":443,"params":{"uuid":"uuid-3e","network":"ws","ws-opts":{"path":"/a,b","headers":{"Host":"a,b.example.com"}}}}`,
+			want:   `WSComma = vmess, vm.example.com, 443, username=uuid-3e, ws=true, ws-path="/a,b", ws-headers="Host:a,b.example.com", vmess-aead=true`,
+		},
+		{
+			name:   "non-tls ignores sni and skip-cert-verify",
+			source: `{"name":"Plain","type":"vmess","server":"vm.example.com","port":80,"params":{"uuid":"uuid-4","tls":false,"servername":"ignored.example.com","skip-cert-verify":true,"alterId":0}}`,
+			want:   "Plain = vmess, vm.example.com, 80, username=uuid-4, vmess-aead=true",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var node model.Node
+			if err := json.Unmarshal([]byte(tt.source), &node); err != nil {
+				t.Fatal(err)
+			}
+			got, section, err := SurgeNode(node)
+			if err != nil || section != "" {
+				t.Fatalf("SurgeNode() = (%q, %q, %v)", got, section, err)
+			}
+			if got != tt.want {
+				t.Fatalf("SurgeNode()\n got  %q\n want %q", got, tt.want)
+			}
+		})
+	}
+}

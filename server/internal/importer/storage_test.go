@@ -99,6 +99,58 @@ func TestShadowsocksPluginRoundTripThroughSurgeExporter(t *testing.T) {
 		})
 	}
 }
+
+func TestVMessRoundTripThroughSurgeExporter(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+	}{
+		{
+			name: "ws without tls",
+			line: "Node = vmess, vmess.example.com, 37373, username=95539ccd-07c2-4a5c-91ef-a4d9f5cd69d9, ws=true, ws-path=/speedtest, ws-headers=Host:speedtest.cn, vmess-aead=true",
+		},
+		{
+			name: "ws with tls sni skip-cert-verify and cipher",
+			line: "Node = vmess, vmess.example.com, 8443, username=c00d2b9b-5681-4905-975f-a3e1218b73a9, encrypt-method=aes-128-gcm, tls=true, sni=vmess.example.com, skip-cert-verify=true, ws=true, ws-path=/home, ws-headers=Host:vmess.example.com, udp-relay=true, vmess-aead=true",
+		},
+		{
+			name: "chacha20-ietf-poly1305 round trip",
+			line: "Node = vmess, vmess.example.com, 443, username=c00d2b9b-5681-4905-975f-a3e1218b73a9, encrypt-method=chacha20-ietf-poly1305, tls=true, sni=vmess.example.com, vmess-aead=true",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan, err := importer.Parse("surge", "[Proxy]\n"+tt.line+"\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(plan.Proxies) != 1 {
+				t.Fatal("node missing")
+			}
+			proxy := plan.Proxies[0]
+			fields := map[string]json.RawMessage{}
+			for key, value := range proxy.Options {
+				fields[key] = value
+			}
+			fields["name"], _ = json.Marshal(proxy.Name)
+			fields["type"], _ = json.Marshal(proxy.Type)
+			fields["server"] = proxy.Server
+			fields["port"] = proxy.Port
+			raw, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			proxyString := string(raw)
+			actual, _, err := convert.SurgeNode(model.Node{Name: proxy.Name, ProxyString: &proxyString})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if actual != tt.line {
+				t.Fatalf("round trip\n got  %s\n want %s", actual, tt.line)
+			}
+		})
+	}
+}
 func TestNativeImportsCommitThroughRepositoryAndPreserveExistingFields(t *testing.T) {
 	file, err := os.Open("testdata/corpus.jsonl")
 	if err != nil {
