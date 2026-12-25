@@ -223,7 +223,7 @@ func (d *delivery) renderSingle(ctx context.Context, h *Handler, sub model.Subsc
 				if err == nil {
 					err = h.recordFetch(ctx, sub.ID, true, false, len(proxies))
 				}
-				if err == nil {
+				if err == nil && !alternate {
 					h.prewarmClientNodes(ctx, raw)
 				}
 				fetchErr = err

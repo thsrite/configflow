@@ -1,6 +1,7 @@
 package substore
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,11 +13,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"configflow/internal/convert"
-	"configflow/internal/lifecycle"
 	"configflow/internal/weburl"
 	"configflow/internal/yamlx"
 )
@@ -24,12 +25,17 @@ import (
 const (
 	// ClientRenderCacheLimit caps the in-memory and on-disk per-node Sub-Store
 	// Surge/Loon render cache.
-	ClientRenderCacheLimit  = 4096
-	clientRenderBatchSize   = 256
-	clientRenderCacheSchema = 1
-	clientRenderCacheFile   = "client_render_cache.json"
-	clientPlaceholderPrefix = "__cf_n_"
-	clientPlaceholderSuffix = "__"
+	ClientRenderCacheLimit = 4096
+	// ClientRenderFailCooldownSeconds avoids stampeding Sub-Store with serial
+	// retries when it is temporarily unreachable or failing.
+	ClientRenderFailCooldownSeconds = 15.0
+	clientRenderExtVersionTTL       = 300.0
+	clientRenderPrewarmTimeout      = 15 * time.Second
+	clientRenderBatchSize           = 256
+	clientRenderCacheSchema         = 1
+	clientRenderCacheFile           = "client_render_cache.json"
+	clientPlaceholderPrefix         = "__cf_n_"
+	clientPlaceholderSuffix         = "__"
 )
 
 type clientRenderKey struct {
@@ -48,7 +54,7 @@ type clientRenderDiskCache struct {
 type canonicalProxy struct {
 	name   string
 	digest string
-	fields map[string]any
+	node   *yamlx.Node
 	ok     bool
 }
 
@@ -81,9 +87,34 @@ func (c *Client) canRenderClientNodes() bool {
 	return false
 }
 
-func (c *Client) clientRenderVersion(base string) string {
+func (c *Client) monotonicNow() float64 {
+	if c != nil && c.env != nil && c.env.Clock != nil {
+		return c.env.Clock.Monotonic()
+	}
+	return SystemClock.Monotonic()
+}
+
+func (c *Client) clientRenderVersion(ctx context.Context, base string, probeExternal bool) string {
 	if v := c.nodeConversionVersion(); v != "" {
 		return v
+	}
+	now := c.monotonicNow()
+	c.renderMu.Lock()
+	cached := c.renderExtVer
+	fresh := cached != "" && now < c.renderExtVerUntil
+	c.renderMu.Unlock()
+	if fresh || !probeExternal || c.renderBatchFn != nil || ctx == nil || ctx.Err() != nil {
+		if cached != "" {
+			return "external:" + base + "@" + cached
+		}
+		return "external:" + base
+	}
+	if running := strings.TrimSpace(c.env.FetchRunningVersion(ctx, base, 2)); running != "" {
+		c.renderMu.Lock()
+		c.renderExtVer = running
+		c.renderExtVerUntil = now + clientRenderExtVersionTTL
+		c.renderMu.Unlock()
+		return "external:" + base + "@" + running
 	}
 	return "external:" + base
 }
@@ -109,11 +140,14 @@ func (c *Client) ensureRenderCacheLoadedLocked(version string) {
 	if c.renderLimit <= 0 {
 		c.renderLimit = ClientRenderCacheLimit
 	}
+	if c.renderBatchSize <= 0 {
+		c.renderBatchSize = clientRenderBatchSize
+	}
 	if c.renderLoaded && c.renderVersion == version {
 		return
 	}
 	if c.renderLoaded && c.renderVersion != version {
-		// Active Sub-Store bundle changed; drop entries rendered by the old version.
+		// Active Sub-Store bundle/external version changed; drop stale entries.
 		c.renderCache = newOmap[clientRenderKey, string]()
 		c.renderVersion = version
 		return
@@ -218,6 +252,26 @@ func persistClientRenderCache(path string, data []byte) {
 	}
 }
 
+func valueHasClientControlChar(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return convert.HasClientControlChar(x)
+	case map[string]any:
+		for k, val := range x {
+			if convert.HasClientControlChar(k) || valueHasClientControlChar(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range x {
+			if valueHasClientControlChar(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func canonicalizeProxyForRender(proxy *yamlx.Node) canonicalProxy {
 	if proxy == nil {
 		return canonicalProxy{}
@@ -226,8 +280,10 @@ func canonicalizeProxyForRender(proxy *yamlx.Node) canonicalProxy {
 	if err != nil {
 		return canonicalProxy{}
 	}
+	dec := json.NewDecoder(bytes.NewReader(rawJSON))
+	dec.UseNumber()
 	var fields map[string]any
-	if err := json.Unmarshal(rawJSON, &fields); err != nil || fields == nil {
+	if err := dec.Decode(&fields); err != nil || fields == nil {
 		return canonicalProxy{}
 	}
 	name := "Unnamed"
@@ -239,8 +295,13 @@ func canonicalizeProxyForRender(proxy *yamlx.Node) canonicalProxy {
 		}
 	}
 	delete(fields, "name")
-	// encoding/json sorts all map keys recursively, yielding a deterministic digest
-	// independent of YAML field order or node renaming/deduplication.
+	// Proxies carrying CR/LF or other control runes in protocol fields bypass
+	// Sub-Store so the Go fallback sanitizes them safely without line splitting.
+	if valueHasClientControlChar(fields) {
+		return canonicalProxy{}
+	}
+	// encoding/json sorts all map keys recursively while json.Number preserves
+	// exact large-integer spelling without float64 precision loss.
 	canonical, err := json.Marshal(fields)
 	if err != nil {
 		return canonicalProxy{}
@@ -249,22 +310,31 @@ func canonicalizeProxyForRender(proxy *yamlx.Node) canonicalProxy {
 	return canonicalProxy{
 		name:   name,
 		digest: hex.EncodeToString(sum[:]),
-		fields: fields,
+		node:   proxy,
 		ok:     true,
 	}
 }
 
 func buildPlaceholderYAML(misses []canonicalProxy) (string, error) {
-	items := make([]map[string]any, 0, len(misses))
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: make([]*yaml.Node, 0, len(misses))}
 	for i, miss := range misses {
-		entry := make(map[string]any, len(miss.fields)+1)
-		for k, v := range miss.fields {
-			entry[k] = v
+		clone := yamlx.CopyGraph(miss.node)
+		clone = yamlx.Resolve(clone)
+		if clone == nil || clone.Kind != yaml.MappingNode {
+			return "", errors.New("proxy is not a YAML mapping")
 		}
-		entry["name"] = fmt.Sprintf("%s%d%s", clientPlaceholderPrefix, i, clientPlaceholderSuffix)
-		items = append(items, entry)
+		yamlx.Set(clone, "name", yamlx.Str(fmt.Sprintf("%s%d%s", clientPlaceholderPrefix, i, clientPlaceholderSuffix)))
+		seq.Content = append(seq.Content, clone)
 	}
-	encoded, err := yaml.Marshal(map[string]any{"proxies": items})
+	doc := &yaml.Node{
+		Kind: yaml.MappingNode,
+		Tag:  "!!map",
+		Content: []*yaml.Node{
+			yamlx.Str("proxies"),
+			seq,
+		},
+	}
+	encoded, err := yaml.Marshal(doc)
 	if err != nil {
 		return "", err
 	}
@@ -298,43 +368,86 @@ func parseSubStoreClientLines(body string, count int) (map[int]string, error) {
 		return nil, fmt.Errorf("sub-store returned JSON payload instead of client lines: %s", preview(body))
 	}
 	results := make(map[int]string, count)
-	unrecognized := 0
+	commentLines := 0
 	for _, rawLine := range strings.Split(body, "\n") {
 		line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "//") || strings.HasPrefix(line, "[") {
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "//") {
+			commentLines++
 			continue
 		}
 		lhs, rhs, ok := strings.Cut(line, "=")
 		if !ok {
-			unrecognized++
-			continue
+			return nil, fmt.Errorf("sub-store returned unrecognized client line: %s", preview(line))
 		}
 		idx, ok := parseClientPlaceholderIndex(strings.TrimSpace(lhs))
 		if !ok || idx >= count {
-			unrecognized++
-			continue
+			return nil, fmt.Errorf("sub-store returned unexpected proxy placeholder: %s", preview(lhs))
+		}
+		if _, dup := results[idx]; dup {
+			return nil, fmt.Errorf("sub-store returned duplicate proxy placeholder index %d", idx)
 		}
 		rhs = strings.TrimSpace(rhs)
-		if rhs != "" && !strings.ContainsAny(rhs, "\r\n") {
-			results[idx] = rhs
+		if rhs == "" || strings.ContainsAny(rhs, "\r\n") {
+			return nil, fmt.Errorf("sub-store returned empty or malformed RHS for index %d", idx)
 		}
+		results[idx] = rhs
 	}
-	if len(results) == 0 && unrecognized > 0 {
-		return nil, fmt.Errorf("sub-store returned unrecognized client payload: %s", preview(body))
+	if len(results) == 0 && commentLines > 0 {
+		return nil, fmt.Errorf("sub-store returned comment-only response: %s", preview(body))
 	}
 	return results, nil
 }
 
+func (c *Client) acquireRenderSem(ctx context.Context) bool {
+	if c.renderSem == nil {
+		return true
+	}
+	select {
+	case c.renderSem <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (c *Client) releaseRenderSem() {
+	if c.renderSem != nil {
+		<-c.renderSem
+	}
+}
+
+func (c *Client) inRenderFailureCooldown() bool {
+	c.renderMu.Lock()
+	until := c.renderFailUntil
+	c.renderMu.Unlock()
+	return until > 0 && c.monotonicNow() < until
+}
+
+func (c *Client) noteRenderFailure() {
+	if c.renderFailCooldown <= 0 {
+		return
+	}
+	until := c.monotonicNow() + c.renderFailCooldown
+	c.renderMu.Lock()
+	c.renderFailUntil = until
+	c.renderMu.Unlock()
+}
+
 // RenderClientNodes implements convert.ClientNodeRenderer using Sub-Store with
 // per-node canonical caching (in-memory LRU + persistent disk cache). Any
-// failure or unavailability returns false for unrendered entries so the caller
-// falls back seamlessly to Go SurgeNode/LoonNode.
+// failure, cancellation, or unavailability returns false for unrendered entries
+// so the caller falls back seamlessly to Go SurgeNode/LoonNode.
 func (c *Client) RenderClientNodes(ctx context.Context, proxies []*yamlx.Node, target string) ([]string, []bool) {
 	ssTarget, ok := subStoreClientTarget(target)
 	if !ok || len(proxies) == 0 || !c.canRenderClientNodes() {
 		return nil, nil
 	}
-	ctx = lifecycle.Detach(ctx)
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if ctx.Err() != nil {
 		return nil, nil
 	}
@@ -342,7 +455,7 @@ func (c *Client) RenderClientNodes(ctx context.Context, proxies []*yamlx.Node, t
 	if err != nil {
 		return nil, nil
 	}
-	version := c.clientRenderVersion(base)
+	version := c.clientRenderVersion(ctx, base, false)
 
 	items := make([]canonicalProxy, len(proxies))
 	for i, p := range proxies {
@@ -350,26 +463,34 @@ func (c *Client) RenderClientNodes(ctx context.Context, proxies []*yamlx.Node, t
 	}
 
 	// Fast path: resolve everything already present in memory/disk cache.
-	lines, rendered, misses := c.lookupClientRenderCache(version, ssTarget, target, items, true)
+	lines, rendered, misses := c.lookupClientRenderCache(version, ssTarget, target, items)
 	if len(misses) == 0 {
 		return lines, rendered
 	}
-
-	// Serialize concurrent cold misses so parallel Surge/Loon group requests share
-	// one Sub-Store batch conversion instead of stampeding.
-	c.renderBatchMu.Lock()
-	defer c.renderBatchMu.Unlock()
-
-	if ctx.Err() != nil {
+	if c.inRenderFailureCooldown() {
 		return lines, rendered
 	}
-	lines, rendered, misses = c.lookupClientRenderCache(version, ssTarget, target, items, false)
+
+	// Serialize concurrent cold misses with ctx-aware semaphore so parallel
+	// Surge/Loon group requests share one Sub-Store batch instead of stampeding.
+	if !c.acquireRenderSem(ctx) {
+		return lines, rendered
+	}
+	defer c.releaseRenderSem()
+
+	if ctx.Err() != nil || c.inRenderFailureCooldown() {
+		return lines, rendered
+	}
+	// Refresh external Sub-Store running version (if applicable) before rendering.
+	version = c.clientRenderVersion(ctx, base, true)
+	lines, rendered, misses = c.lookupClientRenderCache(version, ssTarget, target, items)
 	if len(misses) == 0 {
 		return lines, rendered
 	}
 
 	renderedMap, err := c.renderClientTargets(ctx, base, []string{ssTarget}, misses)
 	if err != nil {
+		c.noteRenderFailure()
 		clientLog.Warning("Sub-Store 批量渲染客户端节点失败，回退 Go 渲染: " + safeExceptionDetails(err))
 		return lines, rendered
 	}
@@ -378,39 +499,30 @@ func (c *Client) RenderClientNodes(ctx context.Context, proxies []*yamlx.Node, t
 		return lines, rendered
 	}
 
-	var diskBytes []byte
-	var diskPath string
 	c.renderMu.Lock()
+	c.renderFailUntil = 0
 	c.ensureRenderCacheLoadedLocked(version)
 	c.renderTargets[ssTarget] = true
 	for i, miss := range misses {
-		rhs := targetResults[i] // "" if Sub-Store explicitly omitted the unsupported node
+		rhs := targetResults[i] // "" when Sub-Store explicitly omitted an unsupported protocol
 		c.putRenderEntryLocked(clientRenderKey{version: version, target: ssTarget, digest: miss.digest}, rhs)
 	}
-	diskBytes, diskPath = c.snapshotDiskCacheLocked(version)
+	diskBytes, diskPath := c.snapshotDiskCacheLocked(version)
 	c.renderMu.Unlock()
 	persistClientRenderCache(diskPath, diskBytes)
 
-	// Re-read final outputs from cache.
-	lines, rendered, _ = c.lookupClientRenderCache(version, ssTarget, target, items, false)
+	lines, rendered, _ = c.lookupClientRenderCache(version, ssTarget, target, items)
 	return lines, rendered
 }
 
-func (c *Client) lookupClientRenderCache(version, ssTarget, clientTarget string, items []canonicalProxy, recordTarget bool) ([]string, []bool, []canonicalProxy) {
+func (c *Client) lookupClientRenderCache(version, ssTarget, clientTarget string, items []canonicalProxy) ([]string, []bool, []canonicalProxy) {
 	lines := make([]string, len(items))
 	rendered := make([]bool, len(items))
 	var misses []canonicalProxy
 	seenMiss := map[string]bool{}
 
-	var diskBytes []byte
-	var diskPath string
-
 	c.renderMu.Lock()
 	c.ensureRenderCacheLoadedLocked(version)
-	if recordTarget && !c.renderTargets[ssTarget] {
-		c.renderTargets[ssTarget] = true
-		diskBytes, diskPath = c.snapshotDiskCacheLocked(version)
-	}
 	for i, item := range items {
 		if !item.ok {
 			continue
@@ -430,20 +542,23 @@ func (c *Client) lookupClientRenderCache(version, ssTarget, clientTarget string,
 		}
 	}
 	c.renderMu.Unlock()
-
-	if len(diskBytes) > 0 {
-		persistClientRenderCache(diskPath, diskBytes)
-	}
 	return lines, rendered, misses
 }
 
 func (c *Client) renderClientTargets(ctx context.Context, base string, targets []string, misses []canonicalProxy) (map[string]map[int]string, error) {
+	batchSize := c.renderBatchSize
+	if batchSize <= 0 {
+		batchSize = clientRenderBatchSize
+	}
 	out := make(map[string]map[int]string, len(targets))
 	for _, t := range targets {
 		out[t] = make(map[int]string, len(misses))
 	}
-	for start := 0; start < len(misses); start += clientRenderBatchSize {
-		end := min(start+clientRenderBatchSize, len(misses))
+	for start := 0; start < len(misses); start += batchSize {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		end := min(start+batchSize, len(misses))
 		chunk := misses[start:end]
 		yamlBody, err := buildPlaceholderYAML(chunk)
 		if err != nil {
@@ -507,7 +622,7 @@ func (c *Client) fetchRenderedTargets(ctx context.Context, base string, targets 
 
 // HasActiveClientRenderTargets reports whether Sub-Store client rendering is
 // available and at least one client target ("Surge" or "Loon") has been
-// previously requested by this instance.
+// successfully rendered by this instance before.
 func (c *Client) HasActiveClientRenderTargets() bool {
 	if !c.canRenderClientNodes() {
 		return false
@@ -516,7 +631,7 @@ func (c *Client) HasActiveClientRenderTargets() bool {
 	if err != nil {
 		return false
 	}
-	version := c.clientRenderVersion(base)
+	version := c.clientRenderVersion(context.Background(), base, false)
 	c.renderMu.Lock()
 	c.ensureRenderCacheLoadedLocked(version)
 	active := len(c.renderTargets) > 0
@@ -525,21 +640,24 @@ func (c *Client) HasActiveClientRenderTargets() bool {
 }
 
 // PrewarmClientNodes pre-renders any uncached nodes for Surge/Loon targets that
-// this instance has previously served. Pure Mihomo instances (no recorded client
-// targets) return immediately with zero overhead. Errors are logged and ignored.
+// this instance has previously rendered. Pure Mihomo instances return
+// immediately with zero overhead. Prewarm respects caller cancellation with a
+// bounded timeout and ignores errors so subscription refresh is never blocked.
 func (c *Client) PrewarmClientNodes(ctx context.Context, proxies []*yamlx.Node) {
 	if len(proxies) == 0 || !c.canRenderClientNodes() {
 		return
 	}
-	ctx = lifecycle.Detach(ctx)
-	if ctx.Err() != nil {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil || c.inRenderFailureCooldown() {
 		return
 	}
 	base, err := c.env.BaseURL()
 	if err != nil {
 		return
 	}
-	version := c.clientRenderVersion(base)
+	version := c.clientRenderVersion(ctx, base, false)
 
 	c.renderMu.Lock()
 	c.ensureRenderCacheLoadedLocked(version)
@@ -553,19 +671,23 @@ func (c *Client) PrewarmClientNodes(ctx context.Context, proxies []*yamlx.Node) 
 	}
 	slices.Sort(targets)
 
+	prewarmCtx, cancel := context.WithTimeout(ctx, clientRenderPrewarmTimeout)
+	defer cancel()
+
 	items := make([]canonicalProxy, len(proxies))
 	for i, p := range proxies {
 		items[i] = canonicalizeProxyForRender(p)
 	}
 
-	c.renderBatchMu.Lock()
-	defer c.renderBatchMu.Unlock()
-	if ctx.Err() != nil {
+	if !c.acquireRenderSem(prewarmCtx) {
 		return
 	}
+	defer c.releaseRenderSem()
+	if prewarmCtx.Err() != nil || c.inRenderFailureCooldown() {
+		return
+	}
+	version = c.clientRenderVersion(prewarmCtx, base, true)
 
-	// Collect the union of uncached proxies across all active targets so one
-	// temporary Sub-Store subscription can render Surge and Loon together.
 	var misses []canonicalProxy
 	seen := map[string]bool{}
 	c.renderMu.Lock()
@@ -591,13 +713,15 @@ func (c *Client) PrewarmClientNodes(ctx context.Context, proxies []*yamlx.Node) 
 		return
 	}
 
-	renderedMap, err := c.renderClientTargets(ctx, base, targets, misses)
+	renderedMap, err := c.renderClientTargets(prewarmCtx, base, targets, misses)
 	if err != nil {
+		c.noteRenderFailure()
 		clientLog.Warning("Sub-Store 预热客户端节点缓存失败（不影响订阅刷新）: " + safeExceptionDetails(err))
 		return
 	}
 
 	c.renderMu.Lock()
+	c.renderFailUntil = 0
 	c.ensureRenderCacheLoadedLocked(version)
 	for _, t := range targets {
 		targetResults := renderedMap[t]
