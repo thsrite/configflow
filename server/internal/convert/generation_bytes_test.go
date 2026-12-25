@@ -180,6 +180,11 @@ func TestN88GenerationBytes(t *testing.T) {
 			}
 		}
 		compared := out
+		if sample.Source == "surge_loon_corpus.jsonl.gz" && entry.GetString("fn") == "surge" {
+			if cfg, err := convert.DecodeConfigJ(entry.GetObject("args").GetObject("profile")); err == nil {
+				compared = stripSurgeExportsForFrozenCorpus(compared, vmessQueuesFromConfig(cfg))
+			}
+		}
 		if sample.Source == "mihomo_corpus.jsonl.gz" {
 			compared = providerByteReference(t, providerPaths, sample.Row, out)
 			if ref, ok := numericSpellings[fmt.Sprint(sample.Row)]; ok {

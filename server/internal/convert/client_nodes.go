@@ -174,6 +174,26 @@ func flagText(value bool) string {
 	return "false"
 }
 
+func surgeVMessAEAD(value *clientText) bool {
+	if value == nil {
+		return true
+	}
+	text := strings.TrimSpace(string(*value))
+	if text == "" {
+		return true
+	}
+	if number, err := strconv.Atoi(text); err == nil {
+		return number == 0
+	}
+	if number, err := strconv.ParseFloat(text, 64); err == nil && number == 0 {
+		if end := strings.IndexAny(text, "eE"); end >= 0 {
+			text = text[:end]
+		}
+		return !strings.ContainsAny(text, "123456789")
+	}
+	return false
+}
+
 // SurgeNode renders one typed node and its optional WireGuard section.
 func SurgeNode(input model.Node) (string, string, error) {
 	node, err := resolveClientNode(input)
@@ -230,24 +250,39 @@ func SurgeNode(input model.Node) (string, string, error) {
 		return join(parts)
 	case "vmess":
 		parts := []string{n.name + " = vmess", n.server, n.port, "username=" + clientOption(o.UUID, "")}
+		switch strings.ToLower(clientOption(o.Cipher, "")) {
+		case "aes-128-gcm":
+			parts = append(parts, "encrypt-method=aes-128-gcm")
+		case "chacha20-poly1305", "chacha20-ietf-poly1305":
+			parts = append(parts, "encrypt-method=chacha20-ietf-poly1305")
+		}
 		if clientFlag(o.TLS) {
 			parts = append(parts, "tls=true")
+			if sni := firstClientText(o.SNI, o.ServerName); sni != "" {
+				parts = append(parts, "sni="+clientValue(sni))
+			}
+			if clientFlag(o.SkipCertVerify) {
+				parts = append(parts, "skip-cert-verify=true")
+			}
 		}
 		if clientOption(o.Network, "tcp") == "ws" {
 			path, host := "/", ""
 			if o.WS != nil {
-				if len(o.WS.Path.values) > 0 {
-					path = string(o.WS.Path.values[0])
+				if value := firstClientList(o.WS.Path); value != "" {
+					path = value
 				}
 				host = firstClientList(o.WS.Headers.Host)
 			}
-			parts = append(parts, "ws=true", "ws-path="+path)
+			parts = append(parts, "ws=true", "ws-path="+clientValue(path))
 			if host != "" {
-				parts = append(parts, "ws-headers=Host:"+host)
+				parts = append(parts, "ws-headers="+clientValue("Host:"+host))
 			}
 		}
 		if udp {
 			parts = append(parts, "udp-relay=true")
+		}
+		if surgeVMessAEAD(o.AlterID) {
+			parts = append(parts, "vmess-aead=true")
 		}
 		return join(parts)
 	case "trojan", "hysteria2", "anytls":
