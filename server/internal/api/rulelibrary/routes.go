@@ -142,7 +142,8 @@ func (h *Handler) Register(r *httpx.Router) {
 	}))
 	for _, route := range []struct{ path, name string }{{"/api/rule-library/content/<rule_id>", "rule_library.get_rule_library_content"}, {"/api/profiles/<profile_id>/rule-library/content/<rule_id>", "profiles.profile_rule_library_content"}} {
 		r.GET(route.path, route.name, func(c *httpx.Ctx) (*httpx.Response, error) {
-			content, err := s.Content(c.Context(), c.Param("rule_id"))
+			target, _ := c.Arg("target")
+			content, err := s.ContentForTarget(c.Context(), c.Param("rule_id"), target)
 			if err != nil {
 				return respond(nil, err)
 			}

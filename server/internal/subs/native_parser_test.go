@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -151,5 +152,23 @@ func TestN89RawProxyNumericTokensRemainLossless(t *testing.T) {
 func TestN89VMessNullIsNotAnObject(t *testing.T) {
 	if parsed := ParseList("vmess://bnVsbA=="); len(parsed) != 0 {
 		t.Fatal("null became a node", parsed)
+	}
+}
+
+func TestVMessURIPreservesSNIAsServerName(t *testing.T) {
+	// {"ps":"V","add":"v.example.com","port":443,"id":"uuid-1","aid":0,"net":"ws","tls":"tls","sni":"sni.example.com","host":"ws.example.com","path":"/ws"}
+	raw := `{"ps":"V","add":"v.example.com","port":443,"id":"uuid-1","aid":0,"net":"ws","tls":"tls","sni":"sni.example.com","host":"ws.example.com","path":"/ws"}`
+	encoded := "vmess://" + base64.StdEncoding.EncodeToString([]byte(raw))
+	parsed := ParseList(encoded)
+	if len(parsed) != 1 {
+		t.Fatalf("expected 1 node, got %d", len(parsed))
+	}
+	params, err := parsed[0].Node.Params.Node()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sni := yamlx.Get(params, "servername")
+	if sni == nil || sni.Value != "sni.example.com" {
+		t.Fatalf("expected servername=sni.example.com, got %#v", sni)
 	}
 }

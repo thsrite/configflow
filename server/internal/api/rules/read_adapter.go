@@ -62,6 +62,15 @@ func (s *Service) local(ctx context.Context, id, name, target, host string) (del
 			break
 		}
 	}
+	if source == nil {
+		for _, row := range library {
+			if row.ID == name {
+				value := row
+				source = &value
+				break
+			}
+		}
+	}
 	cacheSource := model.RuleConfig{Name: name}
 	if source != nil {
 		cacheSource = shared.LibraryRule(*source)
@@ -108,7 +117,7 @@ func (s *Service) local(ctx context.Context, id, name, target, host string) (del
 	if err != nil {
 		return delivery{}, &fault{500, msgLocalFailed}
 	}
-	if source != nil && target == "mihomo" && !utf8.Valid(content) {
+	if source != nil && (target == "mihomo" || target == "surge" || target == "loon") && !utf8.Valid(content) {
 		logger.Warningf(msgLocalUTF8, s.localLogName(ctx, config, name))
 	} else if source != nil && target == "mihomo" {
 		format, err := rulesetfmt.RuleFormat(shared.LibraryRule(*source), config.RuleLibrary, "")
@@ -127,6 +136,16 @@ func (s *Service) local(ctx context.Context, id, name, target, host string) (del
 			}
 			logger.Warningf(msgLocalReview, s.localLogName(ctx, config, name), len(warnings), strings.Join(lines, ", "))
 		}
+	} else if source != nil && (target == "surge" || target == "loon") {
+		format, err := rulesetfmt.RuleFormat(shared.LibraryRule(*source), config.RuleLibrary, "")
+		if err != nil {
+			return delivery{}, &fault{500, msgLocalFailed}
+		}
+		converted, err := rulefetch.ConvertRulesetForClient(string(content), sourceField(source.Behavior, "domain"), format, target)
+		if err != nil {
+			return delivery{}, &fault{500, msgLocalFailed}
+		}
+		content = []byte(converted)
 	}
 	return delivery{Content: content, Stale: stale != nil}, nil
 }

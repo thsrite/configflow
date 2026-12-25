@@ -117,6 +117,14 @@ func TestVMessRoundTripThroughSurgeExporter(t *testing.T) {
 			name: "chacha20-ietf-poly1305 round trip",
 			line: "Node = vmess, vmess.example.com, 443, username=c00d2b9b-5681-4905-975f-a3e1218b73a9, encrypt-method=chacha20-ietf-poly1305, tls=true, sni=vmess.example.com, vmess-aead=true",
 		},
+		{
+			name: "trojan ws round trip",
+			line: "Node = trojan, tj.example.com, 443, password=pw, sni=tj.example.com, skip-cert-verify=true, ws=true, ws-path=/ws, ws-headers=Host:cdn.example.com, udp-relay=true",
+		},
+		{
+			name: "hysteria2 bandwidth port-hopping and salamander round trip",
+			line: "Node = hysteria2, hy.example.com, 443, password=pw, sni=hy.example.com, skip-cert-verify=true, download-bandwidth=200, port-hopping=1000-2000;3000, salamander-password=obfspw, udp-relay=true",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

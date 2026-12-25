@@ -194,6 +194,34 @@ func surgeVMessAEAD(value *clientText) bool {
 	return false
 }
 
+func surgeWSOptions(o clientOptions) []string {
+	if clientOption(o.Network, "tcp") != "ws" {
+		return nil
+	}
+	path, host := "/", ""
+	if o.WS != nil {
+		if value := firstClientList(o.WS.Path); value != "" {
+			path = value
+		}
+		host = firstClientList(o.WS.Headers.Host)
+	}
+	parts := []string{"ws=true", "ws-path=" + clientValue(path)}
+	if host != "" {
+		parts = append(parts, "ws-headers="+clientValue("Host:"+host))
+	}
+	return parts
+}
+
+func surgePortHopping(ports string) string {
+	var parts []string
+	for _, token := range strings.Split(strings.ReplaceAll(ports, ";", ","), ",") {
+		if token = strings.TrimSpace(token); token != "" {
+			parts = append(parts, token)
+		}
+	}
+	return strings.Join(parts, ";")
+}
+
 // SurgeNode renders one typed node and its optional WireGuard section.
 func SurgeNode(input model.Node) (string, string, error) {
 	node, err := resolveClientNode(input)
@@ -265,19 +293,7 @@ func SurgeNode(input model.Node) (string, string, error) {
 				parts = append(parts, "skip-cert-verify=true")
 			}
 		}
-		if clientOption(o.Network, "tcp") == "ws" {
-			path, host := "/", ""
-			if o.WS != nil {
-				if value := firstClientList(o.WS.Path); value != "" {
-					path = value
-				}
-				host = firstClientList(o.WS.Headers.Host)
-			}
-			parts = append(parts, "ws=true", "ws-path="+clientValue(path))
-			if host != "" {
-				parts = append(parts, "ws-headers="+clientValue("Host:"+host))
-			}
-		}
+		parts = append(parts, surgeWSOptions(o)...)
 		if udp {
 			parts = append(parts, "udp-relay=true")
 		}
@@ -285,10 +301,51 @@ func SurgeNode(input model.Node) (string, string, error) {
 			parts = append(parts, "vmess-aead=true")
 		}
 		return join(parts)
-	case "trojan", "hysteria2", "anytls":
-		parts := []string{n.name + " = " + n.kind, n.server, n.port, "password=" + clientOption(o.Password, "")}
-		if value := clientOption(o.SNI, ""); value != "" {
-			parts = append(parts, "sni="+value)
+	case "trojan":
+		parts := []string{n.name + " = trojan", n.server, n.port, "password=" + clientOption(o.Password, "")}
+		if value := firstClientText(o.SNI, o.ServerName); value != "" {
+			parts = append(parts, "sni="+clientValue(value))
+		}
+		if clientFlag(o.SkipCertVerify) {
+			parts = append(parts, "skip-cert-verify=true")
+		}
+		parts = append(parts, surgeWSOptions(o)...)
+		if udp {
+			parts = append(parts, "udp-relay=true")
+		}
+		return join(parts)
+	case "hysteria2":
+		parts := []string{n.name + " = hysteria2", n.server, n.port, "password=" + clientOption(o.Password, "")}
+		if value := firstClientText(o.SNI, o.ServerName); value != "" {
+			parts = append(parts, "sni="+clientValue(value))
+		}
+		if clientFlag(o.SkipCertVerify) {
+			parts = append(parts, "skip-cert-verify=true")
+		}
+		if down := clientOption(o.Down, ""); down != "" {
+			if value := clientBandwidth.FindString(strings.TrimLeftFunc(down, unicode.IsSpace)); value != "" {
+				parts = append(parts, "download-bandwidth="+value)
+			}
+		}
+		if ports := surgePortHopping(clientOption(o.Ports, "")); ports != "" {
+			parts = append(parts, "port-hopping="+clientValue(ports))
+			if clientQuantity(o.HopInterval) {
+				parts = append(parts, "port-hopping-interval="+string(*o.HopInterval))
+			}
+		}
+		if strings.EqualFold(clientOption(o.Obfs, ""), "salamander") {
+			if pw := clientOption(o.ObfsPassword, ""); pw != "" {
+				parts = append(parts, "salamander-password="+clientValue(pw))
+			}
+		}
+		if udp {
+			parts = append(parts, "udp-relay=true")
+		}
+		return join(parts)
+	case "anytls":
+		parts := []string{n.name + " = anytls", n.server, n.port, "password=" + clientOption(o.Password, "")}
+		if value := firstClientText(o.SNI, o.ServerName); value != "" {
+			parts = append(parts, "sni="+clientValue(value))
 		}
 		if clientFlag(o.SkipCertVerify) {
 			parts = append(parts, "skip-cert-verify=true")
@@ -330,9 +387,9 @@ func SurgeNode(input model.Node) (string, string, error) {
 			if o.ObfsOptions != nil {
 				password = clientOption(o.ObfsOptions.Password, "")
 			}
-			parts = append(parts, "shadow-tls-password="+password)
+			parts = append(parts, "shadow-tls-password="+clientValue(password))
 			if host != "" {
-				parts = append(parts, "shadow-tls-sni="+host)
+				parts = append(parts, "shadow-tls-sni="+clientValue(host))
 			}
 			if o.ObfsOptions != nil && clientQuantity(o.ObfsOptions.Version) {
 				parts = append(parts, "shadow-tls-version="+string(*o.ObfsOptions.Version))
@@ -340,7 +397,7 @@ func SurgeNode(input model.Node) (string, string, error) {
 		} else if mode == "http" || mode == "tls" {
 			parts = append(parts, "obfs="+mode)
 			if host != "" {
-				parts = append(parts, "obfs-host="+host)
+				parts = append(parts, "obfs-host="+clientValue(host))
 			}
 		}
 		return join(parts)
@@ -550,17 +607,22 @@ func LoonNode(input model.Node) (string, error) {
 	switch n.kind {
 	case "ss":
 		parts := []string{name + " = Shadowsocks", n.server, n.port, clientOption(o.Cipher, "aes-256-gcm"), clientQuote(clientOption(o.Password, ""))}
-		plugin := clientOption(o.Plugin, "")
+		plugin := strings.ToLower(clientOption(o.Plugin, ""))
 		switch plugin {
-		case "obfs", "simple-obfs":
+		case "obfs", "simple-obfs", "obfs-local":
 			mode, host := "http", ""
 			if o.PluginOptions != nil {
-				mode = clientOption(o.PluginOptions.Mode, "http")
+				mode = strings.ToLower(clientOption(o.PluginOptions.Mode, "http"))
 				host = clientOption(o.PluginOptions.Host, "")
 			}
-			parts = append(parts, "obfs-name="+mode)
-			if host != "" {
-				parts = append(parts, "obfs-host="+clientValue(host))
+			if mode == "" {
+				mode = "http"
+			}
+			if mode == "http" || mode == "tls" {
+				parts = append(parts, "obfs-name="+mode)
+				if host != "" {
+					parts = append(parts, "obfs-host="+clientValue(host))
+				}
 			}
 		case "shadow-tls":
 			password, host, version := "", "", "3"

@@ -304,6 +304,7 @@ type vmessWire struct {
 	Cipher  json.RawMessage `json:"scy"`
 	Network json.RawMessage `json:"net"`
 	TLS     json.RawMessage `json:"tls"`
+	SNI     json.RawMessage `json:"sni"`
 	Path    json.RawMessage `json:"path"`
 	Host    json.RawMessage `json:"host"`
 }
@@ -375,6 +376,15 @@ func parseVMessNode(uri string) (*model.Node, *WrongText, error) {
 		return nil, nil, err
 	}
 	yamlx.Set(ordered, "tls", yamlx.Bool(tls.Kind == yaml.ScalarNode && tls.ShortTag() == "!!str" && tls.Value == "tls"))
+	if len(wire.SNI) > 0 {
+		sni, err := wireValue(wire.SNI, yamlx.Str(""))
+		if err != nil {
+			return nil, nil, err
+		}
+		if sni.Kind == yaml.ScalarNode && sni.ShortTag() == "!!str" && strings.TrimSpace(sni.Value) != "" {
+			yamlx.Set(ordered, "servername", sni)
+		}
+	}
 	ws := yamlx.Map()
 	network := yamlx.Get(params, "network")
 	if network.Kind == yaml.ScalarNode && network.ShortTag() == "!!str" && network.Value == "ws" {

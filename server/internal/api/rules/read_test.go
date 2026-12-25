@@ -35,6 +35,12 @@ func TestPublicProvidersNormalizeOnlyDelivery(t *testing.T) {
 		if normalized.Header.Get("Content-Type") != "text/plain; charset=utf-8" {
 			t.Fatal(normalized.Header)
 		}
+		for _, target := range []string{"surge", "loon"} {
+			adapted := s.Get(path + "?target=" + target).WantStatus(200)
+			if adapted.Text() != "DOMAIN-SUFFIX,ads.example\n" {
+				t.Fatalf("target=%s delivery %q", target, adapted.Text())
+			}
+		}
 	}
 	s.Get("/api/rules/local/Absent").WantStatus(404)
 	s.Post("/api/rules/match-test", httpxtest.JSON(map[string]string{"query": "example.com"})).WantStatus(401)
